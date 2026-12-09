@@ -1,0 +1,285 @@
+import React, { useState } from 'react'
+import {
+  ArrowDown,
+  ArrowUp,
+  Calendar,
+  FileText,
+  Music2,
+  Plus,
+  Search,
+  Trash2,
+  User,
+  X,
+} from 'lucide-react'
+import { MUSICAL_KEYS } from '../utils/transpose'
+
+export default function ContiSidebar({
+  contis,
+  activeConti,
+  activeSongId,
+  onSelectConti,
+  onCreateConti,
+  onUpdateContiMeta,
+  onSelectSong,
+  onUpdateSong,
+  onMoveSong,
+  onDeleteSong,
+  onOpenSearchModal,
+  isOpenMobile = false,
+  onCloseMobile,
+}) {
+  const [editingMeta, setEditingMeta] = useState(false)
+
+  if (!activeConti) return null
+
+  return (
+    <aside className={`conti-sidebar no-print ${isOpenMobile ? 'mobile-open' : ''}`} aria-label="예배 콘티 목록">
+      <div className="sidebar-top-header">
+        <div className="conti-select-row">
+          <select
+            id="conti-switcher"
+            className="conti-select"
+            value={activeConti.id}
+            onChange={(e) => onSelectConti(e.target.value)}
+            aria-label="콘티 선택"
+          >
+            {contis.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.date ? `[${c.date.slice(5)}] ` : ''}
+                {c.title}
+              </option>
+            ))}
+          </select>
+          <button
+            id="btn-new-conti"
+            type="button"
+            className="icon-btn-subtle"
+            onClick={onCreateConti}
+            title="새 예배 콘티 만들기"
+            aria-label="새 콘티 만들기"
+          >
+            <Plus size={17} />
+          </button>
+          {onCloseMobile && (
+            <button
+              type="button"
+              className="icon-btn-subtle mobile-only-close"
+              onClick={onCloseMobile}
+              aria-label="콘티 닫기"
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
+
+        {/* Worship Service Metadata Card */}
+        <div className="service-meta-card">
+          {!editingMeta ? (
+            <>
+              <div className="service-meta-head">
+                <h2>{activeConti.title}</h2>
+                <button
+                  type="button"
+                  className="text-link-btn"
+                  onClick={() => setEditingMeta(true)}
+                >
+                  편집
+                </button>
+              </div>
+              <div className="service-meta-chips">
+                <span>
+                  <Calendar size={12} /> {activeConti.date || '날짜 미정'}
+                </span>
+                <span>
+                  <User size={12} /> {activeConti.leader || '인도자 미정'}
+                </span>
+              </div>
+              {activeConti.theme && <p className="service-theme">{activeConti.theme}</p>}
+              {activeConti.notes && <p className="service-notes">{activeConti.notes}</p>}
+            </>
+          ) : (
+            <div className="service-meta-form">
+              <input
+                type="text"
+                value={activeConti.title}
+                onChange={(e) => onUpdateContiMeta({ title: e.target.value })}
+                placeholder="예배명 (예: 주일 2부 예배)"
+              />
+              <div className="meta-two-col">
+                <input
+                  type="date"
+                  value={activeConti.date || ''}
+                  onChange={(e) => onUpdateContiMeta({ date: e.target.value })}
+                />
+                <input
+                  type="text"
+                  value={activeConti.leader || ''}
+                  onChange={(e) => onUpdateContiMeta({ leader: e.target.value })}
+                  placeholder="인도자"
+                />
+              </div>
+              <input
+                type="text"
+                value={activeConti.theme || ''}
+                onChange={(e) => onUpdateContiMeta({ theme: e.target.value })}
+                placeholder="말씀 / 찬양 주제"
+              />
+              <textarea
+                rows={2}
+                value={activeConti.notes || ''}
+                onChange={(e) => onUpdateContiMeta({ notes: e.target.value })}
+                placeholder="전체 콘티 흐름 / 연결 메모"
+              />
+              <button
+                type="button"
+                className="btn-primary-sm"
+                onClick={() => setEditingMeta(false)}
+              >
+                저장 완료
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Add Song via Search Engine Primary CTA */}
+      <div className="sidebar-add-wrap">
+        <button
+          id="btn-add-song-search"
+          type="button"
+          className="btn-search-add"
+          onClick={onOpenSearchModal}
+        >
+          <Search size={16} />
+          <span>검색엔진으로 노래 · 악보 추가</span>
+        </button>
+      </div>
+
+      {/* Setlist Song Items */}
+      <div className="sidebar-song-list">
+        <div className="song-list-heading">
+          <span>찬양 순서 ({activeConti.songs.length}곡)</span>
+          <span className="a4-badge">A4 {activeConti.songs.length}p</span>
+        </div>
+
+        {activeConti.songs.length === 0 ? (
+          <div className="empty-song-box">
+            <Music2 size={24} />
+            <p>등록된 찬양이 없습니다.</p>
+            <button type="button" className="btn-secondary-sm" onClick={onOpenSearchModal}>
+              검색으로 악보 추가하기
+            </button>
+          </div>
+        ) : (
+          activeConti.songs.map((song, idx) => {
+            const isActive = song.id === activeSongId
+            const sharedCount =
+              (song.annotations?.shared?.strokes?.length || 0) +
+              (song.annotations?.shared?.stamps?.length || 0) +
+              (song.annotations?.shared?.texts?.length || 0)
+
+            return (
+              <div
+                key={song.id}
+                className={`song-card ${isActive ? 'active' : ''}`}
+                onClick={() => {
+                  onSelectSong(song.id)
+                  onCloseMobile?.()
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onSelectSong(song.id)
+                    onCloseMobile?.()
+                  }
+                }}
+              >
+                <div className="song-card-top">
+                  <span className="song-order-num">{String(idx + 1).padStart(2, '0')}</span>
+                  <div className="song-card-title-wrap">
+                    <div className="song-card-title">{song.title}</div>
+                    <div className="song-card-sub">
+                      <span>{song.bpm || 76} BPM</span>
+                      {sharedCount > 0 && <span className="mark-count-dot">필기 {sharedCount}</span>}
+                    </div>
+                  </div>
+                  <select
+                    className="song-key-select"
+                    value={song.key}
+                    aria-label={`${song.title} 키 변경`}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => onUpdateSong(song.id, { key: e.target.value })}
+                  >
+                    {MUSICAL_KEYS.map((k) => (
+                      <option key={k} value={k}>
+                        {k}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {isActive && (
+                  <div className="song-card-expanded" onClick={(e) => e.stopPropagation()}>
+                    <div className="song-note-input-wrap">
+                      <FileText size={13} />
+                      <input
+                        type="text"
+                        className="song-note-input"
+                        value={song.leaderNote || ''}
+                        onChange={(e) => onUpdateSong(song.id, { leaderNote: e.target.value })}
+                        placeholder="인도자 메모 (전조, 반복, 연결 멘트...)"
+                      />
+                    </div>
+                    <div className="song-card-controls">
+                      <label className="bpm-inline-label">
+                        BPM
+                        <input
+                          type="number"
+                          min={40}
+                          max={200}
+                          value={song.bpm || 76}
+                          onChange={(e) => onUpdateSong(song.id, { bpm: Number(e.target.value) || 76 })}
+                        />
+                      </label>
+                      <div className="song-move-btns">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => onMoveSong(idx, idx - 1)}
+                          title="위로 이동"
+                          aria-label="곡 순서 위로 이동"
+                        >
+                          <ArrowUp size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === activeConti.songs.length - 1}
+                          onClick={() => onMoveSong(idx, idx + 1)}
+                          title="아래로 이동"
+                          aria-label="곡 순서 아래로 이동"
+                        >
+                          <ArrowDown size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="danger"
+                          onClick={() => onDeleteSong(song.id)}
+                          title="콘티에서 제거"
+                          aria-label="곡 삭제"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })
+        )}
+      </div>
+    </aside>
+  )
+}

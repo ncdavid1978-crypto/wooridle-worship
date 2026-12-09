@@ -1,0 +1,917 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  Eye,
+  Menu,
+  Monitor,
+  Moon,
+  Plus,
+  Printer,
+  RotateCcw,
+  Share2,
+  Smartphone,
+  Sun,
+  Tablet,
+  Users,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import AnnotationCanvas, { eraseNearNormalizedPoint } from './components/AnnotationCanvas'
+import ContiSidebar from './components/ContiSidebar'
+import MobileBottomNav from './components/MobileBottomNav'
+import PencilToolbar, { WORSHIP_STAMPS } from './components/PencilToolbar'
+import { PrintDocument, PrintSettingsModal } from './components/PrintView'
+import SearchAddSongModal from './components/SearchAddSongModal'
+import ShareModal from './components/ShareModal'
+import SheetMusicRenderer from './components/SheetMusicRenderer'
+import TeamAuthModal from './components/TeamAuthModal'
+import ViewerPage from './components/ViewerPage'
+import { fetchCurrentAuth } from './utils/authApi'
+import { decodeCompactPayload, fetchSharedConti, loadContisFromLocal, saveContisToLocal } from './utils/storage'
+import { MUSICAL_KEYS } from './utils/transpose'
+
+function emptyLayer() {
+  return { strokes: [], stamps: [], texts: [] }
+}
+
+function cloneAnnotations(ann) {
+  return JSON.parse(
+    JSON.stringify(
+      ann || {
+        shared: emptyLayer(),
+        personal: emptyLayer(),
+      }
+    )
+  )
+}
+
+function readInitialViewParam() {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('view') || null
+  } catch {
+    return null
+  }
+}
+
+export default function App() {
+  const [contis, setContis] = useState(() => loadContisFromLocal())
+  const [activeContiId, setActiveContiId] = useState(() => loadContisFromLocal()[0]?.id || '')
+  const [activeSongId, setActiveSongId] = useState(() => loadContisFromLocal()[0]?.songs?.[0]?.id || '')
+  const [sharedNotice, setSharedNotice] = useState('')
+
+  // Hybrid Auth & Multi-Team State
+  const [user, setUser] = useState(null)
+  const [teams, setTeams] = useState([])
+  const [activeTeamId, setActiveTeamId] = useState('')
+  const [teamModalOpen, setTeamModalOpen] = useState(false)
+
+  // App Page Mode: Editor vs Dedicated Finished Conti Viewer (?view=<id> or Preview)
+  const [viewerShareId, setViewerShareId] = useState(() => readInitialViewParam())
+  const [isPreviewViewer, setIsPreviewViewer] = useState(false)
+
+  // Viewport & Display Optimization Modes
+  const [displayMode, setDisplayMode] = useState('auto')
+  const [stageDark, setStageDark] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false)
+
+  // Apple Pencil / Annotation State
+  const [tool, setTool] = useState('view')
+  const [penColor, setPenColor] = useState('#DC2626')
+  const [penWidth, setPenWidth] = useState(0.0036)
+  const [highlighterColor, setHighlighterColor] = useState('#FDE047')
+  const [activeStamp, setActiveStamp] = useState(WORSHIP_STAMPS[3])
+  const [activeLayer, setActiveLayer] = useState('shared')
+  const [showShared, setShowShared] = useState(true)
+  const [showPersonal, setShowPersonal] = useState(true)
+  const [palmRejection, setPalmRejection] = useState(false)
+  const [lastPointerType, setLastPointerType] = useState('')
+  const [historyMap, setHistoryMap] = useState({})
+
+  // Modals
+  const [searchModalOpen, setSearchModalOpen] = useState(false)
+  const [shareModalOpen, setShareModalOpen] = useState(false)
+  const [printModalOpen, setPrintModalOpen] = useState(false)
+  const [printOptions, setPrintOptions] = useState({
+    scope: 'all',
+    includeCover: true,
+    includeSharedMarks: true,
+    includePersonalMarks: true,
+  })
+
+  const touchStartRef = useRef(null)
+
+  // Load current signed-in leader/member session & teams
+  useEffect(() => {
+    fetchCurrentAuth()
+      .then((data) => {
+        if (data?.user) {
+          setUser(data.user)
+          setTeams(data.teams || [])
+          if (data.teams?.[0]?.id) setActiveTeamId(data.teams[0].id)
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  // Handle browser back/forward between ?view=<id> and Editor
+  useEffect(() => {
+    const onPopState = () => {
+      const nextView = readInitialViewParam()
+      setViewerShareId(nextView)
+      if (!nextView) setIsPreviewViewer(false)
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  // Persist contis locally
+  useEffect(() => {
+    saveContisToLocal(contis)
+  }, [contis])
+
+  // Support legacy ?share=<id> or #share= links
+  useEffect(() => {
+    if (viewerShareId) return
+    const hash = window.location.hash || ''
+    if (hash.startsWith('#share=')) {
+      try {
+        const sharedConti = decodeCompactPayload(hash.slice('#share='.length))
+        const importedId = `shared-hash-${Date.now().toString(36)}`
+        const normalized = { ...sharedConti, id: importedId }
+        setContis((prev) => [normalized, ...prev])
+        setActiveContiId(importedId)
+        setActiveSongId(normalized.songs?.[0]?.id || '')
+        setIsPreviewViewer(true)
+      } catch {
+        setSharedNotice('공유 링크를 해석하지 못해 로컬 콘티를 표시합니다.')
+      }
+      return
+    }
+
+    const params = new URLSearchParams(window.location.search)
+    const legacyShareId = params.get('share')
+    if (!legacyShareId) return
+
+    // Redirect legacy ?share= to the dedicated Viewer Page
+    setViewerShareId(legacyShareId)
+    fetchSharedConti(legacyShareId).catch(() => {})
+  }, [viewerShareId])
+
+  const activeConti = useMemo(
+    () => contis.find((c) => c.id === activeContiId) || contis[0],
+    [contis, activeContiId]
+  )
+
+  const activeSongIndex = useMemo(() => {
+    if (!activeConti?.songs?.length) return -1
+    const idx = activeConti.songs.findIndex((s) => s.id === activeSongId)
+    return idx >= 0 ? idx : 0
+  }, [activeConti, activeSongId])
+
+  const activeSong = activeSongIndex >= 0 ? activeConti.songs[activeSongIndex] : null
+  const nextSong =
+    activeSongIndex >= 0 && activeConti?.songs?.[activeSongIndex + 1]
+      ? activeConti.songs[activeSongIndex + 1]
+      : null
+
+  useEffect(() => {
+    if (activeConti && activeConti.songs.length > 0) {
+      const exists = activeConti.songs.some((s) => s.id === activeSongId)
+      if (!exists) setActiveSongId(activeConti.songs[0].id)
+    }
+  }, [activeConti, activeSongId])
+
+  const handleAuthChange = (nextUser, nextTeams) => {
+    setUser(nextUser)
+    setTeams(nextTeams || [])
+    if (nextTeams?.length && !nextTeams.some((t) => t.id === activeTeamId)) {
+      setActiveTeamId(nextTeams[0].id)
+    } else if (!nextTeams?.length) {
+      setActiveTeamId('')
+    }
+  }
+
+  const openSharedViewer = (shareId) => {
+    setViewerShareId(shareId)
+    setIsPreviewViewer(false)
+    const nextUrl = `${window.location.pathname}?view=${encodeURIComponent(shareId)}`
+    window.history.pushState({}, '', nextUrl)
+  }
+
+  const backToEditor = () => {
+    setViewerShareId(null)
+    setIsPreviewViewer(false)
+    if (window.location.search || window.location.hash) {
+      window.history.pushState({}, '', window.location.pathname)
+    }
+  }
+
+  const updateActiveConti = useCallback(
+    (updater) => {
+      if (!activeConti) return
+      setContis((prev) =>
+        prev.map((c) =>
+          c.id === activeConti.id ? (typeof updater === 'function' ? updater(c) : { ...c, ...updater }) : c
+        )
+      )
+    },
+    [activeConti]
+  )
+
+  const handleCreateConti = () => {
+    const today = new Date().toISOString().slice(0, 10)
+    const newConti = {
+      id: `conti-${Date.now()}`,
+      title: '새 예배 찬양 콘티',
+      date: today,
+      leader: user?.name || '찬양 인도자',
+      theme: '',
+      notes: '',
+      songs: [],
+    }
+    setContis((prev) => [newConti, ...prev])
+    setActiveContiId(newConti.id)
+    setActiveSongId('')
+    setSearchModalOpen(true)
+  }
+
+  const handleAddSong = (song) => {
+    updateActiveConti((c) => ({ ...c, songs: [...c.songs, song] }))
+    setActiveSongId(song.id)
+  }
+
+  const handleAddSongs = (songs) => {
+    if (!songs || songs.length === 0) return
+    updateActiveConti((c) => ({ ...c, songs: [...c.songs, ...songs] }))
+    setActiveSongId(songs[0].id)
+  }
+
+  const handleUpdateSong = (songId, patch) => {
+    updateActiveConti((c) => ({
+      ...c,
+      songs: c.songs.map((s) => (s.id === songId ? { ...s, ...patch } : s)),
+    }))
+  }
+
+  const handleMoveSong = (fromIdx, toIdx) => {
+    updateActiveConti((c) => {
+      if (toIdx < 0 || toIdx >= c.songs.length) return c
+      const next = [...c.songs]
+      const [moved] = next.splice(fromIdx, 1)
+      next.splice(toIdx, 0, moved)
+      return { ...c, songs: next }
+    })
+  }
+
+  const handleDeleteSong = (songId) => {
+    updateActiveConti((c) => ({
+      ...c,
+      songs: c.songs.filter((s) => s.id !== songId),
+    }))
+  }
+
+  const handleImportConti = (imported) => {
+    const newId = `conti-imp-${Date.now()}`
+    const normalized = { ...imported, id: newId }
+    setContis((prev) => [normalized, ...prev])
+    setActiveContiId(newId)
+    setActiveSongId(normalized.songs?.[0]?.id || '')
+  }
+
+  const mutateSongAnnotations = useCallback(
+    (songId, mutator) => {
+      if (!songId || !activeConti) return
+      const target = activeConti.songs.find((s) => s.id === songId)
+      if (!target) return
+
+      const prevSnapshot = cloneAnnotations(target.annotations)
+      const nextSnapshot = mutator(cloneAnnotations(target.annotations))
+
+      setHistoryMap((h) => {
+        const entry = h[songId] || { past: [], future: [] }
+        return {
+          ...h,
+          [songId]: { past: [...entry.past.slice(-29), prevSnapshot], future: [] },
+        }
+      })
+
+      updateActiveConti((c) => ({
+        ...c,
+        songs: c.songs.map((s) => (s.id === songId ? { ...s, annotations: nextSnapshot } : s)),
+      }))
+    },
+    [activeConti, updateActiveConti]
+  )
+
+  const handleAddStroke = useCallback(
+    (songId, layer, stroke) => {
+      mutateSongAnnotations(songId, (ann) => {
+        ann[layer] = ann[layer] || emptyLayer()
+        ann[layer].strokes.push(stroke)
+        return ann
+      })
+    },
+    [mutateSongAnnotations]
+  )
+
+  const handleAddStamp = useCallback(
+    (songId, layer, stamp) => {
+      mutateSongAnnotations(songId, (ann) => {
+        ann[layer] = ann[layer] || emptyLayer()
+        ann[layer].stamps.push(stamp)
+        return ann
+      })
+    },
+    [mutateSongAnnotations]
+  )
+
+  const handleAddText = useCallback(
+    (songId, layer, textNote) => {
+      mutateSongAnnotations(songId, (ann) => {
+        ann[layer] = ann[layer] || emptyLayer()
+        ann[layer].texts.push(textNote)
+        return ann
+      })
+    },
+    [mutateSongAnnotations]
+  )
+
+  const handleEraseAtPoint = useCallback(
+    (songId, layer, pt) => {
+      if (!songId || !activeConti) return
+      const target = activeConti.songs.find((s) => s.id === songId)
+      if (!target) return
+      const layerData = target.annotations?.[layer] || emptyLayer()
+      const nextLayer = eraseNearNormalizedPoint(layerData, pt)
+      const changed =
+        nextLayer.strokes.length !== layerData.strokes.length ||
+        nextLayer.stamps.length !== layerData.stamps.length ||
+        nextLayer.texts.length !== layerData.texts.length
+
+      if (!changed) return
+      mutateSongAnnotations(songId, (ann) => {
+        ann[layer] = nextLayer
+        return ann
+      })
+    },
+    [activeConti, mutateSongAnnotations]
+  )
+
+  const handleUndo = useCallback(() => {
+    if (!activeSong) return
+    const entry = historyMap[activeSong.id]
+    if (!entry || entry.past.length === 0) return
+
+    const previous = entry.past[entry.past.length - 1]
+    const current = cloneAnnotations(activeSong.annotations)
+
+    setHistoryMap((h) => ({
+      ...h,
+      [activeSong.id]: {
+        past: entry.past.slice(0, -1),
+        future: [current, ...entry.future.slice(0, 29)],
+      },
+    }))
+
+    updateActiveConti((c) => ({
+      ...c,
+      songs: c.songs.map((s) => (s.id === activeSong.id ? { ...s, annotations: previous } : s)),
+    }))
+  }, [activeSong, historyMap, updateActiveConti])
+
+  const handleRedo = useCallback(() => {
+    if (!activeSong) return
+    const entry = historyMap[activeSong.id]
+    if (!entry || entry.future.length === 0) return
+
+    const next = entry.future[0]
+    const current = cloneAnnotations(activeSong.annotations)
+
+    setHistoryMap((h) => ({
+      ...h,
+      [activeSong.id]: {
+        past: [...entry.past.slice(-29), current],
+        future: entry.future.slice(1),
+      },
+    }))
+
+    updateActiveConti((c) => ({
+      ...c,
+      songs: c.songs.map((s) => (s.id === activeSong.id ? { ...s, annotations: next } : s)),
+    }))
+  }, [activeSong, historyMap, updateActiveConti])
+
+  const handleClearLayer = () => {
+    if (!activeSong) return
+    mutateSongAnnotations(activeSong.id, (ann) => {
+      ann[activeLayer] = emptyLayer()
+      return ann
+    })
+  }
+
+  const goPrevSong = useCallback(() => {
+    if (!activeConti || activeSongIndex <= 0) return
+    setActiveSongId(activeConti.songs[activeSongIndex - 1].id)
+  }, [activeConti, activeSongIndex])
+
+  const goNextSong = useCallback(() => {
+    if (!activeConti || activeSongIndex >= activeConti.songs.length - 1) return
+    setActiveSongId(activeConti.songs[activeSongIndex + 1].id)
+  }, [activeConti, activeSongIndex])
+
+  useEffect(() => {
+    if (viewerShareId || isPreviewViewer) return
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) handleRedo()
+        else handleUndo()
+      } else if (e.key === 'ArrowLeft') {
+        goPrevSong()
+      } else if (e.key === 'ArrowRight') {
+        goNextSong()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [viewerShareId, isPreviewViewer, handleUndo, handleRedo, goPrevSong, goNextSong])
+
+  const handleExecutePrint = () => {
+    setPrintModalOpen(false)
+    setTimeout(() => window.print(), 120)
+  }
+
+  const handleStageTouchStart = (e) => {
+    if (tool !== 'view' && !palmRejection) return
+    if (e.touches.length !== 1) return
+    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+  }
+
+  const handleStageTouchEnd = (e) => {
+    if (!touchStartRef.current) return
+    const touch = e.changedTouches[0]
+    const dx = touch.clientX - touchStartRef.current.x
+    const dy = touch.clientY - touchStartRef.current.y
+    touchStartRef.current = null
+    if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (dx < 0) goNextSong()
+      else goPrevSong()
+    }
+  }
+
+  // ==================== DEDICATED FINISHED CONTI VIEWER PAGE ====================
+  if (viewerShareId || isPreviewViewer) {
+    return (
+      <>
+        <ViewerPage
+          shareId={viewerShareId}
+          previewConti={isPreviewViewer ? activeConti : null}
+          user={user}
+          onAuthChange={handleAuthChange}
+          onOpenAuthModal={() => setTeamModalOpen(true)}
+          onBackToEditor={backToEditor}
+        />
+        <TeamAuthModal
+          isOpen={teamModalOpen}
+          onClose={() => setTeamModalOpen(false)}
+          user={user}
+          teams={teams}
+          activeTeamId={activeTeamId}
+          onSelectTeam={setActiveTeamId}
+          onAuthChange={handleAuthChange}
+        />
+      </>
+    )
+  }
+
+  // ==================== WORSHIP LEADER EDITOR STUDIO ====================
+  const activeTeam = teams.find((t) => t.id === activeTeamId) || teams[0] || null
+  const pendingCount = activeTeam?.members?.filter((m) => m.status === 'pending').length || 0
+  const songHistory = activeSong ? historyMap[activeSong.id] : null
+  const canUndo = Boolean(songHistory?.past?.length)
+  const canRedo = Boolean(songHistory?.future?.length)
+
+  return (
+    <div className={`app-shell ${stageDark ? 'stage-dark' : ''} mode-${displayMode}`}>
+      {/* Top Studio Header Bar */}
+      <header className="app-topbar no-print">
+        <div className="topbar-left">
+          <button
+            type="button"
+            className="icon-btn-subtle mobile-menu-trigger"
+            onClick={() => setSidebarOpenMobile((v) => !v)}
+            aria-label="콘티 목록 열기"
+          >
+            <Menu size={20} />
+          </button>
+          <div className="brand-lockup">
+            <span className="brand-mark" aria-hidden="true">
+              <BookOpen size={17} />
+            </span>
+            <div className="brand-text">
+              <h1>Wooridle Worship</h1>
+              <span>인도자 편집 스튜디오</span>
+            </div>
+          </div>
+
+          <button
+            id="btn-topbar-team"
+            type="button"
+            className={`team-account-pill ${user ? 'signed' : ''}`}
+            onClick={() => setTeamModalOpen(true)}
+            title="인도자 로그인 및 찬양팀 멤버 권한 관리"
+          >
+            <Users size={14} />
+            <span>{user ? activeTeam?.name || user.name : '인도자 · 팀 관리'}</span>
+            {pendingCount > 0 && <em className="pending-dot">{pendingCount}</em>}
+          </button>
+        </div>
+
+        {/* Display Optimization Mode Switcher */}
+        <div className="viewport-switcher" role="group" aria-label="화면 최적화 모드">
+          <button
+            id="mode-auto"
+            type="button"
+            className={`vp-btn ${displayMode === 'auto' ? 'active' : ''}`}
+            onClick={() => {
+              setDisplayMode('auto')
+              setZoom(1)
+            }}
+          >
+            <Monitor size={15} />
+            <span>자동</span>
+          </button>
+          <button
+            id="mode-ipad"
+            type="button"
+            className={`vp-btn ${displayMode === 'ipad' ? 'active' : ''}`}
+            onClick={() => {
+              setDisplayMode('ipad')
+              setZoom(1)
+            }}
+          >
+            <Tablet size={15} />
+            <span>패드</span>
+          </button>
+          <button
+            id="mode-spread"
+            type="button"
+            className={`vp-btn ${displayMode === 'spread' ? 'active' : ''}`}
+            onClick={() => {
+              setDisplayMode('spread')
+              setZoom(1)
+            }}
+          >
+            <Columns2 size={15} />
+            <span>2쪽 펼침</span>
+          </button>
+          <button
+            id="mode-mobile"
+            type="button"
+            className={`vp-btn ${displayMode === 'mobile' ? 'active' : ''}`}
+            onClick={() => {
+              setDisplayMode('mobile')
+              setZoom(1)
+            }}
+          >
+            <Smartphone size={15} />
+            <span>핸드폰</span>
+          </button>
+        </div>
+
+        {/* Right Primary Actions */}
+        <div className="topbar-right">
+          <div className="zoom-cluster">
+            <button
+              type="button"
+              className="icon-btn-subtle"
+              onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))}
+              aria-label="축소"
+            >
+              <ZoomOut size={16} />
+            </button>
+            <button type="button" className="zoom-readout" onClick={() => setZoom(1)}>
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="icon-btn-subtle"
+              onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.1).toFixed(2))))}
+              aria-label="확대"
+            >
+              <ZoomIn size={16} />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="icon-btn-subtle"
+            onClick={() => setStageDark((d) => !d)}
+            title="무대 다크모드 전환"
+            aria-label="무대 다크모드 전환"
+          >
+            {stageDark ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+
+          <button
+            id="btn-topbar-viewer"
+            type="button"
+            className="btn-viewer-launch"
+            onClick={() => setIsPreviewViewer(true)}
+            title="완성된 콘티를 각 기기용 전용 뷰어 페이지로 바로 확인"
+          >
+            <Eye size={15} />
+            <span>뷰어 보기</span>
+          </button>
+
+          <button
+            id="btn-topbar-share"
+            type="button"
+            className="btn-secondary-sm"
+            onClick={() => setShareModalOpen(true)}
+          >
+            <Share2 size={15} />
+            <span>공유</span>
+          </button>
+
+          <button
+            id="btn-topbar-print"
+            type="button"
+            className="btn-primary-sm"
+            onClick={() => setPrintModalOpen(true)}
+          >
+            <Printer size={15} />
+            <span>A4 출력</span>
+          </button>
+        </div>
+      </header>
+
+      {sharedNotice && (
+        <div className="shared-banner no-print">
+          <span>{sharedNotice}</span>
+          <button type="button" onClick={() => setSharedNotice('')}>
+            확인
+          </button>
+        </div>
+      )}
+
+      {/* Main Workspace */}
+      <div className="workspace-body no-print">
+        {sidebarOpenMobile && (
+          <div className="drawer-backdrop" onClick={() => setSidebarOpenMobile(false)} />
+        )}
+
+        <ContiSidebar
+          contis={contis}
+          activeConti={activeConti}
+          activeSongId={activeSong?.id}
+          onSelectConti={(id) => {
+            setActiveContiId(id)
+            const found = contis.find((c) => c.id === id)
+            setActiveSongId(found?.songs?.[0]?.id || '')
+          }}
+          onCreateConti={handleCreateConti}
+          onUpdateContiMeta={(patch) => updateActiveConti(patch)}
+          onSelectSong={setActiveSongId}
+          onUpdateSong={handleUpdateSong}
+          onMoveSong={handleMoveSong}
+          onDeleteSong={handleDeleteSong}
+          onOpenSearchModal={() => setSearchModalOpen(true)}
+          isOpenMobile={sidebarOpenMobile}
+          onCloseMobile={() => setSidebarOpenMobile(false)}
+        />
+
+        <main
+          className="sheet-stage"
+          onTouchStart={handleStageTouchStart}
+          onTouchEnd={handleStageTouchEnd}
+        >
+          {activeSong && (
+            <div className="song-stage-bar">
+              <div className="stage-nav-group">
+                <button
+                  type="button"
+                  className="stage-nav-btn"
+                  disabled={activeSongIndex <= 0}
+                  onClick={goPrevSong}
+                  aria-label="이전 곡"
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <span className="stage-song-counter">
+                  {activeSongIndex + 1} / {activeConti.songs.length}
+                </span>
+                <button
+                  type="button"
+                  className="stage-nav-btn"
+                  disabled={activeSongIndex >= activeConti.songs.length - 1}
+                  onClick={goNextSong}
+                  aria-label="다음 곡"
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+
+              <div className="stage-song-identity">
+                <strong>{activeSong.title}</strong>
+                {activeSong.leaderNote && <span className="stage-leader-pill">{activeSong.leaderNote}</span>}
+              </div>
+
+              <div className="stage-quick-controls">
+                <label className="stage-key-pill">
+                  <span>Key</span>
+                  <select
+                    value={activeSong.key}
+                    onChange={(e) => handleUpdateSong(activeSong.id, { key: e.target.value })}
+                  >
+                    {MUSICAL_KEYS.map((k) => (
+                      <option key={k} value={k}>
+                        {k}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className="stage-a4-chip">A4 규격</span>
+              </div>
+            </div>
+          )}
+
+          <div className={`stage-scroll-area frame-${displayMode}`}>
+            {!activeSong ? (
+              <div className="empty-stage-card">
+                <h2>콘티에 첫 번째 찬양을 추가해 보세요</h2>
+                <p>검색엔진으로 악보 이미지를 찾아 클릭 한 번으로 A4 규격에 넣을 수 있습니다.</p>
+                <button type="button" className="btn-primary" onClick={() => setSearchModalOpen(true)}>
+                  <Plus size={16} />
+                  <span>검색엔진으로 악보 추가</span>
+                </button>
+              </div>
+            ) : (
+              <div
+                className={`sheets-viewport ${displayMode === 'spread' ? 'is-spread' : ''}`}
+                style={{ '--sheet-zoom': zoom }}
+              >
+                {(displayMode === 'ipad' || displayMode === 'mobile') && (
+                  <div className="device-preview-pill">
+                    <span>
+                      {displayMode === 'ipad'
+                        ? 'iPad 패드 최적화 뷰 — 펜슬 필기 좌표 1:1 동기화'
+                        : '핸드폰 모바일 최적화 뷰 — 스와이프 곡 전환 · 자동 비율 맞춤'}
+                    </span>
+                    <button type="button" onClick={() => setDisplayMode('auto')}>
+                      <RotateCcw size={12} /> 기본 뷰
+                    </button>
+                  </div>
+                )}
+
+                <div className={`sheets-pair ${displayMode === 'spread' ? 'spread-grid' : ''}`}>
+                  <div className="a4-paper-frame" data-song-id={activeSong.id}>
+                    <SheetMusicRenderer
+                      song={activeSong}
+                      songIndex={activeSongIndex}
+                      totalSongs={activeConti.songs.length}
+                      contiTitle={activeConti.title}
+                      contiDate={activeConti.date}
+                    />
+                    <AnnotationCanvas
+                      annotations={activeSong.annotations}
+                      activeLayer={activeLayer}
+                      showShared={showShared}
+                      showPersonal={showPersonal}
+                      tool={tool}
+                      penColor={penColor}
+                      penWidth={penWidth}
+                      highlighterColor={highlighterColor}
+                      activeStamp={activeStamp}
+                      palmRejection={palmRejection}
+                      onAddStroke={(layer, stroke) => handleAddStroke(activeSong.id, layer, stroke)}
+                      onAddStamp={(layer, stamp) => handleAddStamp(activeSong.id, layer, stamp)}
+                      onAddText={(layer, txt) => handleAddText(activeSong.id, layer, txt)}
+                      onEraseAtPoint={(layer, pt) => handleEraseAtPoint(activeSong.id, layer, pt)}
+                      onPointerTypeDetected={setLastPointerType}
+                    />
+                  </div>
+
+                  {displayMode === 'spread' && nextSong && (
+                    <div className="a4-paper-frame" data-song-id={nextSong.id}>
+                      <SheetMusicRenderer
+                        song={nextSong}
+                        songIndex={activeSongIndex + 1}
+                        totalSongs={activeConti.songs.length}
+                        contiTitle={activeConti.title}
+                        contiDate={activeConti.date}
+                      />
+                      <AnnotationCanvas
+                        annotations={nextSong.annotations}
+                        activeLayer={activeLayer}
+                        showShared={showShared}
+                        showPersonal={showPersonal}
+                        tool={tool}
+                        penColor={penColor}
+                        penWidth={penWidth}
+                        highlighterColor={highlighterColor}
+                        activeStamp={activeStamp}
+                        palmRejection={palmRejection}
+                        onAddStroke={(layer, stroke) => handleAddStroke(nextSong.id, layer, stroke)}
+                        onAddStamp={(layer, stamp) => handleAddStamp(nextSong.id, layer, stamp)}
+                        onAddText={(layer, txt) => handleAddText(nextSong.id, layer, txt)}
+                        onEraseAtPoint={(layer, pt) => handleEraseAtPoint(nextSong.id, layer, pt)}
+                        onPointerTypeDetected={setLastPointerType}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {activeSong && (
+            <PencilToolbar
+              tool={tool}
+              setTool={setTool}
+              penColor={penColor}
+              setPenColor={setPenColor}
+              penWidth={penWidth}
+              setPenWidth={setPenWidth}
+              highlighterColor={highlighterColor}
+              setHighlighterColor={setHighlighterColor}
+              activeStamp={activeStamp}
+              setActiveStamp={setActiveStamp}
+              activeLayer={activeLayer}
+              setActiveLayer={setActiveLayer}
+              showShared={showShared}
+              setShowShared={setShowShared}
+              showPersonal={showPersonal}
+              setShowPersonal={setShowPersonal}
+              palmRejection={palmRejection}
+              setPalmRejection={setPalmRejection}
+              lastPointerType={lastPointerType}
+              canUndo={canUndo}
+              canRedo={canRedo}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onClearLayer={handleClearLayer}
+            />
+          )}
+        </main>
+      </div>
+
+      <MobileBottomNav
+        activePanel={sidebarOpenMobile ? 'conti' : 'sheet'}
+        isDrawingActive={tool !== 'view'}
+        onOpenConti={() => setSidebarOpenMobile(true)}
+        onOpenSearch={() => setSearchModalOpen(true)}
+        onTogglePencil={() => setTool((t) => (t === 'view' ? 'pen' : 'view'))}
+        onOpenShare={() => setShareModalOpen(true)}
+        onOpenPrint={() => setPrintModalOpen(true)}
+      />
+
+      {/* Modals */}
+      <SearchAddSongModal
+        isOpen={searchModalOpen}
+        onClose={() => setSearchModalOpen(false)}
+        onAddSong={handleAddSong}
+        onAddSongs={handleAddSongs}
+      />
+      <ShareModal
+        isOpen={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        conti={activeConti}
+        user={user}
+        teams={teams}
+        activeTeamId={activeTeamId}
+        onOpenTeamModal={() => setTeamModalOpen(true)}
+        onOpenViewerPreview={openSharedViewer}
+        onImportConti={handleImportConti}
+      />
+      <TeamAuthModal
+        isOpen={teamModalOpen}
+        onClose={() => setTeamModalOpen(false)}
+        user={user}
+        teams={teams}
+        activeTeamId={activeTeamId}
+        onSelectTeam={setActiveTeamId}
+        onAuthChange={handleAuthChange}
+      />
+      <PrintSettingsModal
+        isOpen={printModalOpen}
+        onClose={() => setPrintModalOpen(false)}
+        conti={activeConti}
+        activeSong={activeSong}
+        printOptions={printOptions}
+        setPrintOptions={setPrintOptions}
+        onExecutePrint={handleExecutePrint}
+      />
+
+      <PrintDocument conti={activeConti} activeSongId={activeSong?.id} printOptions={printOptions} />
+    </div>
+  )
+}

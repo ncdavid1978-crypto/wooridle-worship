@@ -1,0 +1,219 @@
+import React from 'react'
+import { CheckCircle2, FileText, Printer, X } from 'lucide-react'
+import AnnotationCanvas from './AnnotationCanvas'
+import SheetMusicRenderer from './SheetMusicRenderer'
+
+export function PrintSettingsModal({
+  isOpen,
+  onClose,
+  conti,
+  activeSong,
+  printOptions,
+  setPrintOptions,
+  onExecutePrint,
+}) {
+  if (!isOpen || !conti) return null
+
+  const songCount = printOptions.scope === 'current' ? 1 : conti.songs.length
+  const totalPages = songCount + (printOptions.includeCover && printOptions.scope !== 'current' ? 1 : 0)
+
+  return (
+    <div className="modal-backdrop no-print" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="print-modal-title">
+      <div className="modal-panel modal-sm" onClick={(e) => e.stopPropagation()}>
+        <header className="modal-header">
+          <div>
+            <h2 id="print-modal-title">A4 용지 출력 설정</h2>
+            <p className="modal-subtitle">ISO A4 (210 × 297 mm) 세로 규격에 맞춰 깔끔하게 인쇄됩니다.</p>
+          </div>
+          <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
+            <X size={20} />
+          </button>
+        </header>
+
+        <div className="modal-body print-settings-body">
+          <div className="print-option-group">
+            <span className="print-group-label">인쇄 범위</span>
+            <label className="radio-card">
+              <input
+                type="radio"
+                name="print-scope"
+                checked={printOptions.scope === 'all'}
+                onChange={() => setPrintOptions((p) => ({ ...p, scope: 'all' }))}
+              />
+              <div>
+                <strong>전체 콘티 악보 ({conti.songs.length}곡)</strong>
+                <span>각 곡을 1장씩 A4 규격으로 연속 출력합니다.</span>
+              </div>
+            </label>
+            <label className="radio-card">
+              <input
+                type="radio"
+                name="print-scope"
+                checked={printOptions.scope === 'current'}
+                onChange={() => setPrintOptions((p) => ({ ...p, scope: 'current' }))}
+              />
+              <div>
+                <strong>현재 보고 있는 곡만 ({activeSong?.title || '선택된 곡'})</strong>
+                <span>현재 악보 1장만 A4로 바로 인쇄합니다.</span>
+              </div>
+            </label>
+          </div>
+
+          {printOptions.scope === 'all' && (
+            <label className="checkbox-card">
+              <input
+                type="checkbox"
+                checked={printOptions.includeCover}
+                onChange={(e) => setPrintOptions((p) => ({ ...p, includeCover: e.target.checked }))}
+              />
+              <div>
+                <strong>첫 페이지에 A4 콘티 순서표(표지) 포함</strong>
+                <span>예배명, 날짜, 곡 순서, 키, BPM, 인도자 메모 요약표 출력</span>
+              </div>
+            </label>
+          )}
+
+          <div className="print-option-group">
+            <span className="print-group-label">펜슬 필기 · 표시 포함 여부</span>
+            <label className="checkbox-card">
+              <input
+                type="checkbox"
+                checked={printOptions.includeSharedMarks}
+                onChange={(e) => setPrintOptions((p) => ({ ...p, includeSharedMarks: e.target.checked }))}
+              />
+              <div>
+                <strong>인도자 공유 표시 (펜·형광펜·스탬프) 포함</strong>
+              </div>
+            </label>
+            <label className="checkbox-card">
+              <input
+                type="checkbox"
+                checked={printOptions.includePersonalMarks}
+                onChange={(e) => setPrintOptions((p) => ({ ...p, includePersonalMarks: e.target.checked }))}
+              />
+              <div>
+                <strong>내 개인 필기 포함</strong>
+              </div>
+            </label>
+          </div>
+
+          <div className="print-summary-banner">
+            <FileText size={16} />
+            <span>
+              예상 출력 매수: <strong>총 {totalPages}장 (A4 세로)</strong>
+            </span>
+            <CheckCircle2 size={15} className="teal-icon" />
+          </div>
+
+          <div className="modal-footer-actions">
+            <button type="button" className="btn-ghost" onClick={onClose}>
+              취소
+            </button>
+            <button id="btn-confirm-a4-print" type="button" className="btn-primary" onClick={onExecutePrint}>
+              <Printer size={16} />
+              <span>A4 인쇄 / PDF 저장</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function PrintDocument({ conti, activeSongId, printOptions }) {
+  if (!conti) return null
+
+  const songsToPrint =
+    printOptions.scope === 'current'
+      ? conti.songs.filter((s) => s.id === activeSongId)
+      : conti.songs
+
+  return (
+    <div className="print-only-document" aria-hidden="true">
+      {/* Optional Page 1: A4 Conti Cover / Setlist Summary Sheet */}
+      {printOptions.scope === 'all' && printOptions.includeCover && (
+        <section className="print-a4-page print-cover-page">
+          <div className="print-cover-inner">
+            <div className="print-cover-eyebrow">WOORIDLE WORSHIP · SETLIST (A4)</div>
+            <h1 className="print-cover-title">{conti.title}</h1>
+            <div className="print-cover-meta">
+              <span>예배 일시: {conti.date || '미정'}</span>
+              <span>찬양 인도: {conti.leader || '찬양팀'}</span>
+              <span>총 {conti.songs.length}곡</span>
+            </div>
+            {conti.theme && (
+              <div className="print-cover-theme">
+                <strong>주제 말씀 · 테마:</strong> {conti.theme}
+              </div>
+            )}
+
+            <table className="print-conti-table">
+              <thead>
+                <tr>
+                  <th style={{ width: '48px' }}>순서</th>
+                  <th>찬양 제목</th>
+                  <th style={{ width: '68px' }}>Key</th>
+                  <th style={{ width: '74px' }}>BPM</th>
+                  <th>인도자 메모 · 진행 순서</th>
+                </tr>
+              </thead>
+              <tbody>
+                {conti.songs.map((song, idx) => (
+                  <tr key={song.id}>
+                    <td className="mono-cell">{String(idx + 1).padStart(2, '0')}</td>
+                    <td>
+                      <strong>{song.title}</strong>
+                      {song.artist && <div className="print-sub">{song.artist}</div>}
+                    </td>
+                    <td className="mono-cell key-cell">{song.key}</td>
+                    <td className="mono-cell">{song.bpm || 76}</td>
+                    <td>
+                      <div>{song.leaderNote || song.arrangement || '-'}</div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {conti.notes && (
+              <div className="print-cover-notes">
+                <h3>전체 예배 흐름 메모</h3>
+                <p>{conti.notes}</p>
+              </div>
+            )}
+
+            <div className="print-cover-footer">
+              <span>Wooridle Worship</span>
+              <span>ISO A4 Standard (210 × 297 mm)</span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* One Crisp A4 Page Per Song with Exact Normalized Annotations */}
+      {songsToPrint.map((song) => {
+        const realIdx = conti.songs.findIndex((s) => s.id === song.id)
+        return (
+          <section key={song.id} className="print-a4-page">
+            <div className="print-sheet-stack">
+              <SheetMusicRenderer
+                song={song}
+                songIndex={realIdx >= 0 ? realIdx : 0}
+                totalSongs={conti.songs.length}
+                contiTitle={conti.title}
+                contiDate={conti.date}
+                showHeader
+              />
+              <AnnotationCanvas
+                annotations={song.annotations}
+                showShared={printOptions.includeSharedMarks}
+                showPersonal={printOptions.includePersonalMarks}
+                readOnly
+              />
+            </div>
+          </section>
+        )
+      })}
+    </div>
+  )
+}

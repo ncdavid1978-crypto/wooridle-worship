@@ -1,0 +1,936 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  BookOpen,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LayoutList,
+  Loader2,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  Moon,
+  PenTool,
+  Printer,
+  ShieldCheck,
+  Smartphone,
+  Sun,
+  Tablet,
+  User,
+  Users,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import AnnotationCanvas, { eraseNearNormalizedPoint } from './AnnotationCanvas'
+import PencilToolbar, { WORSHIP_STAMPS } from './PencilToolbar'
+import { PrintDocument, PrintSettingsModal } from './PrintView'
+import SheetMusicRenderer from './SheetMusicRenderer'
+import {
+  fetchViewerShare,
+  getRememberedSharePin,
+  loadViewerPersonalNotes,
+  loginDemo,
+  rememberSharePin,
+  saveViewerPersonalNotes,
+} from '../utils/authApi'
+
+function emptyLayer() {
+  return { strokes: [], stamps: [], texts: [] }
+}
+
+export default function ViewerPage({
+  shareId = null,
+  previewConti = null,
+  user,
+  onAuthChange,
+  onOpenAuthModal,
+  onBackToEditor,
+}) {
+  // Access Control & Loading State (when viewing a shared link ?view=<id>)
+  const [loading, setLoading] = useState(Boolean(shareId))
+  const [loadError, setLoadError] = useState('')
+  const [shareState, setShareState] = useState(null) // { authorized, locked, meta, conti, unlockedBy, wrongPin, pendingTeam }
+  const [pinInput, setPinInput] = useState('')
+  const [unlocking, setUnlocking] = useState(false)
+
+  // Viewer Presentation State
+  const [viewMode, setViewMode] = useState('sheet') // 'sheet' | 'overview'
+  const [deviceView, setDeviceView] = useState('auto') // 'auto' | 'ipad' | 'spread' | 'mobile'
+  const [activeSongIdx, setActiveSongIdx] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [stageDark, setStageDark] = useState(false)
+  const [focusMode, setFocusMode] = useState(false)
+
+  // Layer Visibility & Musician's Own Personal Apple Pencil Notes (Read-only on Leader's Layer)
+  const [showLeaderMarks, setShowLeaderMarks] = useState(true)
+  const [showPersonalMarks, setShowPersonalMarks] = useState(true)
+  const [pencilOpen, setPencilOpen] = useState(false)
+  const [tool, setTool] = useState('view')
+  const [penColor, setPenColor] = useState('#2563EB')
+  const [penWidth, setPenWidth] = useState(0.0034)
+  const [highlighterColor, setHighlighterColor] = useState('#6EE7B7')
+  const [activeStamp, setActiveStamp] = useState(WORSHIP_STAMPS[6])
+  const [palmRejection, setPalmRejection] = useState(false)
+  const [lastPointerType, setLastPointerType] = useState('')
+  const [personalNotesMap, setPersonalNotesMap] = useState({})
+  const [personalHistory, setPersonalHistory] = useState({})
+
+  // Print Modal
+  const [printModalOpen, setPrintModalOpen] = useState(false)
+  const [printOptions, setPrintOptions] = useState({
+    scope: 'all',
+    includeCover: true,
+    includeSharedMarks: true,
+    includePersonalMarks: true,
+  })
+
+  const touchStartRef = useRef(null)
+
+  const loadShare = useCallback(
+    async (suppliedPin = '') => {
+      if (!shareId) return
+      setUnlocking(true)
+      setLoadError('')
+      try {
+        const effectivePin = suppliedPin || getRememberedSharePin(shareId)
+        const data = await fetchViewerShare(shareId, effectivePin)
+        setShareState(data)
+        if (data.authorized && effectivePin) {
+          rememberSharePin(shareId, effectivePin)
+        }
+      } catch (err) {
+        setLoadError(err.message || '공유된 콘티를 불러오지 못했습니다.')
+      } finally {
+        setLoading(false)
+        setUnlocking(false)
+      }
+    },
+    [shareId]
+  )
+
+  useEffect(() => {
+    if (shareId) {
+      setLoading(true)
+      loadShare()
+    }
+  }, [shareId, user?.id, loadShare])
+
+  const activeConti = shareId ? shareState?.conti || null : previewConti
+  const scopeKey = shareId ? `share-${shareId}` : `preview-${previewConti?.id || 'local'}`
+
+  // Load musician's per-device personal notes for this conti
+  useEffect(() => {
+    setPersonalNotesMap(loadViewerPersonalNotes(scopeKey))
+  }, [scopeKey])
+
+  useEffect(() => {
+    if (Object.keys(personalNotesMap).length > 0) {
+      saveViewerPersonalNotes(scopeKey, personalNotesMap)
+    }
+  }, [scopeKey, personalNotesMap])
+
+  const songs = activeConti?.songs || []
+  const clampedIdx = Math.min(Math.max(0, activeSongIdx), Math.max(0, songs.length - 1))
+  const currentSong = songs[clampedIdx] || null
+  const nextSong = songs[clampedIdx + 1] || null
+
+  const getMergedAnnotations = useCallback(
+    (song) => {
+      if (!song) return { shared: emptyLayer(), personal: emptyLayer() }
+      const localPersonal = personalNotesMap[song.id]
+      return {
+        shared: song.annotations?.shared || emptyLayer(),
+        personal: localPersonal || song.annotations?.personal || emptyLayer(),
+      }
+    },
+    [personalNotesMap]
+  )
+
+  const mutatePersonalNotes = useCallback(
+    (songId, mutator) => {
+      const song = songs.find((s) => s.id === songId)
+      const current = JSON.parse(
+        JSON.stringify(personalNotesMap[songId] || song?.annotations?.personal || emptyLayer())
+      )
+      const next = mutator(JSON.parse(JSON.stringify(current)))
+
+      setPersonalHistory((h) => {
+        const entry = h[songId] || { past: [], future: [] }
+        return {
+          ...h,
+          [songId]: { past: [...entry.past.slice(-24), current], future: [] },
+        }
+      })
+
+      setPersonalNotesMap((prev) => ({
+        ...prev,
+        [songId]: next,
+      }))
+    },
+    [songs, personalNotesMap]
+  )
+
+  const handleUndoPersonal = () => {
+    if (!currentSong) return
+    const entry = personalHistory[currentSong.id]
+    if (!entry?.past?.length) return
+    const previous = entry.past[entry.past.length - 1]
+    const current = personalNotesMap[currentSong.id] || currentSong.annotations?.personal || emptyLayer()
+
+    setPersonalHistory((h) => ({
+      ...h,
+      [currentSong.id]: {
+        past: entry.past.slice(0, -1),
+        future: [current, ...entry.future.slice(0, 24)],
+      },
+    }))
+    setPersonalNotesMap((prev) => ({ ...prev, [currentSong.id]: previous }))
+  }
+
+  const handleRedoPersonal = () => {
+    if (!currentSong) return
+    const entry = personalHistory[currentSong.id]
+    if (!entry?.future?.length) return
+    const next = entry.future[0]
+    const current = personalNotesMap[currentSong.id] || currentSong.annotations?.personal || emptyLayer()
+
+    setPersonalHistory((h) => ({
+      ...h,
+      [currentSong.id]: {
+        past: [...entry.past.slice(-24), current],
+        future: entry.future.slice(1),
+      },
+    }))
+    setPersonalNotesMap((prev) => ({ ...prev, [currentSong.id]: next }))
+  }
+
+  const goPrev = useCallback(() => setActiveSongIdx((i) => Math.max(0, i - 1)), [])
+  const goNext = useCallback(
+    () => setActiveSongIdx((i) => Math.min(Math.max(0, songs.length - 1), i + 1)),
+    [songs.length]
+  )
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      if (e.key === 'ArrowLeft') goPrev()
+      else if (e.key === 'ArrowRight') goNext()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [goPrev, goNext])
+
+  const handleTouchStart = (e) => {
+    if (pencilOpen && tool !== 'view' && !palmRejection) return
+    if (e.touches.length !== 1) return
+    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+  }
+
+  const handleTouchEnd = (e) => {
+    if (!touchStartRef.current) return
+    const t = e.changedTouches[0]
+    const dx = t.clientX - touchStartRef.current.x
+    const dy = t.clientY - touchStartRef.current.y
+    touchStartRef.current = null
+    if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (dx < 0) goNext()
+      else goPrev()
+    }
+  }
+
+  const handlePinSubmit = (e) => {
+    e.preventDefault()
+    if (!pinInput.trim()) return
+    loadShare(pinInput.trim())
+  }
+
+  const handleDemoMemberUnlock = async () => {
+    setUnlocking(true)
+    try {
+      const data = await loginDemo('member')
+      onAuthChange?.(data.user, data.teams)
+    } catch (err) {
+      setLoadError(err.message)
+      setUnlocking(false)
+    }
+  }
+
+  // Merge personal viewer notes into conti for A4 Printing
+  const printableConti = activeConti
+    ? {
+        ...activeConti,
+        songs: activeConti.songs.map((s) => ({
+          ...s,
+          annotations: getMergedAnnotations(s),
+        })),
+      }
+    : null
+
+  // ==================== LOADING / ACCESS GATE VIEW ====================
+  if (shareId && loading) {
+    return (
+      <div className="viewer-gate-shell">
+        <div className="viewer-gate-card">
+          <Loader2 size={30} className="spin" />
+          <h2>공유된 콘티를 불러오는 중...</h2>
+          <p>권한 및 악보 정보를 확인하고 있습니다.</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (shareId && loadError) {
+    return (
+      <div className="viewer-gate-shell">
+        <div className="viewer-gate-card">
+          <div className="gate-icon-circle danger">
+            <Lock size={24} />
+          </div>
+          <h2>콘티를 열 수 없습니다</h2>
+          <p>{loadError}</p>
+          {onBackToEditor && (
+            <button type="button" className="btn-primary" onClick={onBackToEditor}>
+              <ArrowLeft size={16} />
+              <span>내 편집 화면으로 이동</span>
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  if (shareId && shareState && !shareState.authorized) {
+    const meta = shareState.meta || {}
+    const isExpired = shareState.reason === 'expired' || meta.expired
+    const supportsPin = meta.accessMode === 'pin' || meta.accessMode === 'hybrid'
+    const supportsTeam = meta.accessMode === 'team' || meta.accessMode === 'hybrid'
+
+    return (
+      <div className="viewer-gate-shell">
+        <div className="viewer-gate-card">
+          <div className="gate-brand">
+            <BookOpen size={16} />
+            <span>Wooridle Worship · 전용 뷰어</span>
+          </div>
+
+          <div className={`gate-icon-circle ${isExpired ? 'danger' : ''}`}>
+            <Lock size={24} />
+          </div>
+
+          <h1>{meta.title || '비공개 찬양 콘티'}</h1>
+          <div className="gate-meta-row">
+            {meta.date && (
+              <span>
+                <Calendar size={13} /> {meta.date}
+              </span>
+            )}
+            {meta.leader && (
+              <span>
+                <User size={13} /> {meta.leader}
+              </span>
+            )}
+            {meta.teamName && (
+              <span>
+                <Users size={13} /> {meta.teamName}
+              </span>
+            )}
+          </div>
+
+          {isExpired ? (
+            <div className="gate-notice error">
+              이 공유 링크의 열람 유효기간이 만료되었습니다. 찬양 인도자에게 새 공유 링크를 요청해 주세요.
+            </div>
+          ) : (
+            <>
+              <p className="gate-desc">
+                {meta.accessMode === 'hybrid'
+                  ? `인도자가 공유한 사람만 볼 수 있는 콘티입니다. ${meta.teamName || '팀'} 멤버로 로그인하거나 비밀번호(PIN)를 입력해 주세요.`
+                  : meta.accessMode === 'team'
+                    ? `${meta.teamName || '승인된 팀'} 멤버만 열람할 수 있는 비공개 콘티입니다.`
+                    : '인도자가 설정한 공유 비밀번호(PIN)를 입력하면 악보와 콘티가 바로 열립니다.'}
+              </p>
+
+              {shareState.pendingTeam && (
+                <div className="gate-notice warn">
+                  현재 <strong>{meta.teamName}</strong> 팀 가입 승인 대기 중입니다. 인도자가 승인하거나 PIN을 입력하면 열람할 수 있습니다.
+                </div>
+              )}
+
+              {supportsPin && (
+                <form className="gate-pin-form" onSubmit={handlePinSubmit}>
+                  <label htmlFor="viewer-pin-input">
+                    <KeyRound size={14} /> 열람 비밀번호 (PIN)
+                  </label>
+                  <div className="gate-pin-row">
+                    <input
+                      id="viewer-pin-input"
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={pinInput}
+                      onChange={(e) => setPinInput(e.target.value)}
+                      placeholder="비밀번호 4~6자리"
+                      autoFocus
+                    />
+                    <button id="btn-unlock-pin" type="submit" className="btn-primary" disabled={unlocking || !pinInput.trim()}>
+                      {unlocking ? <Loader2 size={16} className="spin" /> : '열기'}
+                    </button>
+                  </div>
+                  {shareState.wrongPin && (
+                    <p className="error-text">비밀번호가 일치하지 않습니다. 다시 확인해 주세요.</p>
+                  )}
+                </form>
+              )}
+
+              {supportsTeam && (
+                <div className="gate-team-box">
+                  <div className="gate-divider">
+                    <span>{supportsPin ? '또는 팀 멤버 계정으로 바로 열람' : '팀 멤버 로그인'}</span>
+                  </div>
+                  <div className="gate-team-btns">
+                    <button type="button" className="btn-secondary" onClick={onOpenAuthModal}>
+                      <Users size={15} />
+                      <span>{user ? `${user.name} (계정 변경)` : '팀원 로그인 / 가입'}</span>
+                    </button>
+                    {!user && (
+                      <button
+                        id="btn-gate-demo-member"
+                        type="button"
+                        className="btn-secondary-sm"
+                        disabled={unlocking}
+                        onClick={handleDemoMemberUnlock}
+                      >
+                        <ShieldCheck size={14} />
+                        <span>승인된 팀원(이서연) 체험 열람</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {onBackToEditor && (
+            <button type="button" className="gate-back-link" onClick={onBackToEditor}>
+              <ArrowLeft size={14} /> 편집 화면으로 돌아가기
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  // ==================== AUTHORIZED FINISHED CONTI VIEWER ====================
+  if (!activeConti) return null
+
+  const unlockedBadge =
+    shareId && shareState?.unlockedBy
+      ? shareState.unlockedBy === 'team' || shareState.unlockedBy === 'leader'
+        ? `${shareState.meta?.teamName || '팀'} 멤버 인증됨`
+        : 'PIN 인증됨 (읽기 보호)'
+      : '완성본 뷰어 미리보기'
+
+  return (
+    <div className={`viewer-shell ${stageDark ? 'stage-dark' : ''} ${focusMode ? 'focus-mode' : ''}`}>
+      {/* Slim Performance Topbar */}
+      <header className="viewer-topbar no-print">
+        <div className="viewer-top-left">
+          {onBackToEditor && (
+            <button
+              id="btn-back-to-editor"
+              type="button"
+              className="btn-secondary-sm"
+              onClick={onBackToEditor}
+            >
+              <ArrowLeft size={15} />
+              <span>편집으로</span>
+            </button>
+          )}
+          <div className="viewer-title-block">
+            <div className="viewer-title-line">
+              <h1>{activeConti.title}</h1>
+              <span className="viewer-lock-badge">
+                <ShieldCheck size={12} />
+                {unlockedBadge}
+              </span>
+            </div>
+            <span className="viewer-meta-sub">
+              {activeConti.date || '날짜 미정'} · {activeConti.leader || '찬양팀'} · 총 {songs.length}곡
+            </span>
+          </div>
+        </div>
+
+        {/* Center Switch: Conti Overview vs Sheet Stand + Device Preview */}
+        <div className="viewer-center-controls">
+          <div className="viewport-switcher">
+            <button
+              id="viewer-tab-overview"
+              type="button"
+              className={`vp-btn ${viewMode === 'overview' ? 'active' : ''}`}
+              onClick={() => setViewMode('overview')}
+            >
+              <LayoutList size={15} />
+              <span>콘티 표지</span>
+            </button>
+            <button
+              id="viewer-tab-sheet"
+              type="button"
+              className={`vp-btn ${viewMode === 'sheet' ? 'active' : ''}`}
+              onClick={() => setViewMode('sheet')}
+            >
+              <BookOpen size={15} />
+              <span>악보 보기</span>
+            </button>
+          </div>
+
+          {viewMode === 'sheet' && (
+            <div className="viewport-switcher viewer-device-switcher" role="group" aria-label="기기별 화면 확인">
+              <button
+                type="button"
+                className={`vp-btn ${deviceView === 'auto' ? 'active' : ''}`}
+                onClick={() => setDeviceView('auto')}
+                title="현재 기기 자동 최적화"
+              >
+                <Monitor size={14} />
+                <span>자동</span>
+              </button>
+              <button
+                type="button"
+                className={`vp-btn ${deviceView === 'ipad' ? 'active' : ''}`}
+                onClick={() => setDeviceView('ipad')}
+                title="패드 세로 최적화"
+              >
+                <Tablet size={14} />
+                <span>패드</span>
+              </button>
+              <button
+                type="button"
+                className={`vp-btn ${deviceView === 'spread' ? 'active' : ''}`}
+                onClick={() => setDeviceView('spread')}
+                title="패드 2쪽 펼침"
+              >
+                <Columns2 size={14} />
+                <span>2쪽</span>
+              </button>
+              <button
+                type="button"
+                className={`vp-btn ${deviceView === 'mobile' ? 'active' : ''}`}
+                onClick={() => setDeviceView('mobile')}
+                title="핸드폰 화면 최적화"
+              >
+                <Smartphone size={14} />
+                <span>핸드폰</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Right Controls: Leader Marks, Personal Pencil, Dark Stage, A4 Print */}
+        <div className="viewer-top-right">
+          <button
+            type="button"
+            className={`viewer-toggle-chip ${showLeaderMarks ? 'on' : ''}`}
+            onClick={() => setShowLeaderMarks((v) => !v)}
+            title="인도자 공유 표시 보기/숨기기"
+          >
+            {showLeaderMarks ? <Eye size={14} /> : <EyeOff size={14} />}
+            <span>인도자 표시</span>
+          </button>
+
+          <button
+            id="btn-viewer-personal-pencil"
+            type="button"
+            className={`viewer-toggle-chip ${pencilOpen ? 'active-amber' : ''}`}
+            onClick={() => {
+              setPencilOpen((v) => {
+                const next = !v
+                setTool(next ? 'pen' : 'view')
+                return next
+              })
+            }}
+            title="내 기기에만 저장되는 개인 필기 펜슬 열기"
+          >
+            <PenTool size={14} />
+            <span>내 필기</span>
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn-subtle"
+            onClick={() => setStageDark((d) => !d)}
+            title="무대 다크모드"
+            aria-label="무대 다크모드"
+          >
+            {stageDark ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn-subtle"
+            onClick={() => setFocusMode((f) => !f)}
+            title="악보 집중 전체화면"
+            aria-label="집중 모드 전환"
+          >
+            {focusMode ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+          </button>
+
+          <button
+            id="btn-viewer-print"
+            type="button"
+            className="btn-primary-sm"
+            onClick={() => setPrintModalOpen(true)}
+          >
+            <Printer size={15} />
+            <span>A4 출력</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Focus mode floating exit button */}
+      {focusMode && (
+        <button
+          type="button"
+          className="focus-exit-pill no-print"
+          onClick={() => setFocusMode(false)}
+        >
+          <Minimize2 size={14} />
+          <span>메뉴 다시 보기</span>
+        </button>
+      )}
+
+      {/* MAIN VIEWER BODY */}
+      {viewMode === 'overview' ? (
+        <main className="viewer-overview-stage no-print">
+          <div className="overview-container">
+            <div className="overview-hero">
+              <span className="overview-eyebrow">WORSHIP CONTI · READY TO PLAY</span>
+              <h2>{activeConti.title}</h2>
+              <div className="overview-meta-chips">
+                <span>
+                  <Calendar size={14} /> {activeConti.date || '날짜 미정'}
+                </span>
+                <span>
+                  <User size={14} /> {activeConti.leader || '찬양팀'}
+                </span>
+                <span>총 {songs.length}곡 (A4 {songs.length}p)</span>
+              </div>
+              {activeConti.theme && <div className="overview-theme-box">주제: {activeConti.theme}</div>}
+              {activeConti.notes && <p className="overview-notes">{activeConti.notes}</p>}
+            </div>
+
+            <div className="overview-song-grid">
+              {songs.map((song, idx) => (
+                <button
+                  key={song.id}
+                  type="button"
+                  className={`overview-song-card ${idx === clampedIdx ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveSongIdx(idx)
+                    setViewMode('sheet')
+                  }}
+                >
+                  <div className="ov-song-num">{String(idx + 1).padStart(2, '0')}</div>
+                  <div className="ov-song-main">
+                    <strong>{song.title}</strong>
+                    <span className="ov-song-sub">
+                      {song.artist || song.subtitle || '찬양 악보'} · {song.bpm || 76} BPM
+                    </span>
+                    {song.leaderNote && <p className="ov-song-note">{song.leaderNote}</p>}
+                  </div>
+                  <div className="ov-song-key">{song.key}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </main>
+      ) : (
+        <main
+          className="viewer-sheet-stage no-print"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+        >
+          {/* Compact Song Strip */}
+          {currentSong && !focusMode && (
+            <div className="viewer-song-strip">
+              <div className="stage-nav-group">
+                <button
+                  type="button"
+                  className="stage-nav-btn"
+                  disabled={clampedIdx <= 0}
+                  onClick={goPrev}
+                  aria-label="이전 곡"
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <select
+                  className="viewer-song-jump"
+                  value={clampedIdx}
+                  onChange={(e) => setActiveSongIdx(Number(e.target.value))}
+                  aria-label="곡 바로 이동"
+                >
+                  {songs.map((s, idx) => (
+                    <option key={s.id} value={idx}>
+                      {String(idx + 1).padStart(2, '0')}. {s.title} [{s.key}]
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="stage-nav-btn"
+                  disabled={clampedIdx >= songs.length - 1}
+                  onClick={goNext}
+                  aria-label="다음 곡"
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+
+              {currentSong.leaderNote && (
+                <div className="viewer-leader-cue">{currentSong.leaderNote}</div>
+              )}
+
+              <div className="viewer-right-mini">
+                <span className="viewer-key-tag">Key {currentSong.key}</span>
+                <span className="viewer-bpm-tag">{currentSong.bpm || 76} BPM</span>
+                <div className="zoom-cluster">
+                  <button
+                    type="button"
+                    className="icon-btn-subtle"
+                    onClick={() => setZoom((z) => Math.max(0.7, Number((z - 0.1).toFixed(2))))}
+                    aria-label="축소"
+                  >
+                    <ZoomOut size={15} />
+                  </button>
+                  <button type="button" className="zoom-readout" onClick={() => setZoom(1)}>
+                    {Math.round(zoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn-subtle"
+                    onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
+                    aria-label="확대"
+                  >
+                    <ZoomIn size={15} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Crisp A4 Sheet Stand */}
+          <div className={`stage-scroll-area frame-${deviceView}`}>
+            {currentSong && (
+              <div
+                className={`sheets-viewport ${deviceView === 'spread' ? 'is-spread' : ''}`}
+                style={{ '--sheet-zoom': zoom }}
+              >
+                <div className={`sheets-pair ${deviceView === 'spread' ? 'spread-grid' : ''}`}>
+                  <div className="a4-paper-frame">
+                    <SheetMusicRenderer
+                      song={currentSong}
+                      songIndex={clampedIdx}
+                      totalSongs={songs.length}
+                      contiTitle={activeConti.title}
+                      contiDate={activeConti.date}
+                    />
+                    <AnnotationCanvas
+                      annotations={getMergedAnnotations(currentSong)}
+                      activeLayer="personal"
+                      showShared={showLeaderMarks}
+                      showPersonal={showPersonalMarks}
+                      tool={pencilOpen ? tool : 'view'}
+                      penColor={penColor}
+                      penWidth={penWidth}
+                      highlighterColor={highlighterColor}
+                      activeStamp={activeStamp}
+                      palmRejection={palmRejection}
+                      readOnly={!pencilOpen}
+                      onAddStroke={(_, stroke) =>
+                        mutatePersonalNotes(currentSong.id, (layer) => {
+                          layer.strokes.push(stroke)
+                          return layer
+                        })
+                      }
+                      onAddStamp={(_, stamp) =>
+                        mutatePersonalNotes(currentSong.id, (layer) => {
+                          layer.stamps.push(stamp)
+                          return layer
+                        })
+                      }
+                      onAddText={(_, txt) =>
+                        mutatePersonalNotes(currentSong.id, (layer) => {
+                          layer.texts.push(txt)
+                          return layer
+                        })
+                      }
+                      onEraseAtPoint={(_, pt) =>
+                        mutatePersonalNotes(currentSong.id, (layer) => eraseNearNormalizedPoint(layer, pt))
+                      }
+                      onPointerTypeDetected={setLastPointerType}
+                    />
+                  </div>
+
+                  {deviceView === 'spread' && nextSong && (
+                    <div className="a4-paper-frame">
+                      <SheetMusicRenderer
+                        song={nextSong}
+                        songIndex={clampedIdx + 1}
+                        totalSongs={songs.length}
+                        contiTitle={activeConti.title}
+                        contiDate={activeConti.date}
+                      />
+                      <AnnotationCanvas
+                        annotations={getMergedAnnotations(nextSong)}
+                        activeLayer="personal"
+                        showShared={showLeaderMarks}
+                        showPersonal={showPersonalMarks}
+                        tool={pencilOpen ? tool : 'view'}
+                        penColor={penColor}
+                        penWidth={penWidth}
+                        highlighterColor={highlighterColor}
+                        activeStamp={activeStamp}
+                        palmRejection={palmRejection}
+                        readOnly={!pencilOpen}
+                        onAddStroke={(_, stroke) =>
+                          mutatePersonalNotes(nextSong.id, (layer) => {
+                            layer.strokes.push(stroke)
+                            return layer
+                          })
+                        }
+                        onAddStamp={(_, stamp) =>
+                          mutatePersonalNotes(nextSong.id, (layer) => {
+                            layer.stamps.push(stamp)
+                            return layer
+                          })
+                        }
+                        onAddText={(_, txt) =>
+                          mutatePersonalNotes(nextSong.id, (layer) => {
+                            layer.texts.push(txt)
+                            return layer
+                          })
+                        }
+                        onEraseAtPoint={(_, pt) =>
+                          mutatePersonalNotes(nextSong.id, (layer) => eraseNearNormalizedPoint(layer, pt))
+                        }
+                        onPointerTypeDetected={setLastPointerType}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Optional Personal Pencil Toolbar (Writes ONLY to musician's own device personal layer) */}
+          {pencilOpen && currentSong && (
+            <PencilToolbar
+              tool={tool}
+              setTool={setTool}
+              penColor={penColor}
+              setPenColor={setPenColor}
+              penWidth={penWidth}
+              setPenWidth={setPenWidth}
+              highlighterColor={highlighterColor}
+              setHighlighterColor={setHighlighterColor}
+              activeStamp={activeStamp}
+              setActiveStamp={setActiveStamp}
+              activeLayer="personal"
+              setActiveLayer={() => {}}
+              showShared={showLeaderMarks}
+              setShowShared={setShowLeaderMarks}
+              showPersonal={showPersonalMarks}
+              setShowPersonal={setShowPersonalMarks}
+              palmRejection={palmRejection}
+              setPalmRejection={setPalmRejection}
+              lastPointerType={lastPointerType}
+              canUndo={Boolean(personalHistory[currentSong.id]?.past?.length)}
+              canRedo={Boolean(personalHistory[currentSong.id]?.future?.length)}
+              onUndo={handleUndoPersonal}
+              onRedo={handleRedoPersonal}
+              onClearLayer={() =>
+                mutatePersonalNotes(currentSong.id, () => emptyLayer())
+              }
+            />
+          )}
+        </main>
+      )}
+
+      {/* Mobile Bottom Quick Bar for Viewer */}
+      {!focusMode && (
+        <nav className="mobile-bottom-nav viewer-mobile-nav no-print" aria-label="뷰어 모바일 메뉴">
+          <button
+            type="button"
+            className={`mobile-nav-btn ${viewMode === 'overview' ? 'active' : ''}`}
+            onClick={() => setViewMode('overview')}
+          >
+            <LayoutList size={19} />
+            <span>콘티표지</span>
+          </button>
+          <button
+            type="button"
+            className="mobile-nav-btn"
+            disabled={clampedIdx <= 0}
+            onClick={goPrev}
+          >
+            <ChevronLeft size={20} />
+            <span>이전곡</span>
+          </button>
+          <button
+            type="button"
+            className={`mobile-nav-btn ${pencilOpen ? 'active' : ''}`}
+            onClick={() => {
+              setViewMode('sheet')
+              setPencilOpen((v) => {
+                const next = !v
+                setTool(next ? 'pen' : 'view')
+                return next
+              })
+            }}
+          >
+            <PenTool size={19} />
+            <span>내필기</span>
+          </button>
+          <button
+            type="button"
+            className="mobile-nav-btn"
+            disabled={clampedIdx >= songs.length - 1}
+            onClick={goNext}
+          >
+            <ChevronRight size={20} />
+            <span>다음곡</span>
+          </button>
+          <button type="button" className="mobile-nav-btn" onClick={() => setPrintModalOpen(true)}>
+            <Printer size={19} />
+            <span>A4출력</span>
+          </button>
+        </nav>
+      )}
+
+      {/* A4 Print Modal & Print Document */}
+      <PrintSettingsModal
+        isOpen={printModalOpen}
+        onClose={() => setPrintModalOpen(false)}
+        conti={printableConti}
+        activeSong={printableConti?.songs?.[clampedIdx]}
+        printOptions={printOptions}
+        setPrintOptions={setPrintOptions}
+        onExecutePrint={() => {
+          setPrintModalOpen(false)
+          setTimeout(() => window.print(), 120)
+        }}
+      />
+      <PrintDocument
+        conti={printableConti}
+        activeSongId={printableConti?.songs?.[clampedIdx]?.id}
+        printOptions={printOptions}
+      />
+    </div>
+  )
+}
