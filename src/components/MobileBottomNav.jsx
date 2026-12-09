@@ -1,17 +1,21 @@
 import React from 'react'
-import { ListMusic, PenTool, Printer, Search, Share2 } from 'lucide-react'
+import { Home, ListMusic, PenTool, Search, Share2 } from 'lucide-react'
 
 export default function MobileBottomNav({
   activePanel,
   isDrawingActive,
+  onGoHome,
   onOpenConti,
   onOpenSearch,
   onTogglePencil,
   onOpenShare,
-  onOpenPrint,
 }) {
   return (
     <nav className="mobile-bottom-nav no-print" aria-label="모바일 빠른 메뉴">
+      <button type="button" className="mobile-nav-btn" onClick={onGoHome}>
+        <Home size={20} />
+        <span>홈</span>
+      </button>
       <button
         type="button"
         className={`mobile-nav-btn ${activePanel === 'conti' ? 'active' : ''}`}
@@ -35,10 +39,6 @@ export default function MobileBottomNav({
       <button type="button" className="mobile-nav-btn" onClick={onOpenShare}>
         <Share2 size={20} />
         <span>공유</span>
-      </button>
-      <button type="button" className="mobile-nav-btn" onClick={onOpenPrint}>
-        <Printer size={20} />
-        <span>A4출력</span>
       </button>
     </nav>
   )

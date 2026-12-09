@@ -8,6 +8,7 @@ import {
   Columns2,
   Eye,
   EyeOff,
+  Home,
   KeyRound,
   LayoutList,
   Loader2,
@@ -50,6 +51,7 @@ export default function ViewerPage({
   user,
   onAuthChange,
   onOpenAuthModal,
+  onGoHome,
   onBackToEditor,
 }) {
   // Access Control & Loading State (when viewing a shared link ?view=<id>)
@@ -417,9 +419,9 @@ export default function ViewerPage({
             </>
           )}
 
-          {onBackToEditor && (
-            <button type="button" className="gate-back-link" onClick={onBackToEditor}>
-              <ArrowLeft size={14} /> 편집 화면으로 돌아가기
+          {(onGoHome || onBackToEditor) && (
+            <button type="button" className="gate-back-link" onClick={onGoHome || onBackToEditor}>
+              <ArrowLeft size={14} /> {onGoHome ? '메인 화면으로 돌아가기' : '편집 화면으로 돌아가기'}
             </button>
           )}
         </div>
@@ -442,6 +444,18 @@ export default function ViewerPage({
       {/* Slim Performance Topbar */}
       <header className="viewer-topbar no-print">
         <div className="viewer-top-left">
+          {onGoHome && (
+            <button
+              id="btn-viewer-home"
+              type="button"
+              className="btn-secondary-sm"
+              onClick={onGoHome}
+              title="메인 화면으로 이동"
+            >
+              <Home size={15} />
+              <span>홈</span>
+            </button>
+          )}
           {onBackToEditor && (
             <button
               id="btn-back-to-editor"

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Columns2,
   Eye,
+  Home,
   Menu,
   Monitor,
   Moon,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react'
 import AnnotationCanvas, { eraseNearNormalizedPoint } from './components/AnnotationCanvas'
 import ContiSidebar from './components/ContiSidebar'
+import HomePage from './components/HomePage'
 import MobileBottomNav from './components/MobileBottomNav'
 import PencilToolbar, { WORSHIP_STAMPS } from './components/PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './components/PrintView'
@@ -69,7 +71,8 @@ export default function App() {
   const [activeTeamId, setActiveTeamId] = useState('')
   const [teamModalOpen, setTeamModalOpen] = useState(false)
 
-  // App Page Mode: Editor vs Dedicated Finished Conti Viewer (?view=<id> or Preview)
+  // App Page Mode: Main Home Menu vs Editor Studio vs Dedicated Finished Conti Viewer (?view=<id> or Preview)
+  const [activePage, setActivePage] = useState('home')
   const [viewerShareId, setViewerShareId] = useState(() => readInitialViewParam())
   const [isPreviewViewer, setIsPreviewViewer] = useState(false)
 
@@ -203,12 +206,40 @@ export default function App() {
     window.history.pushState({}, '', nextUrl)
   }
 
-  const backToEditor = () => {
+  const goHome = () => {
     setViewerShareId(null)
     setIsPreviewViewer(false)
+    setSidebarOpenMobile(false)
+    setActivePage('home')
     if (window.location.search || window.location.hash) {
       window.history.pushState({}, '', window.location.pathname)
     }
+  }
+
+  const backToEditor = () => {
+    setViewerShareId(null)
+    setIsPreviewViewer(false)
+    setActivePage('editor')
+    if (window.location.search || window.location.hash) {
+      window.history.pushState({}, '', window.location.pathname)
+    }
+  }
+
+  const handleSelectContiAndOpen = (contiId, target = 'editor') => {
+    setActiveContiId(contiId)
+    const found = contis.find((c) => c.id === contiId)
+    setActiveSongId(found?.songs?.[0]?.id || '')
+    if (target === 'viewer') {
+      setIsPreviewViewer(true)
+    } else {
+      setActivePage('editor')
+    }
+  }
+
+  const handleOpenEditorWithSong = (contiId, songId) => {
+    setActiveContiId(contiId)
+    setActiveSongId(songId)
+    setActivePage('editor')
   }
 
   const updateActiveConti = useCallback(
@@ -237,18 +268,21 @@ export default function App() {
     setContis((prev) => [newConti, ...prev])
     setActiveContiId(newConti.id)
     setActiveSongId('')
+    setActivePage('editor')
     setSearchModalOpen(true)
   }
 
   const handleAddSong = (song) => {
     updateActiveConti((c) => ({ ...c, songs: [...c.songs, song] }))
     setActiveSongId(song.id)
+    setActivePage('editor')
   }
 
   const handleAddSongs = (songs) => {
     if (!songs || songs.length === 0) return
     updateActiveConti((c) => ({ ...c, songs: [...c.songs, ...songs] }))
     setActiveSongId(songs[0].id)
+    setActivePage('editor')
   }
 
   const handleUpdateSong = (songId, patch) => {
@@ -281,6 +315,7 @@ export default function App() {
     setContis((prev) => [normalized, ...prev])
     setActiveContiId(newId)
     setActiveSongId(normalized.songs?.[0]?.id || '')
+    setActivePage('editor')
   }
 
   const mutateSongAnnotations = useCallback(
@@ -425,7 +460,7 @@ export default function App() {
   }, [activeConti, activeSongIndex])
 
   useEffect(() => {
-    if (viewerShareId || isPreviewViewer) return
+    if (viewerShareId || isPreviewViewer || activePage !== 'editor') return
     const onKeyDown = (e) => {
       const tag = document.activeElement?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
@@ -442,7 +477,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [viewerShareId, isPreviewViewer, handleUndo, handleRedo, goPrevSong, goNextSong])
+  }, [viewerShareId, isPreviewViewer, activePage, handleUndo, handleRedo, goPrevSong, goNextSong])
 
   const handleExecutePrint = () => {
     setPrintModalOpen(false)
@@ -477,6 +512,7 @@ export default function App() {
           user={user}
           onAuthChange={handleAuthChange}
           onOpenAuthModal={() => setTeamModalOpen(true)}
+          onGoHome={goHome}
           onBackToEditor={backToEditor}
         />
         <TeamAuthModal
@@ -492,13 +528,81 @@ export default function App() {
     )
   }
 
-  // ==================== WORSHIP LEADER EDITOR STUDIO ====================
   const activeTeam = teams.find((t) => t.id === activeTeamId) || teams[0] || null
   const pendingCount = activeTeam?.members?.filter((m) => m.status === 'pending').length || 0
   const songHistory = activeSong ? historyMap[activeSong.id] : null
   const canUndo = Boolean(songHistory?.past?.length)
   const canRedo = Boolean(songHistory?.future?.length)
 
+  const sharedOverlays = (
+    <>
+      <SearchAddSongModal
+        isOpen={searchModalOpen}
+        onClose={() => setSearchModalOpen(false)}
+        onAddSong={handleAddSong}
+        onAddSongs={handleAddSongs}
+      />
+      <ShareModal
+        isOpen={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        conti={activeConti}
+        user={user}
+        teams={teams}
+        activeTeamId={activeTeamId}
+        onOpenTeamModal={() => setTeamModalOpen(true)}
+        onOpenViewerPreview={openSharedViewer}
+        onImportConti={handleImportConti}
+      />
+      <TeamAuthModal
+        isOpen={teamModalOpen}
+        onClose={() => setTeamModalOpen(false)}
+        user={user}
+        teams={teams}
+        activeTeamId={activeTeamId}
+        onSelectTeam={setActiveTeamId}
+        onAuthChange={handleAuthChange}
+      />
+      <PrintSettingsModal
+        isOpen={printModalOpen}
+        onClose={() => setPrintModalOpen(false)}
+        conti={activeConti}
+        activeSong={activeSong}
+        printOptions={printOptions}
+        setPrintOptions={setPrintOptions}
+        onExecutePrint={handleExecutePrint}
+      />
+      <PrintDocument conti={activeConti} activeSongId={activeSong?.id} printOptions={printOptions} />
+    </>
+  )
+
+  // ==================== APP MAIN HOME MENU PAGE ====================
+  if (activePage === 'home') {
+    return (
+      <>
+        <HomePage
+          contis={contis}
+          activeConti={activeConti}
+          user={user}
+          activeTeam={activeTeam}
+          pendingCount={pendingCount}
+          stageDark={stageDark}
+          onToggleStageDark={() => setStageDark((d) => !d)}
+          onOpenEditor={() => setActivePage('editor')}
+          onOpenEditorWithSong={handleOpenEditorWithSong}
+          onOpenViewer={() => setIsPreviewViewer(true)}
+          onOpenSearch={() => setSearchModalOpen(true)}
+          onOpenShare={() => setShareModalOpen(true)}
+          onOpenPrint={() => setPrintModalOpen(true)}
+          onOpenTeam={() => setTeamModalOpen(true)}
+          onCreateConti={handleCreateConti}
+          onSelectContiAndOpen={handleSelectContiAndOpen}
+        />
+        {sharedOverlays}
+      </>
+    )
+  }
+
+  // ==================== WORSHIP LEADER EDITOR STUDIO ====================
   return (
     <div className={`app-shell ${stageDark ? 'stage-dark' : ''} mode-${displayMode}`}>
       {/* Top Studio Header Bar */}
@@ -512,7 +616,22 @@ export default function App() {
           >
             <Menu size={20} />
           </button>
-          <div className="brand-lockup">
+          <button
+            id="btn-editor-home"
+            type="button"
+            className="btn-home-nav"
+            onClick={goHome}
+            title="메인 화면(홈)으로 돌아가기"
+          >
+            <Home size={15} />
+            <span>홈</span>
+          </button>
+          <button
+            type="button"
+            className="brand-lockup brand-lockup-btn"
+            onClick={goHome}
+            title="메인 화면(홈)으로 돌아가기"
+          >
             <span className="brand-mark" aria-hidden="true">
               <BookOpen size={17} />
             </span>
@@ -520,7 +639,7 @@ export default function App() {
               <h1>Wooridle Worship</h1>
               <span>인도자 편집 스튜디오</span>
             </div>
-          </div>
+          </button>
 
           <button
             id="btn-topbar-team"
@@ -867,51 +986,14 @@ export default function App() {
       <MobileBottomNav
         activePanel={sidebarOpenMobile ? 'conti' : 'sheet'}
         isDrawingActive={tool !== 'view'}
+        onGoHome={goHome}
         onOpenConti={() => setSidebarOpenMobile(true)}
         onOpenSearch={() => setSearchModalOpen(true)}
         onTogglePencil={() => setTool((t) => (t === 'view' ? 'pen' : 'view'))}
         onOpenShare={() => setShareModalOpen(true)}
-        onOpenPrint={() => setPrintModalOpen(true)}
       />
 
-      {/* Modals */}
-      <SearchAddSongModal
-        isOpen={searchModalOpen}
-        onClose={() => setSearchModalOpen(false)}
-        onAddSong={handleAddSong}
-        onAddSongs={handleAddSongs}
-      />
-      <ShareModal
-        isOpen={shareModalOpen}
-        onClose={() => setShareModalOpen(false)}
-        conti={activeConti}
-        user={user}
-        teams={teams}
-        activeTeamId={activeTeamId}
-        onOpenTeamModal={() => setTeamModalOpen(true)}
-        onOpenViewerPreview={openSharedViewer}
-        onImportConti={handleImportConti}
-      />
-      <TeamAuthModal
-        isOpen={teamModalOpen}
-        onClose={() => setTeamModalOpen(false)}
-        user={user}
-        teams={teams}
-        activeTeamId={activeTeamId}
-        onSelectTeam={setActiveTeamId}
-        onAuthChange={handleAuthChange}
-      />
-      <PrintSettingsModal
-        isOpen={printModalOpen}
-        onClose={() => setPrintModalOpen(false)}
-        conti={activeConti}
-        activeSong={activeSong}
-        printOptions={printOptions}
-        setPrintOptions={setPrintOptions}
-        onExecutePrint={handleExecutePrint}
-      />
-
-      <PrintDocument conti={activeConti} activeSongId={activeSong?.id} printOptions={printOptions} />
+      {sharedOverlays}
     </div>
   )
 }
