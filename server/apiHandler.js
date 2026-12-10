@@ -409,6 +409,67 @@ async function queryDuckDuckGoImages(fullQuery, limit = 24) {
   }
 }
 
+async function queryBingImages(fullQuery, limit = 24) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 7500)
+
+  try {
+    const res = await fetch(
+      `https://www.bing.com/images/async?q=${encodeURIComponent(fullQuery)}&first=0&count=${Math.min(35, limit + 8)}&mmasync=1`,
+      {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': BROWSER_UA,
+          'Accept-Language': 'ko-KR,ko;q=0.9,en;q=0.8',
+        },
+      }
+    )
+    if (!res.ok) throw new Error(`Bing 이미지 오류 (${res.status})`)
+
+    const html = await res.text()
+    const matches = [...html.matchAll(/m="([^"]+)"/g)]
+    const seen = new Set()
+    const images = []
+
+    for (let i = 0; i < matches.length; i++) {
+      let meta
+      try {
+        const decoded = matches[i][1]
+          .replace(/&quot;/g, '"')
+          .replace(/&amp;/g, '&')
+          .replace(/&#39;/g, "'")
+        meta = JSON.parse(decoded)
+      } catch {
+        continue
+      }
+      const murl = meta?.murl
+      const turl = meta?.turl || murl
+      if (!murl || !isSafePublicHttpUrl(murl) || seen.has(murl)) continue
+      seen.add(murl)
+
+      const proxyParams = new URLSearchParams({ url: murl })
+      if (turl && isSafePublicHttpUrl(turl) && turl !== murl) proxyParams.set('fallback', turl)
+      const thumbParams = new URLSearchParams({ url: isSafePublicHttpUrl(turl) ? turl : murl, fallback: murl })
+
+      images.push({
+        id: `bing-${i}-${crypto.createHash('md5').update(murl).digest('hex').slice(0, 8)}`,
+        title: String(meta?.t || fullQuery).trim(),
+        source: 'Bing 이미지',
+        imageUrl: `/api/image-proxy?${proxyParams.toString()}`,
+        thumbnailUrl: `/api/image-proxy?${thumbParams.toString()}`,
+        originalUrl: murl,
+        width: 0,
+        height: 0,
+        isPortrait: true,
+      })
+      if (images.length >= limit) break
+    }
+    return images
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 async function searchEngineSheetImages(fullQuery, limit = 24) {
   const cacheKey = `${fullQuery}::${limit}`
   const cached = SEARCH_CACHE.get(cacheKey)
@@ -420,6 +481,17 @@ async function searchEngineSheetImages(fullQuery, limit = 24) {
     const daumImages = await queryDaumImages(fullQuery, limit)
     if (daumImages.length > 0) {
       const payload = { images: daumImages, engine: '실시간 한국어 이미지 검색엔진', connected: true }
+      SEARCH_CACHE.set(cacheKey, { expiresAt: Date.now() + 5 * 60 * 1000, payload })
+      return payload
+    }
+  } catch {
+    // Fall through
+  }
+
+  try {
+    const bingImages = await queryBingImages(fullQuery, limit)
+    if (bingImages.length > 0) {
+      const payload = { images: bingImages, engine: '실시간 웹 악보 검색엔진', connected: true }
       SEARCH_CACHE.set(cacheKey, { expiresAt: Date.now() + 5 * 60 * 1000, payload })
       return payload
     }
@@ -476,6 +548,15 @@ function sendJson(res, status, data) {
 }
 
 export async function handleApiRequest(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Share-Pin')
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204
+    res.end()
+    return true
+  }
+
   const parsed = new URL(req.url, 'http://localhost')
 
   try {

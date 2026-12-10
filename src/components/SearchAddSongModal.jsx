@@ -17,6 +17,7 @@ import {
   ZoomIn,
 } from 'lucide-react'
 import { createBlankSong, WORSHIP_CATALOG } from '../data/worshipCatalog'
+import { buildApiUrl } from '../utils/supabaseClient'
 import { MUSICAL_KEYS } from '../utils/transpose'
 
 const SEARCH_STYLES = ['악보', '코드 악보', '단선 악보', '피아노 악보']
@@ -82,6 +83,17 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
     })
   }, [catalogFilter])
 
+  const queryMatchedCatalog = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return []
+    return WORSHIP_CATALOG.filter((item) => {
+      const haystack = [item.title, item.subtitle, item.artist, item.category, ...(item.tags || [])]
+        .join(' ')
+        .toLowerCase()
+      return haystack.includes(q)
+    })
+  }, [query])
+
   const visibleImages = useMemo(
     () => imageResults.filter((img) => !brokenIds.has(img.id)),
     [imageResults, brokenIds]
@@ -101,7 +113,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
 
       try {
         const params = new URLSearchParams({ q, key: k, style: st })
-        const res = await fetch(`/api/search-sheets?${params.toString()}`)
+        const res = await fetch(buildApiUrl(`/api/search-sheets?${params.toString()}`))
         const ct = (res.headers.get('content-type') || '').toLowerCase()
         if (!ct.includes('application/json')) {
           setConnected(false)
@@ -118,13 +130,19 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
           setSearchError(data.error || '이미지 검색 결과를 불러오지 못했습니다.')
           setImageResults([])
         } else {
-          setImageResults(data.images || [])
-          if (!data.images || data.images.length === 0) {
+          const normalized = (data.images || []).map((img) => ({
+            ...img,
+            imageUrl: buildApiUrl(img.imageUrl),
+            thumbnailUrl: buildApiUrl(img.thumbnailUrl),
+          }))
+          setImageResults(normalized)
+          if (normalized.length === 0) {
             setSearchError('일치하는 악보 이미지를 찾지 못했습니다. 다른 곡명이나 키워드로 검색해 보세요.')
           }
         }
       } catch {
         setConnected(false)
+        setLastExecutedQuery([q, k ? `${k}키` : '', st].filter(Boolean).join(' '))
         setSearchError('static-hosting')
         setImageResults([])
       } finally {
@@ -235,8 +253,11 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
   const handleLoadImageUrl = () => {
     const trimmed = imageUrlInput.trim()
     if (!trimmed) return
-    const proxied = trimmed.startsWith('data:') ? trimmed : `/api/image-proxy?url=${encodeURIComponent(trimmed)}`
-    setPreviewDataUrl(proxied)
+    const resolved =
+      trimmed.startsWith('data:') || !connected
+        ? trimmed
+        : buildApiUrl(`/api/image-proxy?url=${encodeURIComponent(trimmed)}`)
+    setPreviewDataUrl(resolved)
     if (!importTitle && query.trim()) setImportTitle(query.trim())
     setImportStatus('이미지 주소를 불러왔습니다. 미리보기를 확인한 뒤 추가하세요.')
   }
@@ -335,10 +356,10 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
         <header className="modal-header">
           <div>
             <div className="modal-title-status-row">
-              <h2 id="search-modal-title">검색엔진으로 악보 이미지 바로 추가</h2>
+              <h2 id="search-modal-title">악보 검색 · 추가</h2>
               <span className={`engine-status-pill ${connected ? 'online' : 'offline'}`}>
                 <Wifi size={12} />
-                {connected ? '실시간 검색엔진 연결됨' : '연결 재시도 필요'}
+                {connected ? '실시간 검색엔진 연결됨' : '외부 검색 · 파일 추가 모드'}
               </span>
             </div>
             <p className="modal-subtitle">
@@ -506,18 +527,11 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
                 <div className="image-search-empty">
                   <ImageIcon size={28} />
                   <p>
-                    <strong>정적 미리보기(GitHub Pages) 모드</strong>에서는 외부 검색창에서 악보를 찾은 뒤
-                    <strong> 이미지 복사 → Ctrl+V(붙여넣기)</strong>로 바로 넣을 수 있습니다.
+                    아래 검색엔진에서 <strong>“{lastExecutedQuery || query}”</strong> 악보를 찾은 뒤,
+                    <strong> 이미지 복사 후 Ctrl+V 붙여넣기</strong> 또는 <strong>사진·파일 바로 올리기</strong>로
+                    A4 콘티에 추가할 수 있습니다.
                   </p>
                   <div className="engine-buttons">
-                    <a
-                      href={`https://search.daum.net/search?w=img&q=${encodeURIComponent(lastExecutedQuery || query)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="engine-link-btn"
-                    >
-                      Daum 악보 이미지 검색
-                    </a>
                     <a
                       href={`https://search.naver.com/search.naver?where=image&query=${encodeURIComponent(lastExecutedQuery || query)}`}
                       target="_blank"
@@ -525,6 +539,14 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
                       className="engine-link-btn"
                     >
                       Naver 악보 이미지 검색
+                    </a>
+                    <a
+                      href={`https://search.daum.net/search?w=img&q=${encodeURIComponent(lastExecutedQuery || query)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="engine-link-btn"
+                    >
+                      Daum 악보 이미지 검색
                     </a>
                     <a
                       href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(lastExecutedQuery || query)}`}
@@ -542,10 +564,31 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
                         setActiveTab('import')
                       }}
                     >
-                      <ClipboardPaste size={14} />
-                      <span>찾은 악보 붙여넣기</span>
+                      <Upload size={14} />
+                      <span>사진·파일 올리기 / 붙여넣기</span>
                     </button>
                   </div>
+
+                  {queryMatchedCatalog.length > 0 && (
+                    <div className="catalog-quick-matches">
+                      <span className="quick-match-label">기본 내장 코드 악보 바로 추가:</span>
+                      <div className="quick-match-list">
+                        {queryMatchedCatalog.map((item) => (
+                          <button
+                            key={item.catalogId}
+                            type="button"
+                            className="quick-search-chip"
+                            onClick={() => handleAddCatalogSong(item)}
+                          >
+                            <Plus size={12} />
+                            <span>
+                              {item.title} ({item.originalKey})
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : searchError ? (
                 <div className="image-search-empty">

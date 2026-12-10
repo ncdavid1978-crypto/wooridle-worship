@@ -36,7 +36,6 @@ import {
   fetchViewerShare,
   getRememberedSharePin,
   loadViewerPersonalNotes,
-  loginDemo,
   rememberSharePin,
   saveViewerPersonalNotes,
 } from '../utils/authApi'
@@ -253,17 +252,6 @@ export default function ViewerPage({
     loadShare(pinInput.trim())
   }
 
-  const handleDemoMemberUnlock = async () => {
-    setUnlocking(true)
-    try {
-      const data = await loginDemo('member')
-      onAuthChange?.(data.user, data.teams)
-    } catch (err) {
-      setLoadError(err.message)
-      setUnlocking(false)
-    }
-  }
-
   // Merge personal viewer notes into conti for A4 Printing
   const printableConti = activeConti
     ? {
@@ -399,20 +387,8 @@ export default function ViewerPage({
                   <div className="gate-team-btns">
                     <button type="button" className="btn-secondary" onClick={onOpenAuthModal}>
                       <Users size={15} />
-                      <span>{user ? `${user.name} (계정 변경)` : '팀원 로그인 / 가입'}</span>
+                      <span>{user ? `${user.name} (계정 변경)` : '팀원 로그인 / 회원가입'}</span>
                     </button>
-                    {!user && (
-                      <button
-                        id="btn-gate-demo-member"
-                        type="button"
-                        className="btn-secondary-sm"
-                        disabled={unlocking}
-                        onClick={handleDemoMemberUnlock}
-                      >
-                        <ShieldCheck size={14} />
-                        <span>승인된 팀원(이서연) 체험 열람</span>
-                      </button>
-                    )}
                   </div>
                 </div>
               )}

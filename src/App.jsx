@@ -31,8 +31,16 @@ import ShareModal from './components/ShareModal'
 import SheetMusicRenderer from './components/SheetMusicRenderer'
 import TeamAuthModal from './components/TeamAuthModal'
 import ViewerPage from './components/ViewerPage'
-import { fetchCurrentAuth } from './utils/authApi'
-import { decodeCompactPayload, fetchSharedConti, loadContisFromLocal, saveContisToLocal } from './utils/storage'
+import { fetchCurrentAuth, isSupabaseConfigured, subscribeAuthState } from './utils/authApi'
+import {
+  decodeCompactPayload,
+  deleteContiFromCloud,
+  fetchSharedConti,
+  loadContisFromCloud,
+  loadContisFromLocal,
+  saveContisToCloud,
+  saveContisToLocal,
+} from './utils/storage'
 import { MUSICAL_KEYS } from './utils/transpose'
 
 function emptyLayer() {
@@ -108,7 +116,7 @@ export default function App() {
 
   const touchStartRef = useRef(null)
 
-  // Load current signed-in leader/member session & teams
+  // Load current signed-in leader/member session & teams + subscribe to Supabase Auth changes
   useEffect(() => {
     fetchCurrentAuth()
       .then((data) => {
@@ -119,7 +127,29 @@ export default function App() {
         }
       })
       .catch(() => {})
+
+    const unsubscribe = subscribeAuthState((nextUser, nextTeams) => {
+      setUser(nextUser)
+      setTeams(nextTeams || [])
+      if (nextTeams?.[0]?.id) setActiveTeamId((prev) => prev || nextTeams[0].id)
+      if (!nextUser) setActiveTeamId('')
+    })
+    return unsubscribe
   }, [])
+
+  // Load user's cloud contis when signed in to Supabase
+  useEffect(() => {
+    if (!isSupabaseConfigured || !user?.id) return
+    loadContisFromCloud(user.id)
+      .then((cloudContis) => {
+        if (cloudContis && cloudContis.length > 0) {
+          setContis(cloudContis)
+          setActiveContiId(cloudContis[0].id)
+          setActiveSongId(cloudContis[0].songs?.[0]?.id || '')
+        }
+      })
+      .catch(() => {})
+  }, [user?.id])
 
   // Handle browser back/forward between ?view=<id> and Editor
   useEffect(() => {
@@ -132,10 +162,15 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
-  // Persist contis locally
+  // Persist contis locally (and debounced to Supabase Cloud when signed in)
   useEffect(() => {
     saveContisToLocal(contis)
-  }, [contis])
+    if (!isSupabaseConfigured || !user?.id) return
+    const timer = setTimeout(() => {
+      saveContisToCloud(user.id, contis).catch(() => {})
+    }, 700)
+    return () => clearTimeout(timer)
+  }, [contis, user?.id])
 
   // Support legacy ?share=<id> or #share= links
   useEffect(() => {
@@ -236,10 +271,18 @@ export default function App() {
     }
   }
 
-  const handleOpenEditorWithSong = (contiId, songId) => {
-    setActiveContiId(contiId)
-    setActiveSongId(songId)
-    setActivePage('editor')
+  const handleDeleteConti = (contiId) => {
+    setContis((prev) => {
+      const next = prev.filter((c) => c.id !== contiId)
+      if (activeContiId === contiId) {
+        setActiveContiId(next[0]?.id || '')
+        setActiveSongId(next[0]?.songs?.[0]?.id || '')
+      }
+      return next
+    })
+    if (isSupabaseConfigured && user?.id) {
+      deleteContiFromCloud(user.id, contiId).catch(() => {})
+    }
   }
 
   const updateActiveConti = useCallback(
@@ -588,13 +631,13 @@ export default function App() {
           stageDark={stageDark}
           onToggleStageDark={() => setStageDark((d) => !d)}
           onOpenEditor={() => setActivePage('editor')}
-          onOpenEditorWithSong={handleOpenEditorWithSong}
           onOpenViewer={() => setIsPreviewViewer(true)}
           onOpenSearch={() => setSearchModalOpen(true)}
           onOpenShare={() => setShareModalOpen(true)}
           onOpenPrint={() => setPrintModalOpen(true)}
           onOpenTeam={() => setTeamModalOpen(true)}
           onCreateConti={handleCreateConti}
+          onDeleteConti={handleDeleteConti}
           onSelectContiAndOpen={handleSelectContiAndOpen}
         />
         {sharedOverlays}

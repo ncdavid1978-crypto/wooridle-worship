@@ -1,13 +1,13 @@
 import React, { useState } from 'react'
 import {
   Check,
+  Cloud,
   Copy,
+  HardDrive,
   KeyRound,
   LogIn,
   LogOut,
   Plus,
-  Shield,
-  Sparkles,
   UserCheck,
   UserPlus,
   Users,
@@ -16,8 +16,8 @@ import {
 } from 'lucide-react'
 import {
   createTeam,
+  isSupabaseConfigured,
   joinTeamByCode,
-  loginDemo,
   loginEmail,
   logoutAccount,
   manageTeamMember,
@@ -53,24 +53,6 @@ export default function TeamAuthModal({
   const activeTeam = teams.find((t) => t.id === activeTeamId) || teams[0] || null
   const isOwnerOfActive = Boolean(user && activeTeam && activeTeam.ownerId === user.id)
 
-  const handleDemoLogin = async (role = 'leader') => {
-    setBusy(true)
-    setError('')
-    try {
-      const data = await loginDemo(role)
-      onAuthChange(data.user, data.teams)
-      setNotice(
-        role === 'leader'
-          ? '데모 인도자(김은혜) 계정으로 로그인했습니다. 팀 멤버 승인·제외를 바로 테스트해 보세요!'
-          : '데모 팀원(이서연 · 건반) 계정으로 로그인했습니다.'
-      )
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const handleAuthSubmit = async (e) => {
     e.preventDefault()
     setBusy(true)
@@ -81,6 +63,12 @@ export default function TeamAuthModal({
         authTab === 'login'
           ? await loginEmail({ email, password })
           : await registerEmail({ name, email, password })
+      if (data?.needsEmailConfirmation) {
+        setNotice('가입 인증 메일을 보냈습니다. 메일함에서 인증 링크를 누른 뒤 로그인해 주세요.')
+        setAuthTab('login')
+        setPassword('')
+        return
+      }
       onAuthChange(data.user, data.teams)
       setEmail('')
       setPassword('')
@@ -168,11 +156,11 @@ export default function TeamAuthModal({
       <div className="modal-panel modal-md" onClick={(e) => e.stopPropagation()}>
         <header className="modal-header">
           <div>
-            <h2 id="team-modal-title">{user ? '찬양팀 공간 & 멤버 권한 관리' : '인도자 · 팀원 로그인'}</h2>
+            <h2 id="team-modal-title">{user ? '찬양팀 공간 & 멤버 관리' : '로그인 · 회원가입'}</h2>
             <p className="modal-subtitle">
               {user
-                ? '승인된 팀원은 로그인으로 바로 열람하고, 객원 세션은 비밀번호(PIN)로 초대하는 하이브리드 방식입니다.'
-                : '인도자 계정으로 팀을 만들고 공유 권한을 관리하세요. 팀원은 비밀번호(PIN)로 가입 없이 볼 수도 있습니다.'}
+                ? '승인된 팀원은 로그인으로 바로 열람하고, 객원 세션은 비밀번호(PIN)로 초대할 수 있습니다.'
+                : '계정을 만들고 찬양팀을 생성하거나 초대 코드로 팀에 참여하세요.'}
             </p>
           </div>
           <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
@@ -181,66 +169,52 @@ export default function TeamAuthModal({
         </header>
 
         <div className="modal-body">
+          <div className={`cloud-mode-banner ${isSupabaseConfigured ? 'is-cloud' : 'is-local'}`}>
+            {isSupabaseConfigured ? <Cloud size={15} /> : <HardDrive size={15} />}
+            <span>
+              {isSupabaseConfigured
+                ? '클라우드 동기화 활성화됨 — 모든 기기(폰·패드·PC)에서 계정과 팀 콘티가 실시간 연동됩니다.'
+                : '현재 기기 저장 모드 — 이 브라우저에서 바로 가입·사용 가능하며, Supabase 연결 시 모든 팀원 기기와 실시간 동기화됩니다.'}
+            </span>
+          </div>
+
           {!user ? (
             <>
-              {/* Instant Demo Login Box */}
-              <div className="demo-login-banner">
-                <div className="demo-login-head">
-                  <Sparkles size={16} />
-                  <strong>체험용 계정으로 1초 만에 시작하기</strong>
-                </div>
-                <p>회원가입 절차 없이 미리 세팅된 ‘주일 2부 찬양팀(멤버 3명 + 승인 대기 1명)’을 바로 관리해 보세요.</p>
-                <div className="demo-login-btns">
-                  <button
-                    id="btn-demo-leader-login"
-                    type="button"
-                    className="btn-primary-sm"
-                    disabled={busy}
-                    onClick={() => handleDemoLogin('leader')}
-                  >
-                    <Shield size={14} />
-                    <span>김은혜 인도자로 로그인</span>
-                  </button>
-                  <button
-                    id="btn-demo-member-login"
-                    type="button"
-                    className="btn-secondary-sm"
-                    disabled={busy}
-                    onClick={() => handleDemoLogin('member')}
-                  >
-                    <Users size={14} />
-                    <span>이서연(건반 팀원)으로 체험</span>
-                  </button>
-                </div>
-              </div>
-
               <div className="auth-switch-tabs">
                 <button
                   type="button"
                   className={`auth-switch-btn ${authTab === 'login' ? 'active' : ''}`}
-                  onClick={() => setAuthTab('login')}
+                  onClick={() => {
+                    setAuthTab('login')
+                    setError('')
+                  }}
                 >
                   이메일 로그인
                 </button>
                 <button
                   type="button"
                   className={`auth-switch-btn ${authTab === 'register' ? 'active' : ''}`}
-                  onClick={() => setAuthTab('register')}
+                  onClick={() => {
+                    setAuthTab('register')
+                    setError('')
+                  }}
                 >
-                  새 계정 만들기
+                  새 계정 회원가입
                 </button>
               </div>
+
+              {notice && <div className="team-notice-pill">{notice}</div>}
 
               <form className="import-form" onSubmit={handleAuthSubmit}>
                 {authTab === 'register' && (
                   <label className="full-width-field">
-                    <span>이름 (예: 김은혜 인도자)</span>
+                    <span>이름 (예: 홍길동 인도자)</span>
                     <input
                       type="text"
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="이름 입력"
+                      placeholder="이름 또는 직분 입력"
                     />
                   </label>
                 )}
@@ -251,24 +225,24 @@ export default function TeamAuthModal({
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="leader@church.org"
+                    placeholder="example@church.org"
                   />
                 </label>
                 <label className="full-width-field">
-                  <span>비밀번호 (4자 이상)</span>
+                  <span>비밀번호 (6자 이상)</span>
                   <input
                     type="password"
                     required
-                    minLength={4}
+                    minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••"
+                    placeholder="6자 이상 입력"
                   />
                 </label>
                 {error && <p className="error-text">{error}</p>}
                 <button type="submit" className="btn-primary" disabled={busy}>
                   <LogIn size={16} />
-                  <span>{authTab === 'login' ? '로그인' : '가입하고 시작하기'}</span>
+                  <span>{busy ? '처리 중...' : authTab === 'login' ? '로그인' : '회원가입 완료'}</span>
                 </button>
               </form>
             </>

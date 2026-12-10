@@ -1,5 +1,6 @@
 import { createInitialContis, WORSHIP_CATALOG } from '../data/worshipCatalog'
 import { getSavedToken, readLocalHybridDb, writeLocalHybridDb } from './authApi'
+import { buildApiUrl, isSupabaseConfigured, supabase } from './supabaseClient'
 
 const STORAGE_KEY = 'selah_conti_store_v1'
 const LOCAL_SHARES_KEY = 'selah_local_shares_v1'
@@ -9,7 +10,7 @@ export function loadContisFromLocal() {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return createInitialContis()
     const parsed = JSON.parse(raw)
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed
+    if (Array.isArray(parsed)) return parsed
   } catch {
     // Fallback
   }
@@ -22,6 +23,50 @@ export function saveContisToLocal(contis) {
   } catch {
     // Ignore quota errors
   }
+}
+
+// ==================== SUPABASE CLOUD CONTI SYNC ====================
+export async function loadContisFromCloud(userId) {
+  if (!isSupabaseConfigured || !supabase || !userId) return null
+  const { data, error } = await supabase
+    .from('contis')
+    .select('id, title, date, leader, theme, notes, songs, updated_at')
+    .eq('owner_id', userId)
+    .order('updated_at', { ascending: false })
+
+  if (error || !Array.isArray(data)) return null
+  return data.map((row) => ({
+    id: row.id,
+    title: row.title,
+    date: row.date || '',
+    leader: row.leader || '',
+    theme: row.theme || '',
+    notes: row.notes || '',
+    songs: Array.isArray(row.songs) ? row.songs : [],
+  }))
+}
+
+export async function saveContisToCloud(userId, contis) {
+  if (!isSupabaseConfigured || !supabase || !userId || !Array.isArray(contis) || contis.length === 0) {
+    return
+  }
+  const rows = contis.map((c) => ({
+    id: c.id,
+    owner_id: userId,
+    title: c.title || '새 예배 찬양 콘티',
+    date: c.date || '',
+    leader: c.leader || '',
+    theme: c.theme || '',
+    notes: c.notes || '',
+    songs: c.songs || [],
+    updated_at: new Date().toISOString(),
+  }))
+  await supabase.from('contis').upsert(rows, { onConflict: 'id' })
+}
+
+export async function deleteContiFromCloud(userId, contiId) {
+  if (!isSupabaseConfigured || !supabase || !userId || !contiId) return
+  await supabase.from('contis').delete().eq('id', contiId).eq('owner_id', userId)
 }
 
 export function decodeCompactPayload(encoded) {
@@ -64,9 +109,55 @@ export async function publishSharedConti(
     throw new Error('공유 비밀번호(PIN)는 4자리 이상으로 설정해 주세요.')
   }
 
+  const expiresAt =
+    Number(expiresInDays) > 0
+      ? new Date(Date.now() + Number(expiresInDays) * 24 * 60 * 60 * 1000).toISOString()
+      : null
+
+  // 1) Supabase Cloud Share (works across all phones, iPads, and PCs!)
+  if (isSupabaseConfigured && supabase) {
+    const { data: userData } = await supabase.auth.getUser()
+    const ownerId = userData?.user?.id || null
+    let resolvedTeamName = ''
+    if (teamId) {
+      const { data: teamRow } = await supabase
+        .from('teams')
+        .select('name')
+        .eq('id', teamId)
+        .maybeSingle()
+      resolvedTeamName = teamRow?.name || ''
+    }
+
+    const shareId = `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    const { error } = await supabase.from('shared_contis').insert({
+      id: shareId,
+      owner_id: ownerId,
+      team_id: teamId || null,
+      team_name: resolvedTeamName,
+      access_mode: accessMode,
+      pin: String(pin || '').trim() || null,
+      expires_at: expiresAt,
+      conti: sanitized,
+    })
+
+    if (error) {
+      throw new Error(error.message || '클라우드 공유 링크 생성에 실패했습니다.')
+    }
+
+    const url = `${window.location.origin}${window.location.pathname}?view=${encodeURIComponent(shareId)}`
+    return {
+      id: shareId,
+      url,
+      accessMode,
+      teamName: resolvedTeamName,
+      expiresAt,
+    }
+  }
+
+  // 2) Self-hosted / Vercel API backend
   const token = getSavedToken()
   try {
-    const res = await fetch('/api/shares', {
+    const res = await fetch(buildApiUrl('/api/shares'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -102,15 +193,11 @@ export async function publishSharedConti(
     }
   }
 
-  // Fallback to local hybrid DB with full PIN / Team / Expiry enforcement
+  // 3) Fallback to local hybrid DB
   const db = readLocalHybridDb()
   const ownerId = token ? db.sessions[token] || null : null
   const team = teamId ? db.teams[teamId] || null : null
   const localId = `loc-${Date.now().toString(36)}`
-  const expiresAt =
-    Number(expiresInDays) > 0
-      ? new Date(Date.now() + Number(expiresInDays) * 24 * 60 * 60 * 1000).toISOString()
-      : null
 
   db.shares[localId] = {
     id: localId,
@@ -136,6 +223,14 @@ export async function publishSharedConti(
 }
 
 export async function fetchSharedConti(shareId) {
+  if (isSupabaseConfigured && supabase && !shareId.startsWith('loc-')) {
+    const { data, error } = await supabase.rpc('get_shared_conti', {
+      p_share_id: shareId,
+      p_pin: '',
+    })
+    if (!error && data?.conti) return data.conti
+  }
+
   if (shareId.startsWith('loc-')) {
     const db = readLocalHybridDb()
     if (db.shares[shareId]) return db.shares[shareId].conti
@@ -143,7 +238,7 @@ export async function fetchSharedConti(shareId) {
     if (existing[shareId]) return existing[shareId]
   }
   const token = getSavedToken()
-  const res = await fetch(`/api/shares/${encodeURIComponent(shareId)}`, {
+  const res = await fetch(buildApiUrl(`/api/shares/${encodeURIComponent(shareId)}`), {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   })
   if (!res.ok) {

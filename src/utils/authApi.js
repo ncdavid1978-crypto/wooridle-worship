@@ -1,7 +1,11 @@
+import { buildApiUrl, isSupabaseConfigured, supabase } from './supabaseClient'
+
 const AUTH_TOKEN_KEY = 'selah_auth_token_v1'
 const PIN_CACHE_KEY = 'selah_share_pins_v1'
 const VIEWER_NOTES_KEY = 'selah_viewer_personal_notes_v1'
 const LOCAL_DB_KEY = 'selah_hybrid_local_db_v1'
+
+export { isSupabaseConfigured }
 
 export function getSavedToken() {
   try {
@@ -29,10 +33,9 @@ function authHeaders(extra = {}) {
   }
 }
 
-// Safely call backend API; returns { fallback: true } if server/proxy rejects non-JSON response
-async function tryApiJson(url, options = {}) {
+async function tryApiJson(path, options = {}) {
   try {
-    const res = await fetch(url, options)
+    const res = await fetch(buildApiUrl(path), options)
     const ct = (res.headers.get('content-type') || '').toLowerCase()
     if (!ct.includes('application/json')) {
       return { fallback: true }
@@ -44,31 +47,99 @@ async function tryApiJson(url, options = {}) {
   }
 }
 
-// ==================== LOCAL FALLBACK DB (Exact mirror of server schema) ====================
+// ==================== SUPABASE HELPERS ====================
+function mapSupabaseUser(sbUser, profileName = '') {
+  if (!sbUser) return null
+  const name =
+    profileName ||
+    sbUser.user_metadata?.name ||
+    sbUser.email?.split('@')[0] ||
+    '사용자'
+  return {
+    id: sbUser.id,
+    name,
+    email: sbUser.email || '',
+  }
+}
+
+function mapSupabaseError(err, fallbackMsg) {
+  const msg = String(err?.message || '')
+  if (msg.includes('Invalid login credentials')) {
+    return '이메일 또는 비밀번호가 올바르지 않습니다.'
+  }
+  if (msg.includes('Email not confirmed')) {
+    return '이메일 인증이 완료되지 않았습니다. 받은 편지함에서 인증 링크를 클릭해 주세요.'
+  }
+  if (msg.includes('User already registered')) {
+    return '이미 가입된 이메일입니다. 로그인해 주세요.'
+  }
+  if (msg.includes('Password should be at least')) {
+    return '비밀번호는 6자 이상으로 입력해 주세요.'
+  }
+  return msg || fallbackMsg
+}
+
+async function fetchSupabaseTeams(userId) {
+  if (!supabase || !userId) return []
+
+  const { data: teamRows, error: teamErr } = await supabase
+    .from('teams')
+    .select('id, name, church, owner_id, invite_code, created_at')
+    .order('created_at', { ascending: false })
+
+  if (teamErr || !teamRows || teamRows.length === 0) return []
+
+  const teamIds = teamRows.map((t) => t.id)
+  const { data: memberRows } = await supabase
+    .from('team_members')
+    .select('team_id, user_id, name, email, role, instrument, status, joined_at')
+    .in('team_id', teamIds)
+    .order('joined_at', { ascending: true })
+
+  const membersByTeam = {}
+  for (const m of memberRows || []) {
+    if (!membersByTeam[m.team_id]) membersByTeam[m.team_id] = []
+    membersByTeam[m.team_id].push({
+      userId: m.user_id,
+      name: m.name,
+      email: m.email,
+      role: m.role,
+      instrument: m.instrument,
+      status: m.status,
+      joinedAt: m.joined_at,
+    })
+  }
+
+  return teamRows.map((t) => ({
+    id: t.id,
+    name: t.name,
+    church: t.church || '',
+    ownerId: t.owner_id,
+    inviteCode: t.invite_code,
+    members: membersByTeam[t.id] || [],
+  }))
+}
+
+export function subscribeAuthState(callback) {
+  if (!isSupabaseConfigured || !supabase) return () => {}
+  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    if (!session?.user) {
+      callback(null, [])
+      return
+    }
+    fetchCurrentAuth()
+      .then((res) => callback(res.user, res.teams))
+      .catch(() => {})
+  })
+  return () => data?.subscription?.unsubscribe?.()
+}
+
+// ==================== LOCAL FALLBACK DB (when Supabase / Server not connected) ====================
 function getDefaultLocalDb() {
   return {
-    users: {
-      'usr-demo-leader': { id: 'usr-demo-leader', name: '김은혜 인도자', email: 'leader@wooridle.church', password: 'wooridle1234' },
-      'usr-demo-keys': { id: 'usr-demo-keys', name: '이서연 (건반)', email: 'keys@wooridle.church', password: 'wooridle1234' },
-      'usr-demo-guitar': { id: 'usr-demo-guitar', name: '박민준 (일렉기타)', email: 'guitar@wooridle.church', password: 'wooridle1234' },
-      'usr-demo-pending': { id: 'usr-demo-pending', name: '최하은 (싱어)', email: 'singer@wooridle.church', password: 'wooridle1234' },
-    },
+    users: {},
     sessions: {},
-    teams: {
-      'team-sunday-2': {
-        id: 'team-sunday-2',
-        name: '주일 2부 찬양팀',
-        church: '우리들교회',
-        ownerId: 'usr-demo-leader',
-        inviteCode: 'WOORIDLE-2026',
-        members: [
-          { userId: 'usr-demo-leader', name: '김은혜 인도자', email: 'leader@wooridle.church', role: 'leader', instrument: '찬양인도', status: 'approved' },
-          { userId: 'usr-demo-keys', name: '이서연', email: 'keys@wooridle.church', role: 'member', instrument: '건반', status: 'approved' },
-          { userId: 'usr-demo-guitar', name: '박민준', email: 'guitar@wooridle.church', role: 'member', instrument: '일렉기타', status: 'approved' },
-          { userId: 'usr-demo-pending', name: '최하은', email: 'singer@wooridle.church', role: 'member', instrument: '싱어', status: 'pending' },
-        ],
-      },
-    },
+    teams: {},
     shares: {},
   }
 }
@@ -117,6 +188,21 @@ function cleanUser(u) {
 
 // ==================== HYBRID AUTH & TEAM ACTIONS ====================
 export async function fetchCurrentAuth() {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.auth.getUser()
+    if (error || !data?.user) {
+      return { user: null, teams: [] }
+    }
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('name')
+      .eq('id', data.user.id)
+      .maybeSingle()
+    const mapped = mapSupabaseUser(data.user, profile?.name)
+    const teams = await fetchSupabaseTeams(data.user.id)
+    return { user: mapped, teams }
+  }
+
   const token = getSavedToken()
   if (token.startsWith('loc-tok-')) {
     const db = readLocalHybridDb()
@@ -132,29 +218,24 @@ export async function fetchCurrentAuth() {
   return { user: cleanUser(user), teams: user ? getLocalUserTeams(db, user.id) : [] }
 }
 
-export async function loginDemo(role = 'leader') {
-  const r = await tryApiJson('/api/auth/demo', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ role }),
-  })
-  if (!r.fallback) {
-    if (!r.ok) throw new Error(r.data?.error || '데모 로그인에 실패했습니다.')
-    setSavedToken(r.data.token)
-    return r.data
+export async function loginEmail({ email, password }) {
+  if (isSupabaseConfigured && supabase) {
+    const cleanEmail = String(email || '').trim().toLowerCase()
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    })
+    if (error) throw new Error(mapSupabaseError(error, '로그인에 실패했습니다.'))
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('name')
+      .eq('id', data.user.id)
+      .maybeSingle()
+    const user = mapSupabaseUser(data.user, profile?.name)
+    const teams = await fetchSupabaseTeams(data.user.id)
+    return { user, teams }
   }
 
-  const db = readLocalHybridDb()
-  const uid = role === 'member' ? 'usr-demo-keys' : 'usr-demo-leader'
-  const user = db.users[uid]
-  const token = `loc-tok-${Date.now().toString(36)}`
-  db.sessions[token] = user.id
-  writeLocalHybridDb(db)
-  setSavedToken(token)
-  return { token, user: cleanUser(user), teams: getLocalUserTeams(db, user.id) }
-}
-
-export async function loginEmail({ email, password }) {
   const r = await tryApiJson('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -178,10 +259,40 @@ export async function loginEmail({ email, password }) {
 }
 
 export async function registerEmail({ name, email, password }) {
+  const cleanName = String(name || '').trim()
+  const cleanEmail = String(email || '').trim().toLowerCase()
+
+  if (!cleanName || !cleanEmail || String(password || '').length < 6) {
+    throw new Error('이름, 이메일, 비밀번호(6자 이상)를 정확히 입력해 주세요.')
+  }
+
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: {
+        data: { name: cleanName },
+      },
+    })
+    if (error) throw new Error(mapSupabaseError(error, '회원가입에 실패했습니다.'))
+
+    // If email confirmation is required, session will be null until confirmed
+    if (!data.session) {
+      return {
+        user: null,
+        teams: [],
+        needsEmailConfirmation: true,
+      }
+    }
+
+    const user = mapSupabaseUser(data.user, cleanName)
+    return { user, teams: [] }
+  }
+
   const r = await tryApiJson('/api/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, email, password }),
+    body: JSON.stringify({ name: cleanName, email: cleanEmail, password }),
   })
   if (!r.fallback) {
     if (!r.ok) throw new Error(r.data?.error || '회원가입에 실패했습니다.')
@@ -190,12 +301,11 @@ export async function registerEmail({ name, email, password }) {
   }
 
   const db = readLocalHybridDb()
-  const cleanEmail = String(email || '').trim().toLowerCase()
   if (Object.values(db.users).some((u) => u.email === cleanEmail)) {
     throw new Error('이미 가입된 이메일입니다. 로그인해 주세요.')
   }
   const uid = `usr-${Date.now().toString(36)}`
-  const user = { id: uid, name: String(name).trim(), email: cleanEmail, password }
+  const user = { id: uid, name: cleanName, email: cleanEmail, password }
   db.users[uid] = user
   const token = `loc-tok-${Date.now().toString(36)}`
   db.sessions[token] = uid
@@ -205,6 +315,11 @@ export async function registerEmail({ name, email, password }) {
 }
 
 export async function logoutAccount() {
+  if (isSupabaseConfigured && supabase) {
+    await supabase.auth.signOut()
+    return
+  }
+
   const token = getSavedToken()
   if (token && !token.startsWith('loc-tok-')) {
     await tryApiJson('/api/auth/logout', { method: 'POST', headers: authHeaders() })
@@ -217,6 +332,47 @@ export async function logoutAccount() {
 }
 
 export async function createTeam({ name, church }) {
+  if (isSupabaseConfigured && supabase) {
+    const { data: userData } = await supabase.auth.getUser()
+    const sbUser = userData?.user
+    if (!sbUser) throw new Error('팀을 만들려면 먼저 로그인해 주세요.')
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('name, email')
+      .eq('id', sbUser.id)
+      .maybeSingle()
+
+    const inviteCode = `WOORIDLE-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+    const { data: created, error: teamErr } = await supabase
+      .from('teams')
+      .insert({
+        name: String(name).trim(),
+        church: String(church || '').trim(),
+        owner_id: sbUser.id,
+        invite_code: inviteCode,
+      })
+      .select('id, name, church, owner_id, invite_code')
+      .single()
+
+    if (teamErr) throw new Error(mapSupabaseError(teamErr, '팀 생성에 실패했습니다.'))
+
+    const { error: memErr } = await supabase.from('team_members').insert({
+      team_id: created.id,
+      user_id: sbUser.id,
+      name: profile?.name || sbUser.user_metadata?.name || '찬양인도자',
+      email: profile?.email || sbUser.email || '',
+      role: 'leader',
+      instrument: '찬양인도',
+      status: 'approved',
+    })
+    if (memErr) throw new Error(mapSupabaseError(memErr, '팀 리더 등록에 실패했습니다.'))
+
+    const teams = await fetchSupabaseTeams(sbUser.id)
+    const team = teams.find((t) => t.id === created.id) || teams[0]
+    return { team, teams }
+  }
+
   const r = await tryApiJson('/api/teams', {
     method: 'POST',
     headers: authHeaders(),
@@ -247,6 +403,25 @@ export async function createTeam({ name, church }) {
 }
 
 export async function joinTeamByCode({ inviteCode, instrument }) {
+  if (isSupabaseConfigured && supabase) {
+    const { data: userData } = await supabase.auth.getUser()
+    const sbUser = userData?.user
+    if (!sbUser) throw new Error('팀에 가입 신청하려면 먼저 로그인해 주세요.')
+
+    const { data, error } = await supabase.rpc('join_team_by_code', {
+      p_invite_code: String(inviteCode || '').trim(),
+      p_instrument: String(instrument || '팀원').trim(),
+    })
+    if (error) throw new Error(mapSupabaseError(error, '팀 가입 신청에 실패했습니다.'))
+
+    const teams = await fetchSupabaseTeams(sbUser.id)
+    const team = teams.find((t) => t.id === data?.teamId) || {
+      id: data?.teamId,
+      name: data?.teamName || '찬양팀',
+    }
+    return { team, status: data?.status || 'pending', teams }
+  }
+
   const r = await tryApiJson('/api/teams/join', {
     method: 'POST',
     headers: authHeaders(),
@@ -279,6 +454,32 @@ export async function joinTeamByCode({ inviteCode, instrument }) {
 }
 
 export async function manageTeamMember(teamId, memberUserId, action) {
+  if (isSupabaseConfigured && supabase) {
+    const { data: userData } = await supabase.auth.getUser()
+    const sbUser = userData?.user
+    if (!sbUser) throw new Error('로그인이 필요합니다.')
+
+    if (action === 'approve') {
+      const { error } = await supabase
+        .from('team_members')
+        .update({ status: 'approved' })
+        .eq('team_id', teamId)
+        .eq('user_id', memberUserId)
+      if (error) throw new Error(mapSupabaseError(error, '멤버 승인에 실패했습니다.'))
+    } else if (action === 'remove') {
+      const { error } = await supabase
+        .from('team_members')
+        .delete()
+        .eq('team_id', teamId)
+        .eq('user_id', memberUserId)
+      if (error) throw new Error(mapSupabaseError(error, '멤버 제외에 실패했습니다.'))
+    }
+
+    const teams = await fetchSupabaseTeams(sbUser.id)
+    const team = teams.find((t) => t.id === teamId) || null
+    return { team, teams }
+  }
+
   const r = await tryApiJson(
     `/api/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(memberUserId)}`,
     {
@@ -394,6 +595,15 @@ function evaluateLocalShareAccess(record, pin) {
 }
 
 export async function fetchViewerShare(shareId, pin = '') {
+  if (isSupabaseConfigured && supabase && !shareId.startsWith('loc-')) {
+    const { data, error } = await supabase.rpc('get_shared_conti', {
+      p_share_id: shareId,
+      p_pin: String(pin || ''),
+    })
+    if (error) throw new Error(mapSupabaseError(error, '공유된 콘티를 불러올 수 없습니다.'))
+    return data
+  }
+
   if (shareId.startsWith('loc-')) {
     const db = readLocalHybridDb()
     const record = db.shares[shareId]
