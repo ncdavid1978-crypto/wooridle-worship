@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from 'react'
 import { getFallbackCssFilter, remasterSheetImageUrl } from '../utils/sheetRemaster'
-import { formatKeySignatureInfo, transposeChord } from '../utils/transpose'
+import {
+  buildKeyTransposeMap,
+  formatKeySignatureInfo,
+  getDiatonicStepDiff,
+  getKeySignatureStaffGlyphs,
+  getSemitoneDiff,
+  transposeChord,
+} from '../utils/transpose'
 
 function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature) {
   const startY = 188 + sectionIndex * 142
@@ -8,8 +15,15 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature)
   const rightX = 738
   const staffWidth = rightX - leftX
   const lineGap = 8.5
+  const halfStepY = lineGap / 2
   const measures = section.measures || []
-  const measureWidth = (staffWidth - 52) / Math.max(measures.length, 1)
+
+  const keyGlyphs = getKeySignatureStaffGlyphs(toKey)
+  const keySigWidth = keyGlyphs.length > 0 ? keyGlyphs.length * 7.2 + 6 : 0
+  const timeSigWidth = sectionIndex === 0 ? 22 : 6
+  const headerOffset = 34 + keySigWidth + timeSigWidth
+  const measureWidth = (staffWidth - headerOffset) / Math.max(measures.length, 1)
+  const pitchShift = getDiatonicStepDiff(fromKey, toKey)
 
   const [topBeat, bottomBeat] = (timeSignature || '4/4').split('/')
 
@@ -60,7 +74,7 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature)
 
       {/* Treble Clef Glyph */}
       <text
-        x={leftX + 7}
+        x={leftX + 6}
         y={startY + 32}
         fontSize="41"
         fill="#1C1917"
@@ -70,17 +84,36 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature)
         𝄞
       </text>
 
+      {/* Key Signature Accidentals (♯ / ♭) synced with song.key */}
+      {keyGlyphs.map((glyph) => {
+        const gx = leftX + 31 + glyph.index * 7.2
+        const gy = startY + 4 * lineGap - glyph.step * halfStepY + 4.5
+        return (
+          <text
+            key={`${glyph.symbol}-${glyph.index}`}
+            x={gx}
+            y={gy}
+            fontSize="14.5"
+            fontWeight="700"
+            fill="#1C1917"
+            fontFamily="Georgia, Times New Roman, serif"
+          >
+            {glyph.symbol}
+          </text>
+        )
+      })}
+
       {/* Time Signature on first system */}
       {sectionIndex === 0 && (
         <g fontFamily="IBM Plex Mono, Georgia, serif" fontWeight="700" fontSize="15" fill="#1C1917">
-          <text x={leftX + 34} y={startY + 14}>{topBeat || '4'}</text>
-          <text x={leftX + 34} y={startY + 31}>{bottomBeat || '4'}</text>
+          <text x={leftX + 33 + keySigWidth} y={startY + 14}>{topBeat || '4'}</text>
+          <text x={leftX + 33 + keySigWidth} y={startY + 31}>{bottomBeat || '4'}</text>
         </g>
       )}
 
       {/* Measures, Chords, Notes & Korean Lyrics */}
       {measures.map((measure, mIdx) => {
-        const mStartX = leftX + 52 + mIdx * measureWidth
+        const mStartX = leftX + headerOffset + mIdx * measureWidth
         const mEndX = mStartX + measureWidth
         const transposed = (measure.chord || '')
           .split('→')
@@ -115,8 +148,11 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature)
               {transposed}
             </text>
 
-            {/* Melody Notes */}
-            {notes.map((pitch, nIdx) => {
+            {/* Melody Notes transposed with key */}
+            {notes.map((rawPitch, nIdx) => {
+              let pitch = rawPitch + pitchShift
+              while (pitch > 10) pitch -= 7
+              while (pitch < -2) pitch += 7
               const cx = mStartX + 18 + nIdx * noteStep
               const cy = startY + 4 * lineGap - pitch * 3.4
               const stemUp = pitch < 5
@@ -129,6 +165,17 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature)
                       y1={startY + 4 * lineGap + 4}
                       x2={cx + 7.5}
                       y2={startY + 4 * lineGap + 4}
+                      stroke="#1C1917"
+                      strokeWidth="0.85"
+                    />
+                  )}
+                  {/* Ledger line if above staff */}
+                  {pitch >= 10 && (
+                    <line
+                      x1={cx - 7.5}
+                      y1={startY - 4}
+                      x2={cx + 7.5}
+                      y2={startY - 4}
                       stroke="#1C1917"
                       strokeWidth="0.85"
                     />
@@ -519,6 +566,12 @@ export default function SheetMusicRenderer({
   }
 
   // Imported Image Sheet Music (Search Engine / Clipboard Paste / Upload) framed cleanly to A4
+  const imgFromKey = song.originalKey || song.key || 'G'
+  const imgToKey = song.key || imgFromKey
+  const imgSemitones = getSemitoneDiff(imgFromKey, imgToKey)
+  const signedSemitones = imgSemitones > 6 ? imgSemitones - 12 : imgSemitones
+  const chordGuide = buildKeyTransposeMap(imgFromKey, imgToKey)
+
   return (
     <div className="a4-sheet-surface a4-image-sheet">
       {showHeader && (
@@ -534,10 +587,28 @@ export default function SheetMusicRenderer({
             </div>
           </div>
           <div className="a4-image-header-right">
-            <span className="a4-pill-key">Key {song.key}</span>
+            <span className="a4-pill-key">
+              Key {imgToKey}
+              {signedSemitones !== 0 ? ` (${signedSemitones > 0 ? `+${signedSemitones}` : signedSemitones})` : ''}
+            </span>
             <span className="a4-pill-bpm">{song.bpm || 76} BPM</span>
           </div>
         </header>
+      )}
+
+      {chordGuide.length > 0 && (
+        <div className="a4-transpose-guide" aria-label="이조 코드 변환표">
+          <span className="a4-tg-badge">
+            이조 {imgFromKey} → {imgToKey} ({signedSemitones > 0 ? `+${signedSemitones}` : signedSemitones}반음)
+          </span>
+          <div className="a4-tg-pairs">
+            {chordGuide.map((pair) => (
+              <span key={pair.from} className="a4-tg-pair">
+                {pair.from}→<strong>{pair.to}</strong>
+              </span>
+            ))}
+          </div>
+        </div>
       )}
 
       <div className="a4-image-frame">

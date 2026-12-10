@@ -79,3 +79,62 @@ export function formatKeySignatureInfo(key) {
   }
   return map[key] || { accidentals: 0, type: 'natural', label: `${key} Key` }
 }
+
+const LETTER_TO_DIATONIC = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 }
+
+// Returns signed diatonic staff-step shift (-3..+3) for natural vocal range transposition
+export function getDiatonicStepDiff(fromKey, toKey) {
+  const fromLetter = String(fromKey || 'C').trim().charAt(0).toUpperCase()
+  const toLetter = String(toKey || 'C').trim().charAt(0).toUpperCase()
+  const a = LETTER_TO_DIATONIC[fromLetter]
+  const b = LETTER_TO_DIATONIC[toLetter]
+  if (a === undefined || b === undefined) return 0
+  let diff = (b - a + 7) % 7
+  if (diff > 3) diff -= 7
+  return diff
+}
+
+// Staff steps from bottom line E4 = 0 (each step = half line-gap):
+// Treble sharp order: F5(8), C5(5), G5(9), D5(6), A4(3), E5(7)
+// Treble flat order:  B4(4), E5(7), A4(3), D5(6), G4(2), C5(5)
+const TREBLE_SHARP_STEPS = [8, 5, 9, 6, 3, 7]
+const TREBLE_FLAT_STEPS = [4, 7, 3, 6, 2, 5]
+
+export function getKeySignatureStaffGlyphs(key) {
+  const info = formatKeySignatureInfo(key)
+  if (!info.accidentals) return []
+  const isSharp = info.type === 'sharp'
+  const steps = isSharp ? TREBLE_SHARP_STEPS : TREBLE_FLAT_STEPS
+  return steps.slice(0, info.accidentals).map((step, idx) => ({
+    index: idx,
+    symbol: isSharp ? '♯' : '♭',
+    step,
+  }))
+}
+
+// Builds a quick chord conversion guide (I, ii, iii, IV, V, vi) for image-based sheets
+export function buildKeyTransposeMap(fromKey, toKey) {
+  if (!fromKey || !toKey || fromKey === toKey) return []
+  const scaleMajor = [
+    { offset: 0, suffix: '' },
+    { offset: 2, suffix: 'm' },
+    { offset: 4, suffix: 'm' },
+    { offset: 5, suffix: '' },
+    { offset: 7, suffix: '' },
+    { offset: 9, suffix: 'm' },
+  ]
+  const fromUseFlat = FLAT_KEYS.has(fromKey)
+  const toUseFlat = FLAT_KEYS.has(toKey)
+  const fromBase = NOTE_TO_SEMITONE[fromKey.replace(/m$/, '')]
+  const toBase = NOTE_TO_SEMITONE[toKey.replace(/m$/, '')]
+  if (fromBase === undefined || toBase === undefined) return []
+
+  return scaleMajor.map(({ offset, suffix }) => {
+    const srcRoot = (fromUseFlat ? FLAT_SCALE : SHARP_SCALE)[(fromBase + offset) % 12]
+    const dstRoot = (toUseFlat ? FLAT_SCALE : SHARP_SCALE)[(toBase + offset) % 12]
+    return {
+      from: `${srcRoot}${suffix}`,
+      to: `${dstRoot}${suffix}`,
+    }
+  })
+}

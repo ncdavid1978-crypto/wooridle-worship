@@ -123,13 +123,13 @@ button {
 }
 
 .app-topbar {
-  height: var(--topbar-h);
+  min-height: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 16px;
+  padding: env(safe-area-inset-top, 0px) 16px 0;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   z-index: 30;
@@ -4484,6 +4484,49 @@ button {
 .remaster-strength-label input[type='range'] {
   width: 84px;
   accent-color: var(--accent);
+}
+
+/* iOS Safe-Area polish for Viewer topbar + Image Sheet Transpose Guide */
+.viewer-topbar {
+  padding-top: calc(6px + env(safe-area-inset-top, 0px));
+}
+
+.a4-transpose-guide {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.8cqi 1.4cqi;
+  padding: 0.9cqi 2.4cqi;
+  background: #fffbeb;
+  border-bottom: 1px solid #fde68a;
+  color: #78350f;
+  font-size: clamp(9px, 1.35cqi, 12px);
+  flex-shrink: 0;
+}
+
+.a4-tg-badge {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: #b45309;
+  white-space: nowrap;
+}
+
+.a4-tg-pairs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6cqi 1.2cqi;
+  font-family: var(--font-mono);
+}
+
+.a4-tg-pair {
+  white-space: nowrap;
+  color: #57534e;
+}
+
+.a4-tg-pair strong {
+  color: #b45309;
+  font-weight: 700;
 }
 
 /* ==========================================================================
