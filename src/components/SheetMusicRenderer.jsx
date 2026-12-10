@@ -9,8 +9,9 @@ import {
   transposeChord,
 } from '../utils/transpose'
 
-function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature) {
-  const startY = 188 + sectionIndex * 142
+function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature, totalSections = 6) {
+  const systemStep = totalSections > 6 ? Math.floor(830 / totalSections) : 142
+  const startY = (totalSections > 6 ? 182 : 188) + sectionIndex * systemStep
   const leftX = 56
   const rightX = 738
   const staffWidth = rightX - leftX
@@ -461,9 +462,19 @@ export default function SheetMusicRenderer({
           )}
 
           {/* Musical Staff Systems */}
-          {song.sections.slice(0, 6).map((section, idx) =>
-            renderStaffSystem(section, idx, song.originalKey || song.key, song.key, song.timeSignature)
-          )}
+          {(() => {
+            const visibleSections = song.sections.slice(0, 8)
+            return visibleSections.map((section, idx) =>
+              renderStaffSystem(
+                section,
+                idx,
+                song.originalKey || song.key,
+                song.key,
+                song.timeSignature,
+                visibleSections.length
+              )
+            )
+          })()}
 
           {/* Worship Leader Note Box at Bottom */}
           <g>

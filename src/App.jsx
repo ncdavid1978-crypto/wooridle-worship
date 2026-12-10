@@ -7,6 +7,7 @@ import {
   Crop,
   Eye,
   Home,
+  Loader2,
   Menu,
   Monitor,
   Moon,
@@ -18,7 +19,9 @@ import {
   Sparkles,
   Sun,
   Tablet,
+  Undo2,
   Users,
+  Wand2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
@@ -33,6 +36,7 @@ import ShareModal from './components/ShareModal'
 import SheetMusicRenderer from './components/SheetMusicRenderer'
 import TeamAuthModal from './components/TeamAuthModal'
 import ViewerPage from './components/ViewerPage'
+import { convertSheetImageToDigital } from './utils/aiSheetApi'
 import { fetchCurrentAuth, isSupabaseConfigured, subscribeAuthState } from './utils/authApi'
 import { REMASTER_PRESETS } from './utils/sheetRemaster'
 import {
@@ -93,6 +97,7 @@ export default function App() {
   const [zoom, setZoom] = useState(1)
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false)
   const [remasterPanelOpen, setRemasterPanelOpen] = useState(true)
+  const [convertingSheet, setConvertingSheet] = useState(false)
 
   // Apple Pencil / Annotation State
   const [tool, setTool] = useState('view')
@@ -337,6 +342,44 @@ export default function App() {
       ...c,
       songs: c.songs.map((s) => (s.id === songId ? { ...s, ...patch } : s)),
     }))
+  }
+
+  const handleConvertActiveSongToDigital = async () => {
+    if (!activeSong || activeSong.sheetType !== 'image' || convertingSheet) return
+    setConvertingSheet(true)
+    setSharedNotice('')
+    try {
+      const converted = await convertSheetImageToDigital({
+        imageDataUrl: String(activeSong.imageUrl || '').startsWith('data:') ? activeSong.imageUrl : '',
+        imageUrl: String(activeSong.imageUrl || '').startsWith('data:') ? '' : activeSong.imageUrl || '',
+        fallbackImageUrl: activeSong.fallbackImageUrl || '',
+        titleHint: activeSong.title || '',
+        keyHint: activeSong.key || '',
+      })
+
+      handleUpdateSong(activeSong.id, {
+        ...converted,
+        title: converted.title || activeSong.title,
+        originalImageUrl: activeSong.imageUrl || activeSong.originalImageUrl || null,
+        originalFallbackImageUrl: activeSong.fallbackImageUrl || activeSong.originalFallbackImageUrl || null,
+      })
+      setSharedNotice(
+        `“${converted.title || activeSong.title}” 악보를 디지털 5선지 악보로 변환했습니다! 이제 상단 Key를 바꾸면 코드·조표·음표가 함께 이조됩니다.`
+      )
+    } catch (err) {
+      setSharedNotice(err.message || '디지털 악보 변환에 실패했습니다.')
+    } finally {
+      setConvertingSheet(false)
+    }
+  }
+
+  const handleRevertDigitalToImage = () => {
+    if (!activeSong?.originalImageUrl) return
+    handleUpdateSong(activeSong.id, {
+      sheetType: 'image',
+      imageUrl: activeSong.originalImageUrl,
+      fallbackImageUrl: activeSong.originalFallbackImageUrl || activeSong.fallbackImageUrl || null,
+    })
   }
 
   const handleMoveSong = (fromIdx, toIdx) => {
@@ -898,10 +941,22 @@ export default function App() {
                     type="button"
                     className={`stage-remaster-trigger ${remasterPanelOpen ? 'open' : ''}`}
                     onClick={() => setRemasterPanelOpen((v) => !v)}
-                    title="가져온 악보 배경 제거 · 흑백 잉크 선명화"
+                    title="가져온 악보 배경 제거 · 디지털 악보 변환"
                   >
                     <Sparkles size={13} />
                     <span>악보 다듬기</span>
+                  </button>
+                )}
+                {activeSong.sheetType === 'vector' && activeSong.originalImageUrl && (
+                  <button
+                    id="btn-revert-original-image"
+                    type="button"
+                    className="stage-revert-btn"
+                    onClick={handleRevertDigitalToImage}
+                    title="변환 전 원본 악보 이미지로 되돌리기"
+                  >
+                    <Undo2 size={13} />
+                    <span>원본 이미지</span>
                   </button>
                 )}
                 <label className="stage-key-pill">
@@ -923,11 +978,11 @@ export default function App() {
           )}
 
           {activeSong && activeSong.sheetType === 'image' && remasterPanelOpen && (
-            <div className="remaster-bar no-print" role="region" aria-label="악보 깔끔 보정 도구">
+            <div className="remaster-bar no-print" role="region" aria-label="악보 깔끔 보정 및 디지털 변환 도구">
               <div className="remaster-bar-left">
                 <span className="remaster-bar-label">
                   <Sparkles size={13} />
-                  악보 다시 정리
+                  악보 정리
                 </span>
                 <div className="remaster-preset-group">
                   {REMASTER_PRESETS.map((preset) => {
@@ -954,6 +1009,18 @@ export default function App() {
                     )
                   })}
                 </div>
+
+                <button
+                  id="btn-convert-to-digital"
+                  type="button"
+                  className="btn-digital-convert"
+                  disabled={convertingSheet}
+                  onClick={handleConvertActiveSongToDigital}
+                  title="AI가 악보의 코드·가사·오선을 읽어 키 이조가 가능한 디지털 악보로 변환합니다"
+                >
+                  {convertingSheet ? <Loader2 size={13} className="spin" /> : <Wand2 size={13} />}
+                  <span>{convertingSheet ? 'AI 디지털 악보 변환 중...' : '디지털 악보로 변환'}</span>
+                </button>
               </div>
 
               {(activeSong.remaster?.mode || 'original') !== 'original' && (

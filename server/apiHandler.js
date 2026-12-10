@@ -995,9 +995,233 @@ export async function handleApiRequest(req, res) {
       return true
     }
 
+    // AI Digital Sheet Music Conversion (Image -> Transposable 5-line Vector Sheet)
+    if (req.method === 'POST' && parsed.pathname === '/api/convert-sheet') {
+      const apiKey = (process.env.GEMINI_API_KEY || '').trim()
+      if (!apiKey) {
+        sendJson(res, 503, {
+          needsApiKey: true,
+          error: 'Vercel 환경 변수에 GEMINI_API_KEY를 추가하면 AI 디지털 악보 변환이 바로 작동합니다.',
+        })
+        return true
+      }
+
+      const body = await readJsonBody(req, 15 * 1024 * 1024)
+      const imgPayload = await resolveImagePayloadForAi(body)
+      if (!imgPayload) {
+        sendJson(res, 400, { error: '변환할 악보 이미지를 불러오지 못했습니다.' })
+        return true
+      }
+
+      const song = await convertSheetWithGemini(apiKey, imgPayload, {
+        titleHint: String(body.titleHint || '').trim(),
+        keyHint: String(body.keyHint || '').trim(),
+      })
+
+      sendJson(res, 200, { song })
+      return true
+    }
+
     return false
   } catch (err) {
     sendJson(res, 500, { error: err.message || '서버 오류가 발생했습니다.' })
     return true
   }
+}
+
+const VALID_CANONICAL_KEYS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
+const KEY_ENHARMONIC_MAP = {
+  'C#': 'Db',
+  'D#': 'Eb',
+  Gb: 'F#',
+  'G#': 'Ab',
+  'A#': 'Bb',
+}
+
+function normalizeMusicalKey(rawKey, fallback = 'G') {
+  const cleaned = String(rawKey || '')
+    .trim()
+    .replace(/\s*major$/i, '')
+    .replace(/\s*key$/i, '')
+    .replace(/m$/i, '')
+    .replace(/♯/g, '#')
+    .replace(/♭/g, 'b')
+  const mapped = KEY_ENHARMONIC_MAP[cleaned] || cleaned
+  if (VALID_CANONICAL_KEYS.includes(mapped)) return mapped
+  return VALID_CANONICAL_KEYS.includes(fallback) ? fallback : 'G'
+}
+
+function unwrapProxyUrl(rawUrl) {
+  const s = String(rawUrl || '').trim()
+  if (!s) return { url: '', fallback: '', ref: '' }
+  try {
+    const parsed = new URL(s, 'http://localhost')
+    if (parsed.pathname.endsWith('/api/image-proxy')) {
+      return {
+        url: parsed.searchParams.get('url') || '',
+        fallback: parsed.searchParams.get('fallback') || '',
+        ref: parsed.searchParams.get('ref') || '',
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { url: s, fallback: '', ref: '' }
+}
+
+async function resolveImagePayloadForAi({ imageDataUrl = '', imageUrl = '', fallbackImageUrl = '' }) {
+  const directData = String(imageDataUrl || (String(imageUrl).startsWith('data:') ? imageUrl : '')).trim()
+  const dataMatch = directData.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/)
+  if (dataMatch) {
+    return { mimeType: dataMatch[1], base64: dataMatch[2] }
+  }
+
+  const candidates = []
+  const unwrappedPrimary = unwrapProxyUrl(imageUrl)
+  if (unwrappedPrimary.url) candidates.push(unwrappedPrimary)
+  if (unwrappedPrimary.fallback) candidates.push({ url: unwrappedPrimary.fallback, ref: '' })
+
+  const unwrappedFallback = unwrapProxyUrl(fallbackImageUrl)
+  if (unwrappedFallback.url) candidates.push(unwrappedFallback)
+
+  for (const c of candidates) {
+    if (!isSafePublicHttpUrl(c.url)) continue
+    const fetched = await fetchImageBuffer(c.url, c.ref || '', 5500)
+    if (fetched.ok && fetched.buffer) {
+      return {
+        mimeType: fetched.contentType || 'image/jpeg',
+        base64: fetched.buffer.toString('base64'),
+      }
+    }
+  }
+  return null
+}
+
+async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint = '', keyHint = '' } = {}) {
+  const prompt = `당신은 한국 교회 찬양팀 악보 전문 사보가입니다.
+첨부된 찬양 악보 이미지를 정확하게 읽어서 디지털 5선지 코드 악보 JSON으로 변환해 주세요.
+
+규칙:
+1. 악보에 적힌 제목(title), 부제/찬송가 번호(subtitle), 아티스트/작곡가(artist), 원곡 키(originalKey: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B 중 하나), 템포(bpm 정수), 박자(timeSignature: 예 "4/4", "3/4", "6/8")를 정확히 읽으세요.
+2. 악보의 각 단(시스템)을 sections 배열로 변환하세요 (최대 8단).
+   - 각 section은 label (예: "Verse 1", "Verse 1 (cont.)", "Chorus", "Bridge")과 measures 배열(보통 1단당 4마디)을 가집니다.
+   - 각 measure는:
+     - chord: 해당 마디의 코드 기호 (한 마디에 코드가 2개면 "Em7 → A7" 형태로 표기, 분수 코드 예: "D/F#", "G/B" 정확히 보존)
+     - notes: 해당 마디 멜로디 윤곽을 나타내는 3~6개의 정수 배열 (0=C4/D4 낮은음, 2=E4 첫째줄, 4=G4 둘째줄, 6=B4 셋째줄, 8=D5 넷째줄, 9=E5 높은음)
+     - lyrics: 해당 마디 아래의 한국어 가사 (읽기 좋게 그대로 전사)
+3. arrangement에는 곡의 구성을 한 줄로 요약하세요 (예: "Verse 1 → Chorus → Bridge → Chorus").
+4. 힌트 정보 — 제목 힌트: "${titleHint || '없음'}", 키 힌트: "${keyHint || '없음'}". 악보 이미지에 적힌 내용이 우선입니다.
+5. 반드시 유효한 JSON 객체만 출력하세요.
+
+출력 JSON 스키마:
+{
+  "title": "곡 제목",
+  "subtitle": "부제 또는 영문 제목",
+  "artist": "작곡가/찬양팀",
+  "originalKey": "G",
+  "bpm": 76,
+  "timeSignature": "4/4",
+  "arrangement": "Verse 1 → Chorus",
+  "sections": [
+    {
+      "label": "Verse 1",
+      "measures": [
+        { "chord": "G", "notes": [2, 4, 5, 4], "lyrics": "가사 내용" }
+      ]
+    }
+  ]
+}`
+
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash']
+  let lastError = 'AI 악보 분석에 실패했습니다.'
+
+  for (const model of models) {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 25000)
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                { inline_data: { mime_type: mimeType, data: base64 } },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.15,
+            responseMimeType: 'application/json',
+          },
+        }),
+      })
+
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        lastError = data?.error?.message || `Gemini API 오류 (${res.status})`
+        continue
+      }
+
+      const rawText = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || ''
+      const jsonStart = rawText.indexOf('{')
+      const jsonEnd = rawText.lastIndexOf('}')
+      if (jsonStart < 0 || jsonEnd <= jsonStart) {
+        lastError = 'AI 응답에서 악보 데이터를 파싱하지 못했습니다.'
+        continue
+      }
+
+      const parsed = JSON.parse(rawText.slice(jsonStart, jsonEnd + 1))
+      const originalKey = normalizeMusicalKey(parsed.originalKey, normalizeMusicalKey(keyHint, 'G'))
+      const rawSections = Array.isArray(parsed.sections) ? parsed.sections : []
+      const sections = rawSections
+        .slice(0, 8)
+        .map((sec, sIdx) => {
+          const rawMeasures = Array.isArray(sec?.measures) ? sec.measures : []
+          const measures = rawMeasures.slice(0, 6).map((m) => {
+            const rawNotes = Array.isArray(m?.notes) ? m.notes : [2, 4, 5, 4]
+            const notes = rawNotes
+              .slice(0, 8)
+              .map((n) => Math.max(-1, Math.min(9, Math.round(Number(n) || 4))))
+            return {
+              chord: String(m?.chord || originalKey).trim(),
+              notes: notes.length > 0 ? notes : [2, 4, 5, 4],
+              lyrics: String(m?.lyrics || '').trim(),
+            }
+          })
+          return {
+            label: String(sec?.label || `Section ${sIdx + 1}`).trim(),
+            measures: measures.length > 0 ? measures : [{ chord: originalKey, notes: [2, 4, 5, 4], lyrics: '' }],
+          }
+        })
+        .filter((s) => s.measures.length > 0)
+
+      if (sections.length === 0) {
+        lastError = '악보 이미지에서 마디와 코드를 충분히 인식하지 못했습니다. 더 선명한 악보 이미지로 시도해 주세요.'
+        continue
+      }
+
+      return {
+        title: String(parsed.title || titleHint || '디지털 변환 악보').trim(),
+        subtitle: String(parsed.subtitle || 'AI 디지털 변환 악보').trim(),
+        artist: String(parsed.artist || '찬양팀 악보').trim(),
+        originalKey,
+        key: originalKey,
+        bpm: Math.max(40, Math.min(200, Math.round(Number(parsed.bpm) || 76))),
+        timeSignature: String(parsed.timeSignature || '4/4').trim(),
+        arrangement: String(parsed.arrangement || 'Verse → Chorus').trim(),
+        sheetType: 'vector',
+        sections,
+      }
+    } catch (err) {
+      lastError = err?.name === 'AbortError' ? '악보 분석 시간이 초과되었습니다. 다시 시도해 주세요.' : err.message || lastError
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+
+  throw new Error(lastError)
 }

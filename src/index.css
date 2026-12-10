@@ -4529,6 +4529,68 @@ button {
   font-weight: 700;
 }
 
+.btn-digital-convert {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--teal-border);
+  background: var(--teal);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+
+.btn-digital-convert:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.btn-digital-convert:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.stage-dark .btn-digital-convert {
+  color: #111827;
+}
+
+.btn-ai-convert {
+  border-color: var(--teal-border);
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.btn-ai-convert:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.btn-ai-convert:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.stage-revert-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stage-revert-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
 /* ==========================================================================
    ISO 216 A4 Printing Engine (Default Print Format: 210mm × 297mm)
    ========================================================================== */
