@@ -191,7 +191,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
       bpm: 76,
       artist: '웹 악보 이미지',
       imageUrl: img.imageUrl,
-      fallbackImageUrl: img.thumbnailUrl,
+      fallbackImageUrl: img.originalUrl || img.thumbnailUrl,
       sheetType: 'image',
     })
   }
@@ -628,7 +628,13 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
                               src={img.thumbnailUrl}
                               alt={img.title}
                               loading="lazy"
-                              onError={() => {
+                              onError={(e) => {
+                                const el = e.currentTarget
+                                if (img.originalUrl && el.dataset.origFallback !== '1') {
+                                  el.dataset.origFallback = '1'
+                                  el.src = img.originalUrl
+                                  return
+                                }
                                 setBrokenIds((prev) => {
                                   const next = new Set(prev)
                                   next.add(img.id)

@@ -1777,6 +1777,7 @@ export function createBlankSong({
   sections = null,
   arrangement = '',
   leaderNote = '',
+  remaster = null,
 }) {
   return {
     id: `song-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1793,6 +1794,9 @@ export function createBlankSong({
     sections,
     arrangement: arrangement || 'Intro → Verse → Chorus → Bridge → Outro',
     leaderNote: leaderNote || '',
+    remaster:
+      remaster ||
+      (sheetType === 'image' ? { mode: 'clean', autoCrop: true, strength: 0 } : null),
     annotations: {
       shared: { strokes: [], stamps: [], texts: [] },
       personal: { strokes: [], stamps: [], texts: [] },

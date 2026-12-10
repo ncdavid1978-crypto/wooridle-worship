@@ -3,8 +3,16 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/[...route]"
+      "source": "/api/auth/:path*",
+      "destination": "/api/index?__path=/api/auth/:path*"
+    },
+    {
+      "source": "/api/teams/:path*",
+      "destination": "/api/index?__path=/api/teams/:path*"
+    },
+    {
+      "source": "/api/shares/:path*",
+      "destination": "/api/index?__path=/api/shares/:path*"
     }
   ]
 }

@@ -1,4 +1,5 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
+import { getFallbackCssFilter, remasterSheetImageUrl } from '../utils/sheetRemaster'
 import { formatKeySignatureInfo, transposeChord } from '../utils/transpose'
 
 function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature) {
@@ -217,6 +218,81 @@ function ChordChartBody({ song }) {
         )
       })}
     </div>
+  )
+}
+
+function RemasteredSheetImage({ song }) {
+  const primarySrc = song.imageUrl || song.fallbackImageUrl || ''
+  const remaster = song.remaster || { mode: 'original', autoCrop: true, strength: 0 }
+  const mode = remaster.mode || 'original'
+  const autoCrop = remaster.autoCrop !== false
+  const strength = Number(remaster.strength || 0)
+
+  const [activeSrc, setActiveSrc] = useState(primarySrc)
+  const [rendered, setRendered] = useState({
+    key: '',
+    dataUrl: primarySrc,
+    fallbackFilter: 'none',
+  })
+
+  useEffect(() => {
+    setActiveSrc(primarySrc)
+  }, [primarySrc, song.id])
+
+  const targetKey = `${activeSrc}::${mode}::${autoCrop ? '1' : '0'}::${strength}`
+
+  useEffect(() => {
+    if (!activeSrc || mode === 'original') return
+    let cancelled = false
+    remasterSheetImageUrl(activeSrc, { mode, autoCrop, strength })
+      .then((res) => {
+        if (cancelled) return
+        setRendered({
+          key: targetKey,
+          dataUrl: res.dataUrl || activeSrc,
+          fallbackFilter: res.usedCssFallback ? res.fallbackFilter : 'none',
+        })
+      })
+      .catch(() => {
+        if (cancelled) return
+        setRendered({
+          key: targetKey,
+          dataUrl: activeSrc,
+          fallbackFilter: getFallbackCssFilter({ mode, strength }),
+        })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeSrc, mode, autoCrop, strength, targetKey])
+
+  if (!activeSrc) {
+    return <div className="a4-sheet-empty">악보 이미지가 없습니다.</div>
+  }
+
+  const isRemasterReady = mode !== 'original' && rendered.key === targetKey
+  const displaySrc = mode === 'original' ? activeSrc : isRemasterReady ? rendered.dataUrl : activeSrc
+  const cssFilter =
+    mode === 'original'
+      ? 'none'
+      : isRemasterReady
+        ? rendered.fallbackFilter
+        : getFallbackCssFilter({ mode, strength })
+
+  return (
+    <img
+      key={`${song.id}-${mode}`}
+      src={displaySrc}
+      alt={`${song.title} 악보`}
+      className="a4-sheet-img"
+      style={cssFilter !== 'none' ? { filter: cssFilter } : undefined}
+      draggable={false}
+      onError={() => {
+        if (song.fallbackImageUrl && activeSrc !== song.fallbackImageUrl) {
+          setActiveSrc(song.fallbackImageUrl)
+        }
+      }}
+    />
   )
 }
 
@@ -465,24 +541,7 @@ export default function SheetMusicRenderer({
       )}
 
       <div className="a4-image-frame">
-        {song.imageUrl || song.fallbackImageUrl ? (
-          <img
-            key={song.id}
-            src={song.imageUrl || song.fallbackImageUrl}
-            alt={`${song.title} 악보`}
-            className="a4-sheet-img"
-            draggable={false}
-            onError={(e) => {
-              const imgEl = e.currentTarget
-              if (song.fallbackImageUrl && imgEl.dataset.fallbackApplied !== '1') {
-                imgEl.dataset.fallbackApplied = '1'
-                imgEl.src = song.fallbackImageUrl
-              }
-            }}
-          />
-        ) : (
-          <div className="a4-sheet-empty">악보 이미지가 없습니다.</div>
-        )}
+        <RemasteredSheetImage song={song} />
       </div>
 
       {song.leaderNote && (

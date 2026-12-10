@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns2,
+  Crop,
   Eye,
   Home,
   Menu,
@@ -14,6 +15,7 @@ import {
   RotateCcw,
   Share2,
   Smartphone,
+  Sparkles,
   Sun,
   Tablet,
   Users,
@@ -32,6 +34,7 @@ import SheetMusicRenderer from './components/SheetMusicRenderer'
 import TeamAuthModal from './components/TeamAuthModal'
 import ViewerPage from './components/ViewerPage'
 import { fetchCurrentAuth, isSupabaseConfigured, subscribeAuthState } from './utils/authApi'
+import { REMASTER_PRESETS } from './utils/sheetRemaster'
 import {
   decodeCompactPayload,
   deleteContiFromCloud,
@@ -89,6 +92,7 @@ export default function App() {
   const [stageDark, setStageDark] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false)
+  const [remasterPanelOpen, setRemasterPanelOpen] = useState(true)
 
   // Apple Pencil / Annotation State
   const [tool, setTool] = useState('view')
@@ -888,6 +892,18 @@ export default function App() {
               </div>
 
               <div className="stage-quick-controls">
+                {activeSong.sheetType === 'image' && (
+                  <button
+                    id="btn-toggle-remaster"
+                    type="button"
+                    className={`stage-remaster-trigger ${remasterPanelOpen ? 'open' : ''}`}
+                    onClick={() => setRemasterPanelOpen((v) => !v)}
+                    title="가져온 악보 배경 제거 · 흑백 잉크 선명화"
+                  >
+                    <Sparkles size={13} />
+                    <span>악보 다듬기</span>
+                  </button>
+                )}
                 <label className="stage-key-pill">
                   <span>Key</span>
                   <select
@@ -903,6 +919,84 @@ export default function App() {
                 </label>
                 <span className="stage-a4-chip">A4 규격</span>
               </div>
+            </div>
+          )}
+
+          {activeSong && activeSong.sheetType === 'image' && remasterPanelOpen && (
+            <div className="remaster-bar no-print" role="region" aria-label="악보 깔끔 보정 도구">
+              <div className="remaster-bar-left">
+                <span className="remaster-bar-label">
+                  <Sparkles size={13} />
+                  악보 다시 정리
+                </span>
+                <div className="remaster-preset-group">
+                  {REMASTER_PRESETS.map((preset) => {
+                    const currentMode = activeSong.remaster?.mode || 'original'
+                    const isCurrent = currentMode === preset.id
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className={`remaster-preset-btn ${isCurrent ? 'active' : ''}`}
+                        title={preset.desc}
+                        onClick={() =>
+                          handleUpdateSong(activeSong.id, {
+                            remaster: {
+                              mode: preset.id,
+                              autoCrop: activeSong.remaster?.autoCrop !== false,
+                              strength: Number(activeSong.remaster?.strength || 0),
+                            },
+                          })
+                        }
+                      >
+                        {preset.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {(activeSong.remaster?.mode || 'original') !== 'original' && (
+                <div className="remaster-bar-right">
+                  <button
+                    type="button"
+                    className={`remaster-crop-btn ${activeSong.remaster?.autoCrop !== false ? 'active' : ''}`}
+                    onClick={() =>
+                      handleUpdateSong(activeSong.id, {
+                        remaster: {
+                          mode: activeSong.remaster?.mode || 'clean',
+                          autoCrop: activeSong.remaster?.autoCrop === false,
+                          strength: Number(activeSong.remaster?.strength || 0),
+                        },
+                      })
+                    }
+                    title="어두운 테두리 및 불필요한 여백 자동 정리"
+                  >
+                    <Crop size={13} />
+                    <span>여백 정리</span>
+                  </button>
+
+                  <label className="remaster-strength-label">
+                    <span>진하기</span>
+                    <input
+                      type="range"
+                      min={-20}
+                      max={30}
+                      step={5}
+                      value={Number(activeSong.remaster?.strength || 0)}
+                      onChange={(e) =>
+                        handleUpdateSong(activeSong.id, {
+                          remaster: {
+                            mode: activeSong.remaster?.mode || 'clean',
+                            autoCrop: activeSong.remaster?.autoCrop !== false,
+                            strength: Number(e.target.value),
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              )}
             </div>
           )}
 

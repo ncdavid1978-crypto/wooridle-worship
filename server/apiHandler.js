@@ -249,7 +249,7 @@ function isValidImageBuffer(buf) {
 
 async function queryDaumImages(fullQuery, limit = 24) {
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 8000)
+  const timeout = setTimeout(() => controller.abort(), 4500)
 
   try {
     const res = await fetch(
@@ -409,9 +409,78 @@ async function queryDuckDuckGoImages(fullQuery, limit = 24) {
   }
 }
 
+async function queryNaverImages(fullQuery, limit = 24) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 4500)
+
+  try {
+    const res = await fetch(
+      `https://s.search.naver.com/p/c/image/search.naver?where=image&mode=column&start=1&display=${Math.min(30, limit + 6)}&query=${encodeURIComponent(fullQuery)}`,
+      {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': BROWSER_UA,
+          'Accept-Language': 'ko-KR,ko;q=0.9,en;q=0.8',
+          Referer: 'https://search.naver.com/',
+        },
+      }
+    )
+    if (!res.ok) throw new Error(`Naver 이미지 오류 (${res.status})`)
+
+    const text = await res.text()
+    const jsonStart = text.indexOf('{')
+    const jsonEnd = text.lastIndexOf('}')
+    if (jsonStart < 0 || jsonEnd <= jsonStart) return []
+
+    const parsed = JSON.parse(text.slice(jsonStart, jsonEnd + 1))
+    const items = Array.isArray(parsed?.items) ? parsed.items : []
+    const seen = new Set()
+    const images = []
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      const orig = item?.originalUrl || item?.thumb
+      const thumb = item?.thumb || orig
+      if (!orig || !isSafePublicHttpUrl(orig) || seen.has(orig)) continue
+      seen.add(orig)
+
+      const width = Number(item?.orgWidth || item?.width || 0)
+      const height = Number(item?.orgHeight || item?.height || 0)
+      if ((width > 0 && width < 220) || (height > 0 && height < 220)) continue
+
+      const proxyParams = new URLSearchParams({ url: orig })
+      if (thumb && isSafePublicHttpUrl(thumb) && thumb !== orig) proxyParams.set('fallback', thumb)
+      if (item?.link && isSafePublicHttpUrl(item.link)) proxyParams.set('ref', item.link)
+
+      const thumbParams = new URLSearchParams({
+        url: thumb && isSafePublicHttpUrl(thumb) ? thumb : orig,
+        fallback: orig,
+      })
+
+      images.push({
+        id: `naver-${i}-${crypto.createHash('md5').update(orig).digest('hex').slice(0, 8)}`,
+        title: String(item?.title || fullQuery).replace(/<[^>]+>/g, '').trim(),
+        source: 'Naver 이미지',
+        imageUrl: `/api/image-proxy?${proxyParams.toString()}`,
+        thumbnailUrl: `/api/image-proxy?${thumbParams.toString()}`,
+        originalUrl: orig,
+        width,
+        height,
+        isPortrait: height >= width * 0.92,
+      })
+      if (images.length >= limit) break
+    }
+
+    images.sort((a, b) => Number(b.isPortrait) - Number(a.isPortrait))
+    return images
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 async function queryBingImages(fullQuery, limit = 24) {
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 7500)
+  const timeout = setTimeout(() => controller.abort(), 4500)
 
   try {
     const res = await fetch(
@@ -477,26 +546,31 @@ async function searchEngineSheetImages(fullQuery, limit = 24) {
     return cached.payload
   }
 
-  try {
-    const daumImages = await queryDaumImages(fullQuery, limit)
-    if (daumImages.length > 0) {
-      const payload = { images: daumImages, engine: '실시간 한국어 이미지 검색엔진', connected: true }
-      SEARCH_CACHE.set(cacheKey, { expiresAt: Date.now() + 5 * 60 * 1000, payload })
-      return payload
+  // Run Daum, Naver, and Bing in parallel so total wait stays fast (<4.5s) and resilient across regions
+  const settled = await Promise.allSettled([
+    queryDaumImages(fullQuery, limit),
+    queryNaverImages(fullQuery, limit),
+    queryBingImages(fullQuery, limit),
+  ])
+
+  const merged = []
+  const seenUrls = new Set()
+  for (const res of settled) {
+    if (res.status !== 'fulfilled' || !Array.isArray(res.value)) continue
+    for (const img of res.value) {
+      if (!img.originalUrl || seenUrls.has(img.originalUrl)) continue
+      seenUrls.add(img.originalUrl)
+      merged.push(img)
+      if (merged.length >= limit) break
     }
-  } catch {
-    // Fall through
+    if (merged.length >= limit) break
   }
 
-  try {
-    const bingImages = await queryBingImages(fullQuery, limit)
-    if (bingImages.length > 0) {
-      const payload = { images: bingImages, engine: '실시간 웹 악보 검색엔진', connected: true }
-      SEARCH_CACHE.set(cacheKey, { expiresAt: Date.now() + 5 * 60 * 1000, payload })
-      return payload
-    }
-  } catch {
-    // Fall through
+  if (merged.length > 0) {
+    merged.sort((a, b) => Number(b.isPortrait) - Number(a.isPortrait))
+    const payload = { images: merged, engine: '실시간 악보 이미지 검색엔진', connected: true }
+    SEARCH_CACHE.set(cacheKey, { expiresAt: Date.now() + 5 * 60 * 1000, payload })
+    return payload
   }
 
   try {
