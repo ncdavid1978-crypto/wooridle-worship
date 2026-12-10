@@ -1192,11 +1192,18 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
   let discoveredTried = false
   let lastError = 'AI 악보 분석에 실패했습니다.'
 
-  for (let i = 0; i < models.length; i++) {
-    const model = models[i]
+  const callGeminiOnce = async (model, includeThinkingOff) => {
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 16000)
+    const timeout = setTimeout(() => controller.abort(), 18000)
     try {
+      const generationConfig = {
+        temperature: 0.1,
+        maxOutputTokens: 2200,
+        responseMimeType: 'application/json',
+      }
+      if (includeThinkingOff) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 }
+      }
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -1211,14 +1218,24 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
               ],
             },
           ],
-          generationConfig: {
-            temperature: 0.15,
-            responseMimeType: 'application/json',
-          },
+          generationConfig,
         }),
       })
-
       const data = await res.json().catch(() => ({}))
+      return { res, data }
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]
+    try {
+      let { res, data } = await callGeminiOnce(model, true)
+      if (!res.ok && res.status === 400 && /thinking/i.test(String(data?.error?.message || ''))) {
+        ;({ res, data } = await callGeminiOnce(model, false))
+      }
+
       if (!res.ok) {
         lastError = data?.error?.message || `Gemini API 오류 (${res.status})`
         if (!discoveredTried && (res.status === 404 || /no longer available|not found/i.test(lastError))) {
@@ -1283,8 +1300,6 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
       }
     } catch (err) {
       lastError = err?.name === 'AbortError' ? '악보 분석 시간이 초과되었습니다. 다시 시도해 주세요.' : err.message || lastError
-    } finally {
-      clearTimeout(timeout)
     }
   }
 

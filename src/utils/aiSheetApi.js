@@ -1,18 +1,19 @@
 import { buildApiUrl } from './supabaseClient'
 
-function compressDataUrlForAi(dataUrl, maxDim = 1600, quality = 0.84) {
+function compressImageSrcForAi(src, maxDim = 1024, quality = 0.78) {
   return new Promise((resolve) => {
-    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
-      resolve(dataUrl)
+    if (!src) {
+      resolve('')
       return
     }
     const img = new Image()
+    img.crossOrigin = 'anonymous'
     img.onload = () => {
       try {
         const w = img.naturalWidth || img.width
         const h = img.naturalHeight || img.height
         if (!w || !h) {
-          resolve(dataUrl)
+          resolve(src.startsWith('data:') ? src : '')
           return
         }
         const scale = Math.min(1, maxDim / Math.max(w, h))
@@ -23,7 +24,7 @@ function compressDataUrlForAi(dataUrl, maxDim = 1600, quality = 0.84) {
         canvas.height = ch
         const ctx = canvas.getContext('2d')
         if (!ctx) {
-          resolve(dataUrl)
+          resolve(src.startsWith('data:') ? src : '')
           return
         }
         ctx.fillStyle = '#FFFFFF'
@@ -31,11 +32,11 @@ function compressDataUrlForAi(dataUrl, maxDim = 1600, quality = 0.84) {
         ctx.drawImage(img, 0, 0, cw, ch)
         resolve(canvas.toDataURL('image/jpeg', quality))
       } catch {
-        resolve(dataUrl)
+        resolve(src.startsWith('data:') ? src : '')
       }
     }
-    img.onerror = () => resolve(dataUrl)
-    img.src = dataUrl
+    img.onerror = () => resolve(src.startsWith('data:') ? src : '')
+    img.src = src
   })
 }
 
@@ -46,15 +47,21 @@ export async function convertSheetImageToDigital({
   titleHint = '',
   keyHint = '',
 }) {
-  const compressedDataUrl = imageDataUrl ? await compressDataUrlForAi(imageDataUrl) : ''
+  // Compress client-side to a crisp 1024px JPEG (~90KB) so Vercel never re-fetches or times out
+  let preparedDataUrl = ''
+  if (imageDataUrl) {
+    preparedDataUrl = await compressImageSrcForAi(imageDataUrl, 1024, 0.78)
+  } else if (imageUrl) {
+    preparedDataUrl = await compressImageSrcForAi(imageUrl, 1024, 0.78)
+  }
 
   const res = await fetch(buildApiUrl('/api/convert-sheet'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      imageUrl,
-      imageDataUrl: compressedDataUrl,
-      fallbackImageUrl,
+      imageUrl: preparedDataUrl ? '' : imageUrl,
+      imageDataUrl: preparedDataUrl,
+      fallbackImageUrl: preparedDataUrl ? '' : fallbackImageUrl,
       titleHint,
       keyHint,
     }),
