@@ -1097,6 +1097,61 @@ async function resolveImagePayloadForAi({ imageDataUrl = '', imageUrl = '', fall
   return null
 }
 
+const DISCOVERED_MODELS_CACHE = { models: null, expiresAt: 0 }
+
+async function discoverGeminiVisionModels(apiKey) {
+  if (DISCOVERED_MODELS_CACHE.models && DISCOVERED_MODELS_CACHE.expiresAt > Date.now()) {
+    return DISCOVERED_MODELS_CACHE.models
+  }
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 5000)
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`,
+      { signal: controller.signal }
+    )
+    if (!res.ok) return []
+    const data = await res.json().catch(() => ({}))
+    const list = Array.isArray(data?.models) ? data.models : []
+
+    const candidates = list
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((name) => {
+        if (!name.startsWith('gemini-')) return false
+        if (/embedding|aqa|imagen|veo|tts|audio|robotics|computer-use|deep-research|nano|gemma|1\.0|1\.5|2\.0/i.test(name)) {
+          return false
+        }
+        return /flash|pro/i.test(name)
+      })
+
+    const scoreModel = (name) => {
+      let score = 0
+      const verMatch = name.match(/^gemini-(\d+(?:\.\d+)?)/)
+      if (verMatch) score += parseFloat(verMatch[1]) * 100
+      if (name.includes('flash') && !name.includes('lite')) score += 40
+      else if (name.includes('pro')) score += 25
+      else if (name.includes('lite')) score += 10
+      if (name.endsWith('-latest')) score += 15
+      if (/preview|exp/i.test(name)) score -= 8
+      return score
+    }
+
+    candidates.sort((a, b) => scoreModel(b) - scoreModel(a))
+    const top = candidates.slice(0, 4)
+    if (top.length > 0) {
+      DISCOVERED_MODELS_CACHE.models = top
+      DISCOVERED_MODELS_CACHE.expiresAt = Date.now() + 30 * 60 * 1000
+    }
+    return top
+  } catch {
+    return []
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint = '', keyHint = '' } = {}) {
   const prompt = `당신은 한국 교회 찬양팀 악보 전문 사보가입니다.
 첨부된 찬양 악보 이미지를 정확하게 읽어서 디지털 5선지 코드 악보 JSON으로 변환해 주세요.
@@ -1132,12 +1187,14 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
   ]
 }`
 
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash']
+  const discovered = await discoverGeminiVisionModels(apiKey)
+  const fallbackList = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-pro']
+  const models = [...new Set([...discovered, ...fallbackList])].slice(0, 5)
   let lastError = 'AI 악보 분석에 실패했습니다.'
 
   for (const model of models) {
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 25000)
+    const timeout = setTimeout(() => controller.abort(), 22000)
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
       const res = await fetch(endpoint, {
