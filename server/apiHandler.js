@@ -1187,14 +1187,15 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
   ]
 }`
 
-  const discovered = await discoverGeminiVisionModels(apiKey)
-  const fallbackList = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-pro']
-  const models = [...new Set([...discovered, ...fallbackList])].slice(0, 5)
+  const primaryModels = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest']
+  let models = [...primaryModels]
+  let discoveredTried = false
   let lastError = 'AI 악보 분석에 실패했습니다.'
 
-  for (const model of models) {
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 22000)
+    const timeout = setTimeout(() => controller.abort(), 16000)
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
       const res = await fetch(endpoint, {
@@ -1220,6 +1221,13 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         lastError = data?.error?.message || `Gemini API 오류 (${res.status})`
+        if (!discoveredTried && (res.status === 404 || /no longer available|not found/i.test(lastError))) {
+          discoveredTried = true
+          const live = await discoverGeminiVisionModels(apiKey)
+          for (const m of live) {
+            if (!models.includes(m)) models.push(m)
+          }
+        }
         continue
       }
 
