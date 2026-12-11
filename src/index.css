@@ -4591,6 +4591,133 @@ button {
   color: var(--ink-primary);
 }
 
+/* Exact 1:1 In-Place Chord Transposition Overlay on Original Sheet Image */
+.a4-smart-img-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.a4-smart-img-wrap .a4-sheet-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.a4-smart-img-wrap.is-editing-chords {
+  cursor: crosshair;
+  z-index: 8;
+}
+
+.smart-chord-overlay-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.a4-smart-img-wrap.is-editing-chords .smart-chord-overlay-layer {
+  pointer-events: auto;
+}
+
+.smart-chord-patch {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: transparent;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.smart-chord-patch.is-transposed {
+  background: #ffffff;
+  color: #b45309;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.96);
+}
+
+.smart-chord-patch.is-editable {
+  pointer-events: auto;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f766e;
+  border: 1.25px dashed #0f766e;
+}
+
+.smart-chord-patch.is-editable.is-transposed {
+  color: #b45309;
+  border-color: #b45309;
+}
+
+.smart-chord-patch.is-editable:hover {
+  transform: scale(1.06);
+  z-index: 10;
+}
+
+.chord-edit-hint-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 18px;
+  background: var(--teal-soft);
+  border-bottom: 1px solid var(--teal-border);
+  color: var(--teal);
+  font-size: 12px;
+}
+
+.chord-edit-hint-bar button {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--teal-border);
+  background: var(--bg-elevated);
+  color: var(--teal);
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.chordchart-inline-editor {
+  padding: 10px 18px 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chordchart-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+
+.chordchart-inline-editor textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
 /* ==========================================================================
    ISO 216 A4 Printing Engine (Default Print Format: 210mm × 297mm)
    ========================================================================== */

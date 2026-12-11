@@ -47,12 +47,12 @@ export async function convertSheetImageToDigital({
   titleHint = '',
   keyHint = '',
 }) {
-  // Compress client-side to a crisp 1024px JPEG (~90KB) so Vercel never re-fetches or times out
+  // Compress client-side to a crisp 1500px JPEG (~220KB) for sharp chord/lyric OCR without hitting 4.5MB limit
   let preparedDataUrl = ''
   if (imageDataUrl) {
-    preparedDataUrl = await compressImageSrcForAi(imageDataUrl, 1024, 0.78)
+    preparedDataUrl = await compressImageSrcForAi(imageDataUrl, 1500, 0.86)
   } else if (imageUrl) {
-    preparedDataUrl = await compressImageSrcForAi(imageUrl, 1024, 0.78)
+    preparedDataUrl = await compressImageSrcForAi(imageUrl, 1500, 0.86)
   }
 
   const res = await fetch(buildApiUrl('/api/convert-sheet'), {

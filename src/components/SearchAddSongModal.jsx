@@ -343,6 +343,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
         title: importTitle.trim() || converted.title,
         artist: importArtist.trim() || converted.artist,
         leaderNote: importNote.trim(),
+        imageUrl: previewDataUrl,
         originalImageUrl: previewDataUrl,
         annotations: {
           shared: { strokes: [], stamps: [], texts: [] },

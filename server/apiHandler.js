@@ -1152,39 +1152,95 @@ async function discoverGeminiVisionModels(apiKey) {
   }
 }
 
-async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint = '', keyHint = '' } = {}) {
-  const prompt = `당신은 한국 교회 찬양팀 악보 전문 사보가입니다.
-첨부된 찬양 악보 이미지를 정확하게 읽어서 디지털 5선지 코드 악보 JSON으로 변환해 주세요.
+const CHORD_TOKEN_RE = /^[A-G][#b♯♭]?(?:maj|min|dim|aug|sus|add|m|M)?[0-9]*(?:[#b♯♭]?[0-9]+)*(?:\/[A-G][#b♯♭]?)?$/
 
-규칙:
-1. 악보에 적힌 제목(title), 부제/찬송가 번호(subtitle), 아티스트/작곡가(artist), 원곡 키(originalKey: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B 중 하나), 템포(bpm 정수), 박자(timeSignature: 예 "4/4", "3/4", "6/8")를 정확히 읽으세요.
-2. 악보의 각 단(시스템)을 sections 배열로 변환하세요 (최대 8단).
-   - 각 section은 label (예: "Verse 1", "Verse 1 (cont.)", "Chorus", "Bridge")과 measures 배열(보통 1단당 4마디)을 가집니다.
-   - 각 measure는:
-     - chord: 해당 마디의 코드 기호 (한 마디에 코드가 2개면 "Em7 → A7" 형태로 표기, 분수 코드 예: "D/F#", "G/B" 정확히 보존)
-     - notes: 해당 마디 멜로디 윤곽을 나타내는 3~6개의 정수 배열 (0=C4/D4 낮은음, 2=E4 첫째줄, 4=G4 둘째줄, 6=B4 셋째줄, 8=D5 넷째줄, 9=E5 높은음)
-     - lyrics: 해당 마디 아래의 한국어 가사 (읽기 좋게 그대로 전사)
-3. arrangement에는 곡의 구성을 한 줄로 요약하세요 (예: "Verse 1 → Chorus → Bridge → Chorus").
-4. 힌트 정보 — 제목 힌트: "${titleHint || '없음'}", 키 힌트: "${keyHint || '없음'}". 악보 이미지에 적힌 내용이 우선입니다.
+export function normalizeConvertedSheet(parsed, { titleHint = '', keyHint = '' } = {}) {
+  const originalKey = normalizeMusicalKey(parsed?.originalKey, normalizeMusicalKey(keyHint, 'G'))
+
+  const rawBoxes = Array.isArray(parsed?.chordBoxes) ? parsed.chordBoxes : []
+  const chordBoxes = []
+  for (let i = 0; i < rawBoxes.length && chordBoxes.length < 180; i++) {
+    const item = rawBoxes[i]
+    const chord = String(item?.chord || '')
+      .trim()
+      .replace(/♯/g, '#')
+      .replace(/♭/g, 'b')
+    const box = Array.isArray(item?.box_2d) ? item.box_2d : null
+    if (!chord || !box || box.length !== 4) continue
+    if (!CHORD_TOKEN_RE.test(chord)) continue
+
+    let [ymin, xmin, ymax, xmax] = box.map((v) => Number(v))
+    if ([ymin, xmin, ymax, xmax].some((v) => !Number.isFinite(v))) continue
+    ymin = Math.max(0, Math.min(995, ymin))
+    xmin = Math.max(0, Math.min(995, xmin))
+    ymax = Math.max(ymin + 6, Math.min(1000, ymax))
+    xmax = Math.max(xmin + 8, Math.min(1000, xmax))
+    // Filter out implausibly giant boxes (e.g., whole-page mistakes)
+    if (ymax - ymin > 140 || xmax - xmin > 260) continue
+
+    chordBoxes.push({
+      id: `cb-${i}-${Math.round(ymin)}-${Math.round(xmin)}`,
+      chord,
+      ymin: Math.round(ymin),
+      xmin: Math.round(xmin),
+      ymax: Math.round(ymax),
+      xmax: Math.round(xmax),
+    })
+  }
+
+  const chordChartText = String(parsed?.chordChartText || '')
+    .replace(/\r\n/g, '\n')
+    .trim()
+
+  if (chordBoxes.length === 0 && !chordChartText) {
+    return null
+  }
+
+  return {
+    title: String(parsed?.title || titleHint || '디지털 변환 악보').trim(),
+    subtitle: String(parsed?.subtitle || '').trim(),
+    artist: String(parsed?.artist || '찬양팀 악보').trim(),
+    originalKey,
+    key: originalKey,
+    bpm: Math.max(40, Math.min(200, Math.round(Number(parsed?.bpm) || 76))),
+    timeSignature: String(parsed?.timeSignature || '4/4').trim(),
+    arrangement: String(parsed?.arrangement || '').trim(),
+    sheetType: 'smart-image',
+    chordBoxes,
+    chordChartText,
+    remaster: { mode: 'clean', autoCrop: false, strength: 8 },
+  }
+}
+
+async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint = '', keyHint = '' } = {}) {
+  const prompt = `당신은 한국 교회 찬양팀 악보 OCR 및 코드 인식 전문가입니다.
+첨부된 악보 이미지의 내용을 **절대 창작하거나 다른 곡으로 바꾸지 말고**, 이미지에 실제로 인쇄된 내용만 100% 그대로 정확하게 읽어 JSON으로 출력하세요.
+
+엄격한 규칙:
+1. 이미지에 실제로 적힌 제목(title), 부제(subtitle), 아티스트/작곡가(artist), 원곡 키(originalKey: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B 중 하나 — 조표와 첫/끝 코드를 보고 정확히 판별), 템포(bpm 정수), 박자(timeSignature: "4/4", "3/4", "6/8" 등)를 읽으세요.
+2. chordBoxes 배열: 오선지 위에 인쇄된 **모든 코드 기호**를 빠짐없이 찾아서 각각의 정확한 코드 문자열(예: "G", "D/F#", "Em7", "Cadd9", "A7sus4")과 이미지 내 위치 box_2d: [ymin, xmin, ymax, xmax] (0~1000 정규화 정수 좌표)를 반환하세요.
+   - 코드 기호만 정확히 감싸는 타이트한 박스로 지정하세요 (오선지나 가사는 포함하지 마세요).
+   - 조표나 제목, 가사, 숫자는 chordBoxes에 넣지 마세요.
+3. chordChartText 문자열: 이미지에 실제로 적힌 코드와 한국어 가사를 **한 글자도 지어내지 말고 그대로** [코드]가사 형식으로 전사하세요.
+   - 단락이 보이면 Verse 1, Chorus, Bridge 등 섹션명을 줄 위에 적고, 각 줄은 "[G]주 은혜 [D/F#]임을 [Em7]나는 알았네" 형식으로 작성하세요.
+   - 이미지에 없는 절이나 가사를 절대 추측해서 채워 넣지 마세요.
+4. 힌트 정보 — 제목 힌트: "${titleHint || '없음'}", 키 힌트: "${keyHint || '없음'}". 반드시 이미지에 실제 인쇄된 내용이 최우선입니다.
 5. 반드시 유효한 JSON 객체만 출력하세요.
 
 출력 JSON 스키마:
 {
-  "title": "곡 제목",
-  "subtitle": "부제 또는 영문 제목",
-  "artist": "작곡가/찬양팀",
+  "title": "악보에 적힌 실제 제목",
+  "subtitle": "부제 (없으면 빈 문자열)",
+  "artist": "작곡가/찬양팀 (없으면 빈 문자열)",
   "originalKey": "G",
   "bpm": 76,
   "timeSignature": "4/4",
   "arrangement": "Verse 1 → Chorus",
-  "sections": [
-    {
-      "label": "Verse 1",
-      "measures": [
-        { "chord": "G", "notes": [2, 4, 5, 4], "lyrics": "가사 내용" }
-      ]
-    }
-  ]
+  "chordBoxes": [
+    { "chord": "G", "box_2d": [142, 118, 165, 148] },
+    { "chord": "D/F#", "box_2d": [142, 310, 165, 365] }
+  ],
+  "chordChartText": "Verse 1\\n[G]실제 가사 [D/F#]그대로 전사"
 }`
 
   const primaryModels = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest']
@@ -1192,17 +1248,17 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
   let discoveredTried = false
   let lastError = 'AI 악보 분석에 실패했습니다.'
 
-  const callGeminiOnce = async (model, includeThinkingOff) => {
+  const callGeminiOnce = async (model, thinkingBudget) => {
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 18000)
+    const timeout = setTimeout(() => controller.abort(), 24000)
     try {
       const generationConfig = {
-        temperature: 0.1,
-        maxOutputTokens: 2200,
+        temperature: 0.05,
+        maxOutputTokens: 4096,
         responseMimeType: 'application/json',
       }
-      if (includeThinkingOff) {
-        generationConfig.thinkingConfig = { thinkingBudget: 0 }
+      if (thinkingBudget !== null) {
+        generationConfig.thinkingConfig = { thinkingBudget }
       }
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
       const res = await fetch(endpoint, {
@@ -1231,9 +1287,9 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
   for (let i = 0; i < models.length; i++) {
     const model = models[i]
     try {
-      let { res, data } = await callGeminiOnce(model, true)
+      let { res, data } = await callGeminiOnce(model, 512)
       if (!res.ok && res.status === 400 && /thinking/i.test(String(data?.error?.message || ''))) {
-        ;({ res, data } = await callGeminiOnce(model, false))
+        ;({ res, data } = await callGeminiOnce(model, null))
       }
 
       if (!res.ok) {
@@ -1257,47 +1313,13 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
       }
 
       const parsed = JSON.parse(rawText.slice(jsonStart, jsonEnd + 1))
-      const originalKey = normalizeMusicalKey(parsed.originalKey, normalizeMusicalKey(keyHint, 'G'))
-      const rawSections = Array.isArray(parsed.sections) ? parsed.sections : []
-      const sections = rawSections
-        .slice(0, 8)
-        .map((sec, sIdx) => {
-          const rawMeasures = Array.isArray(sec?.measures) ? sec.measures : []
-          const measures = rawMeasures.slice(0, 6).map((m) => {
-            const rawNotes = Array.isArray(m?.notes) ? m.notes : [2, 4, 5, 4]
-            const notes = rawNotes
-              .slice(0, 8)
-              .map((n) => Math.max(-1, Math.min(9, Math.round(Number(n) || 4))))
-            return {
-              chord: String(m?.chord || originalKey).trim(),
-              notes: notes.length > 0 ? notes : [2, 4, 5, 4],
-              lyrics: String(m?.lyrics || '').trim(),
-            }
-          })
-          return {
-            label: String(sec?.label || `Section ${sIdx + 1}`).trim(),
-            measures: measures.length > 0 ? measures : [{ chord: originalKey, notes: [2, 4, 5, 4], lyrics: '' }],
-          }
-        })
-        .filter((s) => s.measures.length > 0)
-
-      if (sections.length === 0) {
-        lastError = '악보 이미지에서 마디와 코드를 충분히 인식하지 못했습니다. 더 선명한 악보 이미지로 시도해 주세요.'
+      const normalized = normalizeConvertedSheet(parsed, { titleHint, keyHint })
+      if (!normalized) {
+        lastError = '악보 이미지에서 코드나 가사를 충분히 인식하지 못했습니다. 더 선명한 악보 이미지로 시도해 주세요.'
         continue
       }
 
-      return {
-        title: String(parsed.title || titleHint || '디지털 변환 악보').trim(),
-        subtitle: String(parsed.subtitle || 'AI 디지털 변환 악보').trim(),
-        artist: String(parsed.artist || '찬양팀 악보').trim(),
-        originalKey,
-        key: originalKey,
-        bpm: Math.max(40, Math.min(200, Math.round(Number(parsed.bpm) || 76))),
-        timeSignature: String(parsed.timeSignature || '4/4').trim(),
-        arrangement: String(parsed.arrangement || 'Verse → Chorus').trim(),
-        sheetType: 'vector',
-        sections,
-      }
+      return normalized
     } catch (err) {
       lastError = err?.name === 'AbortError' ? '악보 분석 시간이 초과되었습니다. 다시 시도해 주세요.' : err.message || lastError
     }

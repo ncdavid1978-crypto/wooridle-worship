@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { getFallbackCssFilter, remasterSheetImageUrl } from '../utils/sheetRemaster'
 import {
   buildKeyTransposeMap,
@@ -149,34 +149,34 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature,
               {transposed}
             </text>
 
-            {/* Melody Notes transposed with key */}
+            {/* Melody Notes transposed with key on exact diatonic staff steps */}
             {notes.map((rawPitch, nIdx) => {
               let pitch = rawPitch + pitchShift
-              while (pitch > 10) pitch -= 7
+              while (pitch > 9) pitch -= 7
               while (pitch < -2) pitch += 7
               const cx = mStartX + 18 + nIdx * noteStep
-              const cy = startY + 4 * lineGap - pitch * 3.4
-              const stemUp = pitch < 5
+              const cy = startY + 4 * lineGap - pitch * halfStepY
+              const stemUp = pitch < 4
               return (
                 <g key={nIdx}>
-                  {/* Ledger line if below staff */}
-                  {pitch <= 0 && (
+                  {/* Ledger line if below staff (C4 = -2) */}
+                  {pitch <= -2 && (
                     <line
                       x1={cx - 7.5}
-                      y1={startY + 4 * lineGap + 4}
+                      y1={startY + 4 * lineGap + lineGap}
                       x2={cx + 7.5}
-                      y2={startY + 4 * lineGap + 4}
+                      y2={startY + 4 * lineGap + lineGap}
                       stroke="#1C1917"
                       strokeWidth="0.85"
                     />
                   )}
-                  {/* Ledger line if above staff */}
+                  {/* Ledger line if above staff (A5 = 10) */}
                   {pitch >= 10 && (
                     <line
                       x1={cx - 7.5}
-                      y1={startY - 4}
+                      y1={startY - lineGap}
                       x2={cx + 7.5}
-                      y2={startY - 4}
+                      y2={startY - lineGap}
                       stroke="#1C1917"
                       strokeWidth="0.85"
                     />
@@ -269,13 +269,25 @@ function ChordChartBody({ song }) {
   )
 }
 
-function RemasteredSheetImage({ song }) {
-  const primarySrc = song.imageUrl || song.fallbackImageUrl || ''
+function RemasteredSheetImage({
+  song,
+  fromKey = 'G',
+  toKey = 'G',
+  editChordsMode = false,
+  onUpdateChordBoxes = null,
+}) {
+  const primarySrc = song.imageUrl || song.originalImageUrl || song.fallbackImageUrl || ''
+  const chordBoxes = Array.isArray(song.chordBoxes) ? song.chordBoxes : []
+  const hasChordBoxes = chordBoxes.length > 0 || editChordsMode
   const remaster = song.remaster || { mode: 'original', autoCrop: true, strength: 0 }
   const mode = remaster.mode || 'original'
-  const autoCrop = remaster.autoCrop !== false
+  // Keep 1:1 pixel coordinates whenever chord overlay boxes exist or are being edited
+  const autoCrop = hasChordBoxes ? false : remaster.autoCrop !== false
   const strength = Number(remaster.strength || 0)
 
+  const frameRef = useRef(null)
+  const [frameSize, setFrameSize] = useState({ w: 0, h: 0 })
+  const [naturalSize, setNaturalSize] = useState({ w: 0, h: 0 })
   const [activeSrc, setActiveSrc] = useState(primarySrc)
   const [rendered, setRendered] = useState({
     key: '',
@@ -286,6 +298,20 @@ function RemasteredSheetImage({ song }) {
   useEffect(() => {
     setActiveSrc(primarySrc)
   }, [primarySrc, song.id])
+
+  useEffect(() => {
+    const el = frameRef.current
+    if (!el) return
+    const update = () => {
+      const rect = el.getBoundingClientRect()
+      setFrameSize({ w: rect.width, h: rect.height })
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   const targetKey = `${activeSrc}::${mode}::${autoCrop ? '1' : '0'}::${strength}`
 
@@ -315,7 +341,11 @@ function RemasteredSheetImage({ song }) {
   }, [activeSrc, mode, autoCrop, strength, targetKey])
 
   if (!activeSrc) {
-    return <div className="a4-sheet-empty">악보 이미지가 없습니다.</div>
+    return (
+      <div ref={frameRef} className="a4-image-frame">
+        <div className="a4-sheet-empty">악보 이미지가 없습니다.</div>
+      </div>
+    )
   }
 
   const isRemasterReady = mode !== 'original' && rendered.key === targetKey
@@ -327,20 +357,135 @@ function RemasteredSheetImage({ song }) {
         ? rendered.fallbackFilter
         : getFallbackCssFilter({ mode, strength })
 
+  // Compute exact fitted image rect inside frame so overlay % coordinates stay 1:1 pixel-exact
+  let fittedStyle = undefined
+  let fittedHeightPx = 0
+  if (frameSize.w > 0 && frameSize.h > 0 && naturalSize.w > 0 && naturalSize.h > 0) {
+    const padX = Math.min(20, frameSize.w * 0.03)
+    const padY = Math.min(16, frameSize.h * 0.02)
+    const availW = Math.max(10, frameSize.w - padX * 2)
+    const availH = Math.max(10, frameSize.h - padY * 2)
+    const scale = Math.min(availW / naturalSize.w, availH / naturalSize.h)
+    const boxW = Math.round(naturalSize.w * scale)
+    const boxH = Math.round(naturalSize.h * scale)
+    fittedHeightPx = boxH
+    fittedStyle = { width: `${boxW}px`, height: `${boxH}px` }
+  }
+
+  const isTransposed = Boolean(fromKey && toKey && fromKey !== toKey)
+  const showOverlay = (isTransposed && chordBoxes.length > 0) || editChordsMode
+
+  const handleEditBoxClick = (e, box) => {
+    if (!editChordsMode || !onUpdateChordBoxes) return
+    e.stopPropagation()
+    const nextChord = window.prompt(
+      `원곡(${fromKey}키) 코드를 수정하세요.\n(비우고 확인을 누르면 이 코드 박스가 삭제됩니다)`,
+      box.chord
+    )
+    if (nextChord === null) return
+    const trimmed = nextChord.trim()
+    if (!trimmed) {
+      onUpdateChordBoxes(chordBoxes.filter((b) => b.id !== box.id))
+    } else {
+      onUpdateChordBoxes(chordBoxes.map((b) => (b.id === box.id ? { ...b, chord: trimmed } : b)))
+    }
+  }
+
+  const handleSurfaceAddBox = (e) => {
+    if (!editChordsMode || !onUpdateChordBoxes) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const cx = ((e.clientX - rect.left) / rect.width) * 1000
+    const cy = ((e.clientY - rect.top) / rect.height) * 1000
+    const input = window.prompt(`이 위치에 추가할 원곡(${fromKey}키) 코드를 입력하세요 (예: G, D/F#, Em7):`, fromKey)
+    if (!input || !input.trim()) return
+    const chord = input.trim()
+    const halfW = Math.max(22, chord.length * 10)
+    const halfH = 13
+    const nextBox = {
+      id: `cb-user-${Date.now().toString(36)}`,
+      chord,
+      ymin: Math.max(0, Math.round(cy - halfH)),
+      xmin: Math.max(0, Math.round(cx - halfW)),
+      ymax: Math.min(1000, Math.round(cy + halfH)),
+      xmax: Math.min(1000, Math.round(cx + halfW)),
+    }
+    onUpdateChordBoxes([...chordBoxes, nextBox])
+  }
+
   return (
-    <img
-      key={`${song.id}-${mode}`}
-      src={displaySrc}
-      alt={`${song.title} 악보`}
-      className="a4-sheet-img"
-      style={cssFilter !== 'none' ? { filter: cssFilter } : undefined}
-      draggable={false}
-      onError={() => {
-        if (song.fallbackImageUrl && activeSrc !== song.fallbackImageUrl) {
-          setActiveSrc(song.fallbackImageUrl)
-        }
-      }}
-    />
+    <div ref={frameRef} className="a4-image-frame">
+      <div
+        className={`a4-smart-img-wrap ${editChordsMode ? 'is-editing-chords' : ''}`}
+        style={fittedStyle}
+        onClick={handleSurfaceAddBox}
+      >
+        <img
+          key={`${song.id}-${mode}`}
+          src={displaySrc}
+          alt={`${song.title} 악보`}
+          className="a4-sheet-img"
+          style={cssFilter !== 'none' ? { filter: cssFilter } : undefined}
+          draggable={false}
+          onLoad={(e) => {
+            const el = e.currentTarget
+            if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+              setNaturalSize({ w: el.naturalWidth, h: el.naturalHeight })
+            }
+          }}
+          onError={() => {
+            if (song.fallbackImageUrl && activeSrc !== song.fallbackImageUrl) {
+              setActiveSrc(song.fallbackImageUrl)
+            }
+          }}
+        />
+
+        {showOverlay && (
+          <div className="smart-chord-overlay-layer" aria-label="자동 이조 코드 레이어">
+            {chordBoxes.map((box) => {
+              const bArr = Array.isArray(box.box_2d) && box.box_2d.length === 4 ? box.box_2d : null
+              const ymin = Number.isFinite(Number(box.ymin)) ? Number(box.ymin) : bArr ? Number(bArr[0]) : NaN
+              const xmin = Number.isFinite(Number(box.xmin)) ? Number(box.xmin) : bArr ? Number(bArr[1]) : NaN
+              const ymax = Number.isFinite(Number(box.ymax)) ? Number(box.ymax) : bArr ? Number(bArr[2]) : NaN
+              const xmax = Number.isFinite(Number(box.xmax)) ? Number(box.xmax) : bArr ? Number(bArr[3]) : NaN
+              if ([ymin, xmin, ymax, xmax].some((v) => !Number.isFinite(v))) return null
+
+              const displayChord = isTransposed ? transposeChord(box.chord, fromKey, toKey) : box.chord
+              const leftPct = Math.max(0, xmin / 10 - 0.35)
+              const topPct = Math.max(0, ymin / 10 - 0.25)
+              const widthPct = Math.min(100 - leftPct, (xmax - xmin) / 10 + 0.7)
+              const heightPct = Math.min(100 - topPct, (ymax - ymin) / 10 + 0.5)
+              const boxHPx = fittedHeightPx > 0 ? (heightPct / 100) * fittedHeightPx : 14
+              const fontSizePx = Math.max(9.5, Math.min(20, Math.round(boxHPx * 0.82)))
+
+              return (
+                <button
+                  key={box.id}
+                  type="button"
+                  className={`smart-chord-patch ${isTransposed ? 'is-transposed' : ''} ${editChordsMode ? 'is-editable' : ''}`}
+                  style={{
+                    left: `${leftPct}%`,
+                    top: `${topPct}%`,
+                    minWidth: `${widthPct}%`,
+                    height: `${heightPct}%`,
+                    fontSize: `${fontSizePx}px`,
+                  }}
+                  onClick={(e) => handleEditBoxClick(e, box)}
+                  title={
+                    editChordsMode
+                      ? `클릭하여 코드 수정/삭제 (원곡: ${box.chord})`
+                      : `${box.chord} → ${displayChord}`
+                  }
+                  tabIndex={editChordsMode ? 0 : -1}
+                >
+                  {displayChord}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -351,6 +496,8 @@ export default function SheetMusicRenderer({
   contiTitle = '',
   contiDate = '',
   showHeader = true,
+  editChordsMode = false,
+  onUpdateChordBoxes = null,
 }) {
   if (!song) return null
 
@@ -622,9 +769,13 @@ export default function SheetMusicRenderer({
         </div>
       )}
 
-      <div className="a4-image-frame">
-        <RemasteredSheetImage song={song} />
-      </div>
+      <RemasteredSheetImage
+        song={song}
+        fromKey={imgFromKey}
+        toKey={imgToKey}
+        editChordsMode={editChordsMode}
+        onUpdateChordBoxes={onUpdateChordBoxes}
+      />
 
       {song.leaderNote && (
         <div className="a4-image-footer-note">
