@@ -1054,11 +1054,24 @@ export async function handleApiRequest(req, res) {
 
     // AI Digital Sheet Music Conversion (Image -> Transposable 5-line Vector Sheet)
     if (req.method === 'POST' && parsed.pathname === '/api/convert-sheet') {
-      const apiKey = (process.env.GEMINI_API_KEY || '').trim()
+      const envKeyMatch = Object.keys(process.env).find((k) =>
+        /^(?:vite_)?(?:gemini|google_generative_ai|google)(?:_api)?_key$/i.test(k.trim()) &&
+        String(process.env[k] || '').trim()
+      )
+      const rawApiKey =
+        process.env.GEMINI_API_KEY ||
+        process.env.VITE_GEMINI_API_KEY ||
+        process.env.GOOGLE_API_KEY ||
+        process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+        process.env.GEMINI_KEY ||
+        (envKeyMatch ? process.env[envKeyMatch] : '') ||
+        ''
+      const apiKey = String(rawApiKey).trim().replace(/^["']|["']$/g, '')
       if (!apiKey) {
         sendJson(res, 503, {
           needsApiKey: true,
-          error: 'Vercel 환경 변수에 GEMINI_API_KEY를 추가하면 AI 디지털 악보 변환이 바로 작동합니다.',
+          error:
+            'Vercel 환경 변수(Production)에 GEMINI_API_KEY가 인식되지 않았습니다. Settings → Environment Variables에서 GEMINI_API_KEY(Production 체크)를 확인한 뒤 Redeploy 해주세요.',
         })
         return true
       }
