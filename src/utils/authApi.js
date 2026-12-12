@@ -76,6 +76,12 @@ function mapSupabaseError(err, fallbackMsg) {
   if (msg.includes('Password should be at least')) {
     return '비밀번호는 6자 이상으로 입력해 주세요.'
   }
+  if (msg.includes('New password should be different')) {
+    return '기존과 다른 새 비밀번호를 입력해 주세요.'
+  }
+  if (/rate limit|only request this after/i.test(msg)) {
+    return '보안을 위해 잠시 후(약 1분 뒤) 다시 요청해 주세요.'
+  }
   return msg || fallbackMsg
 }
 
@@ -120,9 +126,15 @@ async function fetchSupabaseTeams(userId) {
   }))
 }
 
-export function subscribeAuthState(callback) {
+export function subscribeAuthState(callback, onPasswordRecovery = null) {
   if (!isSupabaseConfigured || !supabase) return () => {}
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      if (typeof onPasswordRecovery === 'function') {
+        onPasswordRecovery(session)
+      }
+      return
+    }
     if (!session?.user) {
       callback(null, [])
       return
@@ -305,13 +317,140 @@ export async function registerEmail({ name, email, password }) {
     throw new Error('이미 가입된 이메일입니다. 로그인해 주세요.')
   }
   const uid = `usr-${Date.now().toString(36)}`
-  const user = { id: uid, name: cleanName, email: cleanEmail, password }
+  const user = { id: uid, name: cleanName, email: cleanEmail, password, createdAt: new Date().toISOString() }
   db.users[uid] = user
   const token = `loc-tok-${Date.now().toString(36)}`
   db.sessions[token] = uid
   writeLocalHybridDb(db)
   setSavedToken(token)
   return { token, user: cleanUser(user), teams: [] }
+}
+
+export function maskEmailAddress(rawEmail) {
+  const str = String(rawEmail || '').trim()
+  const at = str.indexOf('@')
+  if (at <= 0) return '***'
+  const local = str.slice(0, at)
+  const domain = str.slice(at + 1)
+  const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2)
+  const stars = '*'.repeat(Math.max(3, local.length - visible.length))
+  return `${visible}${stars}@${domain}`
+}
+
+export async function findAccountEmailByName({ name }) {
+  const cleanName = String(name || '').trim()
+  if (cleanName.length < 2) {
+    throw new Error('가입 시 등록한 이름을 2자 이상 입력해 주세요.')
+  }
+
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.rpc('find_masked_email_by_name', {
+      p_name: cleanName,
+    })
+    if (error) {
+      const msg = String(error.message || '')
+      if (error.code === 'PGRST202' || /find_masked_email_by_name|schema cache|not found/i.test(msg)) {
+        throw new Error(
+          'Supabase에 아이디 찾기 함수가 아직 등록되지 않았습니다. Supabase SQL Editor에서 최신 schema.sql을 실행해 주세요.'
+        )
+      }
+      throw new Error(mapSupabaseError(error, '아이디(이메일) 조회에 실패했습니다.'))
+    }
+    const accounts = Array.isArray(data) ? data : []
+    return { accounts }
+  }
+
+  const r = await tryApiJson('/api/auth/find-id', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: cleanName }),
+  })
+  if (!r.fallback) {
+    if (!r.ok) throw new Error(r.data?.error || '아이디(이메일) 조회에 실패했습니다.')
+    return { accounts: Array.isArray(r.data?.accounts) ? r.data.accounts : [] }
+  }
+
+  const db = readLocalHybridDb()
+  const target = cleanName.toLowerCase()
+  const accounts = Object.values(db.users || {})
+    .filter((u) => String(u.name || '').trim().toLowerCase() === target)
+    .slice(0, 5)
+    .map((u) => ({
+      maskedEmail: maskEmailAddress(u.email),
+      createdAt: u.createdAt || null,
+    }))
+  return { accounts }
+}
+
+export async function requestPasswordReset({ email, name = '', newPassword = '' }) {
+  const cleanEmail = String(email || '').trim().toLowerCase()
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('가입한 이메일 주소를 정확히 입력해 주세요.')
+  }
+
+  if (isSupabaseConfigured && supabase) {
+    const redirectTo = `${window.location.origin}${window.location.pathname}`
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo })
+    if (error) {
+      throw new Error(mapSupabaseError(error, '비밀번호 재설정 메일 발송에 실패했습니다.'))
+    }
+    return { mode: 'email-sent', email: cleanEmail }
+  }
+
+  const cleanName = String(name || '').trim()
+  if (!cleanName || String(newPassword || '').length < 6) {
+    throw new Error('가입한 이름, 이메일, 새 비밀번호(6자 이상)를 모두 입력해 주세요.')
+  }
+
+  const r = await tryApiJson('/api/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: cleanName, email: cleanEmail, newPassword }),
+  })
+  if (!r.fallback) {
+    if (!r.ok) throw new Error(r.data?.error || '비밀번호 재설정에 실패했습니다.')
+    return { mode: 'direct-reset', email: cleanEmail }
+  }
+
+  const db = readLocalHybridDb()
+  const user = Object.values(db.users || {}).find(
+    (u) =>
+      String(u.email || '').trim().toLowerCase() === cleanEmail &&
+      String(u.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+  )
+  if (!user) {
+    throw new Error('입력하신 이름과 이메일이 일치하는 계정을 찾을 수 없습니다.')
+  }
+  user.password = String(newPassword)
+  writeLocalHybridDb(db)
+  return { mode: 'direct-reset', email: cleanEmail }
+}
+
+export async function updateAccountPassword({ newPassword }) {
+  const pw = String(newPassword || '')
+  if (pw.length < 6) {
+    throw new Error('새 비밀번호는 6자 이상으로 입력해 주세요.')
+  }
+
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.auth.updateUser({ password: pw })
+    if (error) {
+      throw new Error(mapSupabaseError(error, '비밀번호 변경에 실패했습니다.'))
+    }
+    if (window.location.hash && window.location.hash.includes('type=recovery')) {
+      window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`)
+    }
+    return await fetchCurrentAuth()
+  }
+
+  const db = readLocalHybridDb()
+  const user = getLocalSessionUser(db)
+  if (!user) {
+    throw new Error('로그인 상태를 확인할 수 없습니다. 다시 로그인해 주세요.')
+  }
+  user.password = pw
+  writeLocalHybridDb(db)
+  return { user: cleanUser(user), teams: getLocalUserTeams(db, user.id) }
 }
 
 export async function logoutAccount() {

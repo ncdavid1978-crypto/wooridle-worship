@@ -84,7 +84,20 @@ export default function App() {
   const [user, setUser] = useState(null)
   const [teams, setTeams] = useState([])
   const [activeTeamId, setActiveTeamId] = useState('')
-  const [teamModalOpen, setTeamModalOpen] = useState(false)
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(() => {
+    try {
+      return (window.location.hash || '').includes('type=recovery')
+    } catch {
+      return false
+    }
+  })
+  const [teamModalOpen, setTeamModalOpen] = useState(() => {
+    try {
+      return (window.location.hash || '').includes('type=recovery')
+    } catch {
+      return false
+    }
+  })
 
   // App Page Mode: Main Home Menu vs Editor Studio vs Dedicated Finished Conti Viewer (?view=<id> or Preview)
   const [activePage, setActivePage] = useState('home')
@@ -139,12 +152,18 @@ export default function App() {
       })
       .catch(() => {})
 
-    const unsubscribe = subscribeAuthState((nextUser, nextTeams) => {
-      setUser(nextUser)
-      setTeams(nextTeams || [])
-      if (nextTeams?.[0]?.id) setActiveTeamId((prev) => prev || nextTeams[0].id)
-      if (!nextUser) setActiveTeamId('')
-    })
+    const unsubscribe = subscribeAuthState(
+      (nextUser, nextTeams) => {
+        setUser(nextUser)
+        setTeams(nextTeams || [])
+        if (nextTeams?.[0]?.id) setActiveTeamId((prev) => prev || nextTeams[0].id)
+        if (!nextUser) setActiveTeamId('')
+      },
+      () => {
+        setPasswordRecoveryMode(true)
+        setTeamModalOpen(true)
+      }
+    )
     return unsubscribe
   }, [])
 
@@ -624,6 +643,8 @@ export default function App() {
           activeTeamId={activeTeamId}
           onSelectTeam={setActiveTeamId}
           onAuthChange={handleAuthChange}
+          passwordRecoveryMode={passwordRecoveryMode}
+          onPasswordRecoveryDone={() => setPasswordRecoveryMode(false)}
         />
       </>
     )
@@ -662,6 +683,8 @@ export default function App() {
         activeTeamId={activeTeamId}
         onSelectTeam={setActiveTeamId}
         onAuthChange={handleAuthChange}
+        passwordRecoveryMode={passwordRecoveryMode}
+        onPasswordRecoveryDone={() => setPasswordRecoveryMode(false)}
       />
       <PrintSettingsModal
         isOpen={printModalOpen}

@@ -715,6 +715,63 @@ export async function handleApiRequest(req, res) {
       return true
     }
 
+    if (req.method === 'POST' && parsed.pathname === '/api/auth/find-id') {
+      const db = readDb()
+      const { name } = await readJsonBody(req)
+      const cleanName = String(name || '').trim().toLowerCase()
+      if (cleanName.length < 2) {
+        sendJson(res, 400, { error: '가입 시 등록한 이름을 2자 이상 입력해 주세요.' })
+        return true
+      }
+      const maskEmail = (raw) => {
+        const str = String(raw || '')
+        const at = str.indexOf('@')
+        if (at <= 0) return '***'
+        const local = str.slice(0, at)
+        const domain = str.slice(at + 1)
+        const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2)
+        const stars = '*'.repeat(Math.max(3, local.length - visible.length))
+        return `${visible}${stars}@${domain}`
+      }
+      const accounts = Object.values(db.users)
+        .filter((u) => String(u.name || '').trim().toLowerCase() === cleanName)
+        .slice(0, 5)
+        .map((u) => ({
+          maskedEmail: maskEmail(u.email),
+          createdAt: u.createdAt || null,
+        }))
+      sendJson(res, 200, { accounts })
+      return true
+    }
+
+    if (req.method === 'POST' && parsed.pathname === '/api/auth/reset-password') {
+      const db = readDb()
+      const { name, email, newPassword } = await readJsonBody(req)
+      const cleanName = String(name || '').trim().toLowerCase()
+      const cleanEmail = String(email || '').trim().toLowerCase()
+      if (!cleanName || !cleanEmail || String(newPassword || '').length < 6) {
+        sendJson(res, 400, { error: '이름, 이메일, 새 비밀번호(6자 이상)를 정확히 입력해 주세요.' })
+        return true
+      }
+      const user = Object.values(db.users).find(
+        (u) =>
+          String(u.email || '').trim().toLowerCase() === cleanEmail &&
+          String(u.name || '').trim().toLowerCase() === cleanName
+      )
+      if (!user) {
+        sendJson(res, 404, { error: '입력하신 이름과 이메일이 일치하는 계정을 찾을 수 없습니다.' })
+        return true
+      }
+      user.passwordHash = hashSecret(String(newPassword))
+      // Invalidate existing sessions for security
+      for (const [tok, sess] of Object.entries(db.sessions || {})) {
+        if (sess?.userId === user.id) delete db.sessions[tok]
+      }
+      writeDb(db)
+      sendJson(res, 200, { ok: true, mode: 'direct-reset', email: cleanEmail })
+      return true
+    }
+
     // Teams endpoints
     if (req.method === 'POST' && parsed.pathname === '/api/teams') {
       const db = readDb()

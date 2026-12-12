@@ -337,3 +337,56 @@ $$;
 
 grant execute on function public.join_team_by_code(text, text) to authenticated;
 grant execute on function public.get_shared_conti(text, text) to anon, authenticated;
+
+-- 5. Secure RPC: Find masked email (ID) by registered name (never exposes raw email)
+create or replace function public.find_masked_email_by_name(p_name text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_clean text := lower(trim(coalesce(p_name, '')));
+  v_results jsonb := '[]'::jsonb;
+begin
+  if char_length(v_clean) < 2 then
+    return '[]'::jsonb;
+  end if;
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'maskedEmail',
+        case
+          when position('@' in p.email) > 1 then
+            (
+              case
+                when char_length(split_part(p.email, '@', 1)) <= 2 then
+                  left(split_part(p.email, '@', 1), 1) || '***'
+                else
+                  left(split_part(p.email, '@', 1), 2) || repeat('*', greatest(3, char_length(split_part(p.email, '@', 1)) - 2))
+              end
+            ) || '@' || split_part(p.email, '@', 2)
+          else '***'
+        end,
+        'createdAt', p.created_at
+      )
+      order by p.created_at desc
+    ),
+    '[]'::jsonb
+  )
+  into v_results
+  from (
+    select email, created_at
+    from public.profiles
+    where lower(trim(name)) = v_clean
+    order by created_at desc
+    limit 5
+  ) p;
+
+  return v_results;
+end;
+$$;
+
+grant execute on function public.find_masked_email_by_name(text) to anon, authenticated;
+
