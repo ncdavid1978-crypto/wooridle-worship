@@ -12,13 +12,11 @@ import {
   Search,
   Sparkles,
   Upload,
-  Wand2,
   Wifi,
   X,
   ZoomIn,
 } from 'lucide-react'
 import { createBlankSong, WORSHIP_CATALOG } from '../data/worshipCatalog'
-import { convertSheetImageToDigital } from '../utils/aiSheetApi'
 import { buildApiUrl } from '../utils/supabaseClient'
 import { MUSICAL_KEYS } from '../utils/transpose'
 
@@ -66,8 +64,6 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
   const [imageUrlInput, setImageUrlInput] = useState('')
   const [previewDataUrl, setPreviewDataUrl] = useState('')
   const [importStatus, setImportStatus] = useState('')
-  const [convertingImport, setConvertingImport] = useState(false)
-  const [autoAnalyzeOnAttach, setAutoAnalyzeOnAttach] = useState(true)
 
   // Built-in Catalog + Chord Chart Tab
   const [catalogFilter, setCatalogFilter] = useState('')
@@ -202,7 +198,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
 
   const handleInsertSingleImage = (img) => {
     const song = buildSongFromImage(img)
-    onAddSong(song, { autoAnalyze: autoAnalyzeOnAttach })
+    onAddSong(song)
     setLightboxImage(null)
     onClose()
   }
@@ -316,52 +312,12 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
       sheetType: 'image',
       leaderNote: importNote.trim(),
     })
-    onAddSong(song, { autoAnalyze: autoAnalyzeOnAttach })
+    onAddSong(song)
     setPreviewDataUrl('')
     setImportTitle('')
     setImageUrlInput('')
     setImportStatus('')
     onClose()
-  }
-
-  const handleImportConvertDigital = async () => {
-    if (!previewDataUrl) {
-      setImportStatus('먼저 악보 이미지를 업로드하거나 붙여넣어 주세요.')
-      return
-    }
-    setConvertingImport(true)
-    setImportStatus('AI가 악보 코드·가사·오선을 분석해 디지털 악보로 변환하는 중입니다...')
-    try {
-      const converted = await convertSheetImageToDigital({
-        imageDataUrl: previewDataUrl.startsWith('data:') ? previewDataUrl : '',
-        imageUrl: previewDataUrl.startsWith('data:') ? '' : previewDataUrl,
-        titleHint: importTitle.trim() || query.trim(),
-        keyHint: importKey,
-      })
-      const newSong = {
-        id: `song-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        ...converted,
-        title: importTitle.trim() || converted.title,
-        artist: importArtist.trim() || converted.artist,
-        leaderNote: importNote.trim(),
-        imageUrl: previewDataUrl,
-        originalImageUrl: previewDataUrl,
-        annotations: {
-          shared: { strokes: [], stamps: [], texts: [] },
-          personal: { strokes: [], stamps: [], texts: [] },
-        },
-      }
-      onAddSong(newSong)
-      setPreviewDataUrl('')
-      setImportTitle('')
-      setImageUrlInput('')
-      setImportStatus('')
-      onClose()
-    } catch (err) {
-      setImportStatus(err.message || '디지털 악보 변환에 실패했습니다.')
-    } finally {
-      setConvertingImport(false)
-    }
   }
 
   const handleConfirmChordChart = (e) => {
@@ -846,36 +802,13 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
                 />
               </label>
 
-              <label className="auto-analyze-checkbox">
-                <input
-                  type="checkbox"
-                  checked={autoAnalyzeOnAttach}
-                  onChange={(e) => setAutoAnalyzeOnAttach(e.target.checked)}
-                />
-                <span>
-                  <strong>첨부 즉시 AI 자동 분석</strong> — Verse · Pre-Chorus · Chorus · Bridge 구간과 코드·송폼을
-                  악보에 바로 표시합니다.
-                </span>
-              </label>
-
               <div className="modal-footer-actions">
-                <button type="button" className="btn-ghost" onClick={onClose} disabled={convertingImport}>
+                <button type="button" className="btn-ghost" onClick={onClose}>
                   취소
                 </button>
-                <button
-                  id="btn-import-convert-digital"
-                  type="button"
-                  className="btn-secondary btn-ai-convert"
-                  disabled={convertingImport || !previewDataUrl}
-                  onClick={handleImportConvertDigital}
-                  title="AI가 악보의 구간(Verse·Chorus·Bridge)과 코드를 분석해 디지털 악보로 변환합니다"
-                >
-                  {convertingImport ? <Loader2 size={15} className="spin" /> : <Wand2 size={15} />}
-                  <span>{convertingImport ? 'AI 분석 중...' : '변환 완료 후 추가'}</span>
-                </button>
-                <button type="submit" className="btn-primary" disabled={convertingImport}>
+                <button type="submit" className="btn-primary">
                   <Check size={16} />
-                  <span>{autoAnalyzeOnAttach ? '첨부 & 바로 AI 분석' : '이미지 악보로 추가'}</span>
+                  <span>악보 추가</span>
                 </button>
               </div>
             </form>

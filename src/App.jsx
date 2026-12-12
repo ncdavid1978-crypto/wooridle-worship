@@ -8,7 +8,6 @@ import {
   Eye,
   Home,
   ListMusic,
-  Loader2,
   Maximize2,
   Menu,
   Monitor,
@@ -21,9 +20,7 @@ import {
   Sparkles,
   Sun,
   Tablet,
-  Undo2,
   Users,
-  Wand2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
@@ -39,7 +36,6 @@ import SheetMusicRenderer from './components/SheetMusicRenderer'
 import SongFormEditor from './components/SongFormEditor'
 import TeamAuthModal from './components/TeamAuthModal'
 import ViewerPage from './components/ViewerPage'
-import { convertSheetImageToDigital } from './utils/aiSheetApi'
 import {
   clearCachedAuth,
   fetchCurrentAuth,
@@ -120,11 +116,8 @@ export default function App() {
   const [stageDark, setStageDark] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false)
-  const [remasterPanelOpen, setRemasterPanelOpen] = useState(true)
-  const [convertingSheet, setConvertingSheet] = useState(false)
-  const [editChordsMode, setEditChordsMode] = useState(false)
+  const [remasterPanelOpen, setRemasterPanelOpen] = useState(false)
   const [chordChartEditOpen, setChordChartEditOpen] = useState(false)
-  const [vectorEditOpen, setVectorEditOpen] = useState(false)
   const [songFormPanelOpen, setSongFormPanelOpen] = useState(false)
 
   // Apple Pencil / Annotation State
@@ -385,92 +378,10 @@ export default function App() {
     setSearchModalOpen(true)
   }
 
-  const updateSongById = useCallback((songId, patch) => {
-    setContis((prev) =>
-      prev.map((c) => {
-        if (!c.songs?.some((s) => s.id === songId)) return c
-        return {
-          ...c,
-          songs: c.songs.map((s) => (s.id === songId ? { ...s, ...patch } : s)),
-        }
-      })
-    )
-  }, [])
-
-  const [convertFeedback, setConvertFeedback] = useState(null) // { songId, type: 'loading' | 'success' | 'error', message }
-
-  const analyzeSheetSong = useCallback(
-    async (targetSong) => {
-      if (!targetSong) return
-      const sourceUrl = targetSong.originalImageUrl || targetSong.imageUrl || ''
-      if (!sourceUrl) return
-
-      setConvertingSheet(true)
-      setEditChordsMode(false)
-      setConvertFeedback({
-        songId: targetSong.id,
-        type: 'loading',
-        message: 'AI가 악보를 5선 디지털 악보(오선·코드·가사·송폼)로 변환하고 있습니다...',
-      })
-      try {
-        const converted = await convertSheetImageToDigital({
-          imageDataUrl: String(sourceUrl).startsWith('data:') ? sourceUrl : '',
-          imageUrl: String(sourceUrl).startsWith('data:') ? '' : sourceUrl,
-          fallbackImageUrl: targetSong.originalFallbackImageUrl || targetSong.fallbackImageUrl || '',
-          titleHint: targetSong.title || '',
-          keyHint: targetSong.key || '',
-        })
-
-        updateSongById(targetSong.id, {
-          ...converted,
-          title: converted.title || targetSong.title,
-          arrangement: converted.arrangement || targetSong.arrangement || '',
-          showSectionMarkers: true,
-          imageUrl: sourceUrl,
-          originalImageUrl: sourceUrl,
-          originalFallbackImageUrl: targetSong.originalFallbackImageUrl || targetSong.fallbackImageUrl || null,
-        })
-
-        const sysCount = converted.sections?.length || 0
-        const secCount = converted.sectionMarkers?.length || 0
-        const boxCount = converted.chordBoxes?.length || 0
-        const summaryParts = []
-        if (sysCount > 0) summaryParts.push(`디지털 5선 악보 ${sysCount}단`)
-        if (secCount > 0) summaryParts.push(`구간 ${secCount}개`)
-        if (boxCount > 0) summaryParts.push(`코드 ${boxCount}개`)
-        if (converted.arrangement) summaryParts.push('송폼 자동 완성')
-        setConvertFeedback({
-          songId: targetSong.id,
-          type: 'success',
-          message:
-            sysCount > 0
-              ? `디지털 5선 악보 변환 완료! (${summaryParts.join(' · ')}) — 상단 Key를 바꾸면 조표·코드·음표가 함께 이조됩니다.`
-              : summaryParts.length > 0
-                ? `AI 분석 완료! ${summaryParts.join(' · ')} — 상단에서 코드·가사 보기 또는 Key 이조를 바로 사용할 수 있습니다.`
-                : 'AI 변환 완료! 상단에서 디지털 악보와 원본 악보를 자유롭게 전환할 수 있습니다.',
-        })
-      } catch (err) {
-        setConvertFeedback({
-          songId: targetSong.id,
-          type: 'error',
-          message: err.message || '디지털 악보 변환에 실패했습니다.',
-        })
-      } finally {
-        setConvertingSheet(false)
-      }
-    },
-    [updateSongById]
-  )
-
-  const handleAddSong = (song, options = {}) => {
+  const handleAddSong = (song) => {
     updateActiveConti((c) => ({ ...c, songs: [...c.songs, song] }))
     setActiveSongId(song.id)
     setActivePage('editor')
-    if (options?.autoAnalyze && (song.sheetType === 'image' || song.sheetType === 'smart-image')) {
-      setTimeout(() => {
-        analyzeSheetSong(song)
-      }, 60)
-    }
   }
 
   const handleAddSongs = (songs) => {
@@ -485,23 +396,6 @@ export default function App() {
       ...c,
       songs: c.songs.map((s) => (s.id === songId ? { ...s, ...patch } : s)),
     }))
-  }
-
-  const handleConvertActiveSongToDigital = async () => {
-    if (!activeSong || convertingSheet) return
-    await analyzeSheetSong(activeSong)
-  }
-
-  const handleRevertDigitalToImage = () => {
-    const imgSrc = activeSong?.originalImageUrl || activeSong?.imageUrl
-    if (!imgSrc) return
-    setChordChartEditOpen(false)
-    handleUpdateSong(activeSong.id, {
-      sheetType:
-        activeSong?.chordBoxes?.length || activeSong?.sectionMarkers?.length ? 'smart-image' : 'image',
-      imageUrl: imgSrc,
-      fallbackImageUrl: activeSong.originalFallbackImageUrl || activeSong.fallbackImageUrl || null,
-    })
   }
 
   const handleMoveSong = (fromIdx, toIdx) => {
@@ -1074,83 +968,16 @@ export default function App() {
                   <ListMusic size={13} />
                   <span>{activeSong.arrangement ? '송폼 ✓' : '송폼'}</span>
                 </button>
-                {(activeSong.originalImageUrl || activeSong.imageUrl) && !(activeSong.sections?.length > 0) && (
-                  <button
-                    id="btn-stage-digital-convert"
-                    type="button"
-                    className="stage-convert-cta"
-                    disabled={convertingSheet}
-                    onClick={handleConvertActiveSongToDigital}
-                    title="첨부된 악보 이미지를 깨끗한 5선 디지털 악보로 자동 변환합니다"
-                  >
-                    {convertingSheet ? <Loader2 size={13} className="spin" /> : <Wand2 size={13} />}
-                    <span>{convertingSheet ? '변환 중...' : '디지털 변환'}</span>
-                  </button>
-                )}
-                {((activeSong.sections?.length > 0 && (activeSong.originalImageUrl || activeSong.imageUrl || activeSong.chordChartText)) ||
-                  (activeSong.chordChartText && (activeSong.originalImageUrl || activeSong.imageUrl))) && (
-                  <div className="stage-mode-switch" role="group" aria-label="악보 보기 형식 전환">
-                    {activeSong.sections?.length > 0 && (
-                      <button
-                        type="button"
-                        className={activeSong.sheetType === 'vector' ? 'active' : ''}
-                        onClick={() => {
-                          setEditChordsMode(false)
-                          setChordChartEditOpen(false)
-                          handleUpdateSong(activeSong.id, { sheetType: 'vector' })
-                        }}
-                      >
-                        디지털 악보
-                      </button>
-                    )}
-                    {activeSong.chordChartText && (
-                      <button
-                        type="button"
-                        className={activeSong.sheetType === 'chordchart' ? 'active' : ''}
-                        onClick={() => {
-                          setEditChordsMode(false)
-                          setVectorEditOpen(false)
-                          handleUpdateSong(activeSong.id, { sheetType: 'chordchart' })
-                        }}
-                      >
-                        코드·가사
-                      </button>
-                    )}
-                    {(activeSong.originalImageUrl || activeSong.imageUrl) && (
-                      <button
-                        type="button"
-                        className={
-                          activeSong.sheetType === 'image' || activeSong.sheetType === 'smart-image' ? 'active' : ''
-                        }
-                        onClick={handleRevertDigitalToImage}
-                      >
-                        원본
-                      </button>
-                    )}
-                  </div>
-                )}
                 {(activeSong.sheetType === 'image' || activeSong.sheetType === 'smart-image') && (
                   <button
                     id="btn-toggle-remaster"
                     type="button"
                     className={`stage-remaster-trigger ${remasterPanelOpen ? 'open' : ''}`}
                     onClick={() => setRemasterPanelOpen((v) => !v)}
-                    title="가져온 악보 보정 · 코드 자동 인식 이조"
+                    title="가져온 악보 깔끔 보정"
                   >
                     <Sparkles size={13} />
                     <span>악보 다듬기</span>
-                  </button>
-                )}
-                {activeSong.sheetType === 'vector' && (
-                  <button
-                    id="btn-edit-vector-sheet"
-                    type="button"
-                    className={`stage-remaster-trigger ${vectorEditOpen ? 'open' : ''}`}
-                    onClick={() => setVectorEditOpen((v) => !v)}
-                    title="디지털 악보의 구간·코드·가사를 직접 수정합니다"
-                  >
-                    <Sparkles size={13} />
-                    <span>악보 수정</span>
                   </button>
                 )}
                 {activeSong.sheetType === 'chordchart' && (
@@ -1206,7 +1033,7 @@ export default function App() {
           {activeSong &&
             (activeSong.sheetType === 'image' || activeSong.sheetType === 'smart-image') &&
             remasterPanelOpen && (
-              <div className="remaster-bar no-print" role="region" aria-label="악보 깔끔 보정 및 디지털 이조 도구">
+              <div className="remaster-bar no-print" role="region" aria-label="악보 깔끔 보정 도구">
                 <div className="remaster-bar-left">
                   <span className="remaster-bar-label">
                     <Sparkles size={13} />
@@ -1226,9 +1053,7 @@ export default function App() {
                             handleUpdateSong(activeSong.id, {
                               remaster: {
                                 mode: preset.id,
-                                autoCrop: activeSong.chordBoxes?.length
-                                  ? false
-                                  : activeSong.remaster?.autoCrop !== false,
+                                autoCrop: activeSong.remaster?.autoCrop !== false,
                                 strength: Number(activeSong.remaster?.strength || 0),
                               },
                             })
@@ -1239,98 +1064,27 @@ export default function App() {
                       )
                     })}
                   </div>
-
-                  <button
-                    id="btn-convert-to-digital"
-                    type="button"
-                    className="btn-digital-convert"
-                    disabled={convertingSheet}
-                    onClick={handleConvertActiveSongToDigital}
-                    title="원본 악보는 그대로 유지하고, Verse·Chorus·Bridge 구간과 코드 위치를 자동 분석합니다"
-                  >
-                    {convertingSheet ? <Loader2 size={13} className="spin" /> : <Wand2 size={13} />}
-                    <span>
-                      {convertingSheet
-                        ? 'AI 악보 분석 중...'
-                        : activeSong.chordBoxes?.length || activeSong.sectionMarkers?.length
-                          ? 'AI 다시 분석'
-                          : '디지털 악보로 변환'}
-                    </span>
-                  </button>
-
-                  {activeSong.sectionMarkers?.length > 0 && (
-                    <button
-                      id="btn-toggle-section-markers"
-                      type="button"
-                      className={`remaster-crop-btn ${activeSong.showSectionMarkers !== false ? 'active' : ''}`}
-                      onClick={() =>
-                        handleUpdateSong(activeSong.id, {
-                          showSectionMarkers: activeSong.showSectionMarkers === false,
-                        })
-                      }
-                      title="AI가 분석한 Verse · Chorus · Bridge 구간 배지를 악보에 표시하거나 숨깁니다"
-                    >
-                      <span>구간 표시 ({activeSong.sectionMarkers.length})</span>
-                    </button>
-                  )}
-
-                  {activeSong.chordChartText && (
-                    <button
-                      id="btn-switch-chordchart"
-                      type="button"
-                      className="remaster-crop-btn"
-                      onClick={() => {
-                        setEditChordsMode(false)
-                        handleUpdateSong(activeSong.id, { sheetType: 'chordchart' })
-                      }}
-                      title="인식된 코드와 가사만 깔끔한 디지털 텍스트 악보로 보기"
-                    >
-                      <span>코드·가사 보기</span>
-                    </button>
-                  )}
-
-                  <button
-                    id="btn-edit-chord-boxes"
-                    type="button"
-                    className={`remaster-crop-btn ${editChordsMode ? 'active' : ''}`}
-                    onClick={() => {
-                      setEditChordsMode((prev) => {
-                        const next = !prev
-                        if (next) setTool('view')
-                        return next
-                      })
-                    }}
-                    title="악보 위 코드 박스와 구간 표시를 직접 클릭해 수정·삭제하거나 빈 곳을 눌러 코드를 추가할 수 있습니다"
-                  >
-                    <span>
-                      {editChordsMode
-                        ? '수정 완료'
-                        : `코드·구간 수정 (${activeSong.chordBoxes?.length || 0})`}
-                    </span>
-                  </button>
                 </div>
 
                 {(activeSong.remaster?.mode || 'original') !== 'original' && (
                   <div className="remaster-bar-right">
-                    {!activeSong.chordBoxes?.length && !activeSong.sectionMarkers?.length && !editChordsMode && (
-                      <button
-                        type="button"
-                        className={`remaster-crop-btn ${activeSong.remaster?.autoCrop !== false ? 'active' : ''}`}
-                        onClick={() =>
-                          handleUpdateSong(activeSong.id, {
-                            remaster: {
-                              mode: activeSong.remaster?.mode || 'clean',
-                              autoCrop: activeSong.remaster?.autoCrop === false,
-                              strength: Number(activeSong.remaster?.strength || 0),
-                            },
-                          })
-                        }
-                        title="어두운 테두리 및 불필요한 여백 자동 정리"
-                      >
-                        <Crop size={13} />
-                        <span>여백 정리</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className={`remaster-crop-btn ${activeSong.remaster?.autoCrop !== false ? 'active' : ''}`}
+                      onClick={() =>
+                        handleUpdateSong(activeSong.id, {
+                          remaster: {
+                            mode: activeSong.remaster?.mode || 'clean',
+                            autoCrop: activeSong.remaster?.autoCrop === false,
+                            strength: Number(activeSong.remaster?.strength || 0),
+                          },
+                        })
+                      }
+                      title="어두운 테두리 및 불필요한 여백 자동 정리"
+                    >
+                      <Crop size={13} />
+                      <span>여백 정리</span>
+                    </button>
 
                     <label className="remaster-strength-label">
                       <span>진하기</span>
@@ -1344,10 +1098,7 @@ export default function App() {
                           handleUpdateSong(activeSong.id, {
                             remaster: {
                               mode: activeSong.remaster?.mode || 'clean',
-                              autoCrop:
-                                activeSong.chordBoxes?.length || activeSong.sectionMarkers?.length
-                                  ? false
-                                  : activeSong.remaster?.autoCrop !== false,
+                              autoCrop: activeSong.remaster?.autoCrop !== false,
                               strength: Number(e.target.value),
                             },
                           })
@@ -1358,132 +1109,6 @@ export default function App() {
                 )}
               </div>
             )}
-
-          {activeSong && convertFeedback && convertFeedback.songId === activeSong.id && (
-            <div className={`ai-convert-status-bar is-${convertFeedback.type} no-print`} role="status">
-              <div className="ai-convert-status-text">
-                {convertFeedback.type === 'loading' && <Loader2 size={14} className="spin" />}
-                <span>{convertFeedback.message}</span>
-              </div>
-              <div className="ai-convert-status-actions">
-                {convertFeedback.type === 'error' && (
-                  <button
-                    type="button"
-                    className="ai-status-retry-btn"
-                    disabled={convertingSheet}
-                    onClick={handleConvertActiveSongToDigital}
-                  >
-                    다시 시도
-                  </button>
-                )}
-                {convertFeedback.type !== 'loading' && (
-                  <button type="button" onClick={() => setConvertFeedback(null)}>
-                    닫기
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {activeSong && editChordsMode && (activeSong.sheetType === 'image' || activeSong.sheetType === 'smart-image') && (
-            <div className="chord-edit-hint-bar no-print">
-              <span>
-                악보 위의 <strong>코드·구간 배지를 클릭</strong>하면 수정/삭제, <strong>빈 곳을 클릭</strong>하면 새 코드를 추가할 수 있습니다. (현재 원곡 키: <strong>{activeSong.originalKey || activeSong.key}</strong>)
-              </span>
-              <button type="button" onClick={() => setEditChordsMode(false)}>
-                편집 마치기
-              </button>
-            </div>
-          )}
-
-          {activeSong && activeSong.sheetType === 'vector' && vectorEditOpen && Array.isArray(activeSong.sections) && (
-            <div className="vector-inline-editor no-print" role="region" aria-label="디지털 5선 악보 수정">
-              <div className="chordchart-editor-head">
-                <strong>디지털 악보 구간 · 코드 · 가사 수정</strong>
-                <div className="vector-editor-head-actions">
-                  {(activeSong.originalImageUrl || activeSong.imageUrl) && (
-                    <button
-                      type="button"
-                      className="btn-secondary-sm"
-                      disabled={convertingSheet}
-                      onClick={handleConvertActiveSongToDigital}
-                    >
-                      <Undo2 size={12} />
-                      <span>{convertingSheet ? '다시 변환 중...' : 'AI 다시 변환'}</span>
-                    </button>
-                  )}
-                  <button type="button" className="btn-secondary-sm" onClick={() => setVectorEditOpen(false)}>
-                    닫기
-                  </button>
-                </div>
-              </div>
-              <div className="vector-edit-list">
-                {activeSong.sections.map((sec, sIdx) => (
-                  <div key={sIdx} className="vector-edit-system">
-                    <div className="vector-edit-sec-row">
-                      <span className="vector-edit-sys-idx">{sIdx + 1}단</span>
-                      <input
-                        type="text"
-                        className="vector-edit-label-input"
-                        value={sec.label || ''}
-                        placeholder="구간 (Verse 1, Chorus...)"
-                        onChange={(e) => {
-                          const next = activeSong.sections.map((item, idx) =>
-                            idx === sIdx ? { ...item, label: e.target.value } : item
-                          )
-                          handleUpdateSong(activeSong.id, { sections: next })
-                        }}
-                      />
-                    </div>
-                    <div className="vector-edit-measures">
-                      {(sec.measures || []).map((m, mIdx) => (
-                        <div key={mIdx} className="vector-edit-measure">
-                          <input
-                            type="text"
-                            className="vector-edit-chord-input"
-                            value={m.chord || ''}
-                            placeholder="코드 (예: G)"
-                            onChange={(e) => {
-                              const next = activeSong.sections.map((item, idx) =>
-                                idx === sIdx
-                                  ? {
-                                      ...item,
-                                      measures: item.measures.map((mm, j) =>
-                                        j === mIdx ? { ...mm, chord: e.target.value } : mm
-                                      ),
-                                    }
-                                  : item
-                              )
-                              handleUpdateSong(activeSong.id, { sections: next })
-                            }}
-                          />
-                          <input
-                            type="text"
-                            className="vector-edit-lyric-input"
-                            value={m.lyrics || ''}
-                            placeholder="가사"
-                            onChange={(e) => {
-                              const next = activeSong.sections.map((item, idx) =>
-                                idx === sIdx
-                                  ? {
-                                      ...item,
-                                      measures: item.measures.map((mm, j) =>
-                                        j === mIdx ? { ...mm, lyrics: e.target.value } : mm
-                                      ),
-                                    }
-                                  : item
-                              )
-                              handleUpdateSong(activeSong.id, { sections: next })
-                            }}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           {activeSong && activeSong.sheetType === 'chordchart' && chordChartEditOpen && (
             <div className="chordchart-inline-editor no-print">
@@ -1538,28 +1163,13 @@ export default function App() {
                       totalSongs={activeConti.songs.length}
                       contiTitle={activeConti.title}
                       contiDate={activeConti.date}
-                      editChordsMode={editChordsMode}
-                      onUpdateChordBoxes={(nextBoxes) =>
-                        handleUpdateSong(activeSong.id, {
-                          chordBoxes: nextBoxes,
-                          sheetType:
-                            nextBoxes.length > 0 || activeSong.sectionMarkers?.length
-                              ? 'smart-image'
-                              : 'image',
-                        })
-                      }
-                      onUpdateSectionMarkers={(nextMarkers) =>
-                        handleUpdateSong(activeSong.id, {
-                          sectionMarkers: nextMarkers,
-                        })
-                      }
                     />
                     <AnnotationCanvas
                       annotations={activeSong.annotations}
                       activeLayer={activeLayer}
                       showShared={showShared}
                       showPersonal={showPersonal}
-                      tool={editChordsMode ? 'view' : tool}
+                      tool={tool}
                       penColor={penColor}
                       penWidth={penWidth}
                       highlighterColor={highlighterColor}
