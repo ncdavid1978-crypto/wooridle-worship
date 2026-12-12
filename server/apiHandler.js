@@ -1298,8 +1298,72 @@ export function extractJsonFromGeminiResponse(data) {
   return null
 }
 
+function normalizeVectorSections(rawSections) {
+  if (!Array.isArray(rawSections)) return []
+  const sections = []
+  for (let sIdx = 0; sIdx < rawSections.length && sections.length < 10; sIdx++) {
+    const sec = rawSections[sIdx]
+    const rawMeasures = Array.isArray(sec?.measures) ? sec.measures : []
+    const measures = []
+    for (let mIdx = 0; mIdx < rawMeasures.length && measures.length < 6; mIdx++) {
+      const m = rawMeasures[mIdx]
+      if (!m || typeof m !== 'object') continue
+      const chord = String(m.chord || '')
+        .trim()
+        .replace(/♯/g, '#')
+        .replace(/♭/g, 'b')
+        .replace(/\s*->\s*/g, ' → ')
+      const lyrics = String(m.lyrics || '').trim()
+      const rawNotes = Array.isArray(m.notes) ? m.notes : []
+      const notes = rawNotes
+        .map((n) => Math.round(Number(n)))
+        .filter((n) => Number.isFinite(n))
+        .map((n) => Math.max(-2, Math.min(10, n)))
+        .slice(0, 8)
+      if (!chord && !lyrics && notes.length === 0) continue
+      measures.push({
+        chord,
+        notes: notes.length > 0 ? notes : [2, 4, 5, 4],
+        lyrics,
+      })
+    }
+    if (measures.length === 0) continue
+    const rawLabel = String(sec?.label || '').trim()
+    const isCont = /\(cont\.?\)|계속|이어서/i.test(rawLabel)
+    const baseLabel = normalizeSectionLabel(rawLabel.replace(/\(cont\.?\)|계속|이어서/gi, '').trim())
+    const label = baseLabel ? (isCont ? `${baseLabel} (cont.)` : baseLabel) : `Section ${sections.length + 1}`
+    sections.push({ label, measures })
+  }
+  return sections
+}
+
+function buildChordChartFromSections(sections) {
+  if (!Array.isArray(sections) || sections.length === 0) return ''
+  const lines = []
+  let prevBase = ''
+  for (const sec of sections) {
+    const base = String(sec.label || '').replace(/\s*\(cont\.?\)$/i, '').trim()
+    if (base && base !== prevBase) {
+      if (lines.length > 0) lines.push('')
+      lines.push(base)
+      prevBase = base
+    }
+    const row = (sec.measures || [])
+      .map((m) => {
+        const c = m.chord ? `[${m.chord}]` : ''
+        const l = m.lyrics || ''
+        return `${c}${l}`.trim()
+      })
+      .filter(Boolean)
+      .join('  ')
+    if (row) lines.push(row)
+  }
+  return lines.join('\n').trim()
+}
+
 export function normalizeConvertedSheet(parsed, { titleHint = '', keyHint = '' } = {}) {
   const originalKey = normalizeMusicalKey(parsed?.originalKey, normalizeMusicalKey(keyHint, 'G'))
+  const sections = normalizeVectorSections(parsed?.sections)
 
   const rawBoxes = Array.isArray(parsed?.chordBoxes) ? parsed.chordBoxes : []
   const chordBoxes = []
@@ -1355,18 +1419,25 @@ export function normalizeConvertedSheet(parsed, { titleHint = '', keyHint = '' }
   }
   sectionMarkers.sort((a, b) => a.y - b.y || a.x - b.x)
 
-  const chordChartText = String(parsed?.chordChartText || '')
+  const rawChordChart = String(parsed?.chordChartText || '')
     .replace(/\r\n/g, '\n')
     .trim()
+  const chordChartText = rawChordChart || buildChordChartFromSections(sections)
 
-  if (chordBoxes.length === 0 && sectionMarkers.length === 0 && !chordChartText) {
+  if (sections.length === 0 && chordBoxes.length === 0 && sectionMarkers.length === 0 && !chordChartText) {
     return null
   }
 
   const parsedArrangement = String(parsed?.arrangement || '').trim()
-  const derivedArrangement =
-    parsedArrangement ||
-    sectionMarkers.map((m) => sectionLabelToShortForm(m.label)).join(' → ')
+  const derivedFromMarkers = sectionMarkers.map((m) => sectionLabelToShortForm(m.label)).join(' → ')
+  const derivedFromSections = sections
+    .map((s) => String(s.label || '').replace(/\s*\(cont\.?\)$/i, '').trim())
+    .filter((label, idx, arr) => label && (idx === 0 || arr[idx - 1] !== label))
+    .map((label) => sectionLabelToShortForm(label))
+    .join(' → ')
+  const derivedArrangement = parsedArrangement || derivedFromMarkers || derivedFromSections
+
+  const sheetType = sections.length > 0 ? 'vector' : chordChartText ? 'chordchart' : 'smart-image'
 
   return {
     title: String(parsed?.title || titleHint || '디지털 변환 악보').trim(),
@@ -1377,7 +1448,8 @@ export function normalizeConvertedSheet(parsed, { titleHint = '', keyHint = '' }
     bpm: Math.max(40, Math.min(200, Math.round(Number(parsed?.bpm) || 76))),
     timeSignature: String(parsed?.timeSignature || '4/4').trim(),
     arrangement: derivedArrangement,
-    sheetType: 'smart-image',
+    sheetType,
+    sections,
     chordBoxes,
     sectionMarkers,
     chordChartText,
@@ -1386,18 +1458,24 @@ export function normalizeConvertedSheet(parsed, { titleHint = '', keyHint = '' }
 }
 
 async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint = '', keyHint = '' } = {}) {
-  const prompt = `당신은 한국 교회 찬양팀 악보 OCR, 곡 구조(송폼) 분석, 코드 인식 전문가입니다.
-첨부된 악보 이미지의 내용을 **절대 창작하거나 다른 곡으로 바꾸지 말고**, 이미지에 실제로 인쇄된 내용만 정확하게 읽어 JSON으로 출력하세요.
+  const prompt = `당신은 한국 교회 찬양팀 디지털 오선 악보 정밀 전사(OCR) 및 송폼·코드 분석 전문가입니다.
+첨부된 악보 이미지를 깨끗한 **5선 디지털 악보**로 변환합니다.
+**절대 창작하거나 다른 찬양의 가사/코드로 바꾸지 말고**, 이미지에 실제로 인쇄된 단(시스템)·마디·코드·음표 높낮이·한국어 가사를 **있는 그대로 1:1 전사**하여 JSON으로 출력하세요.
 
 엄격한 규칙:
 1. 기본 정보: 이미지에 적힌 제목(title), 부제(subtitle), 아티스트(artist), 원곡 키(originalKey: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B 중 하나 — 조표와 첫/끝 코드 기준), 템포(bpm 정수), 박자(timeSignature), 송폼(arrangement: 예 "Intro → V1 → Pre → C → B → Outro").
-2. sectionMarkers 배열 (매우 중요!): 악보의 오선지 줄을 위에서 아래로 읽으며 **Verse 1, Verse 2, Pre-Chorus, Chorus, Bridge, Intro, Interlude, Tag, Outro** 각 구간이 시작되는 정확한 위치를 찾아 반환하세요.
-   - 악보에 "Verse / Chorus / Bridge" 글자가 인쇄되어 있지 않더라도, 찬양의 가사 흐름·도돌이표·멜로디 고조·절 번호(1., 2.)를 분석해 각 구간 시작 오선지의 왼쪽 위 위치 box_2d: [ymin, xmin, ymax, xmax] (0~1000 정규화 정수)를 정확히 표시하세요.
-3. chordBoxes 배열: 오선지 위에 인쇄된 **모든 코드 기호**를 빠짐없이 찾아 코드 문자열(예: "G", "D/F#", "Em7", "Cadd9", "A7sus4")과 타이트한 위치 box_2d: [ymin, xmin, ymax, xmax] (0~1000 정수)를 반환하세요.
-   - 코드 기호만 감싸고, 제목/조표/가사/숫자는 넣지 마세요.
-4. chordChartText 문자열: 이미지에 실제로 적힌 코드와 한국어 가사를 **지어내지 말고 그대로** [코드]가사 형식으로 전사하세요. 섹션 줄(Verse 1, Chorus, Bridge 등)을 위에 적으세요.
-5. 힌트 — 제목: "${titleHint || '없음'}", 키: "${keyHint || '없음'}". 반드시 이미지 내용이 최우선입니다.
-6. 유효한 JSON 객체만 출력하세요.
+2. sections 배열 (가장 중요! 디지털 5선 악보 렌더링용):
+   - 이미지의 오선지 각 줄(단, 시스템)을 위에서 아래로 순서대로 1개 객체씩 최대 10줄까지 전사하세요.
+   - label: 해당 줄의 구간 이름 ("Intro", "Verse 1", "Verse 1 (cont.)", "Pre-Chorus", "Chorus", "Chorus (cont.)", "Bridge", "Tag", "Outro" 등). 악보에 글자가 없어도 가사/도돌이표/멜로디 고조를 보고 구간을 정확히 붙이세요.
+   - measures: 그 줄에 실제로 인쇄된 마디들을 왼쪽에서 오른쪽으로 빠짐없이 배열로 작성하세요 (보통 줄당 3~5마디).
+     - chord: 마디 위 실제 코드 (한 마디에 코드가 2개면 "G → D/F#" 형식, 코드 없으면 "").
+     - notes: 그 마디 오선지에 인쇄된 실제 주선율 음표 높낮이 정수 배열 (1~6개, 높은음자리표 기준: C4=-2, D4=-1, E4(첫째줄)=0, F4(첫째칸)=1, G4(둘째줄)=2, A4(둘째칸)=3, B4(셋째줄)=4, C5(셋째칸)=5, D5(넷째줄)=6, E5(넷째칸)=7, F5(다섯째줄)=8, G5=9).
+     - lyrics: 그 마디 아래에 실제로 인쇄된 한국어 가사를 **토씨 하나 바꾸지 말고 그대로** 적으세요 (전주/간주면 "").
+3. sectionMarkers 배열 (원본 이미지 구간 배지용): Verse 1, Pre-Chorus, Chorus, Bridge, Intro, Outro 등 각 구간 시작 오선지의 왼쪽 위 위치 box_2d: [ymin, xmin, ymax, xmax] (0~1000 정수).
+4. chordBoxes 배열 (원본 이미지 자동 이조용): 오선지 위 주요 코드 기호와 위치 box_2d: [ymin, xmin, ymax, xmax] (0~1000 정수).
+5. chordChartText 문자열: 이미지에 실제로 적힌 코드와 한국어 가사를 [코드]가사 형식으로 전사.
+6. 힌트 — 제목: "${titleHint || '없음'}", 키: "${keyHint || '없음'}". 반드시 이미지 내용이 최우선입니다.
+7. 유효한 JSON 객체만 출력하세요.
 
 출력 JSON 스키마:
 {
@@ -1408,16 +1486,30 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
   "bpm": 76,
   "timeSignature": "4/4",
   "arrangement": "V1 → Pre → C → B",
+  "sections": [
+    {
+      "label": "Verse 1",
+      "measures": [
+        { "chord": "G", "notes": [2, 2, 4, 5], "lyrics": "실제 첫 마디 가사" },
+        { "chord": "D/F#", "notes": [4, 4, 2, 0], "lyrics": "실제 둘째 마디 가사" }
+      ]
+    },
+    {
+      "label": "Chorus",
+      "measures": [
+        { "chord": "C", "notes": [5, 7, 7, 6], "lyrics": "실제 후렴 가사" }
+      ]
+    }
+  ],
   "sectionMarkers": [
     { "label": "Verse 1", "box_2d": [175, 42, 200, 120] },
-    { "label": "Chorus", "box_2d": [465, 42, 490, 120] },
-    { "label": "Bridge", "box_2d": [720, 42, 745, 120] }
+    { "label": "Chorus", "box_2d": [465, 42, 490, 120] }
   ],
   "chordBoxes": [
     { "chord": "G", "box_2d": [182, 118, 205, 148] },
     { "chord": "D/F#", "box_2d": [182, 310, 205, 365] }
   ],
-  "chordChartText": "Verse 1\\n[G]실제 가사 [D/F#]그대로 전사"
+  "chordChartText": "Verse 1\\n[G]실제 첫 마디 가사 [D/F#]실제 둘째 마디 가사"
 }`
 
   // Fast GA vision model first so Vercel stays well within timeout

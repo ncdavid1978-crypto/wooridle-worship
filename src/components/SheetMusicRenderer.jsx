@@ -8,13 +8,25 @@ import {
   transposeChord,
 } from '../utils/transpose'
 
+const SVG_SECTION_TONES = {
+  amber: { fill: '#FEF3C7', stroke: '#F59E0B', text: '#92400E' },
+  teal: { fill: '#CCFBF1', stroke: '#14B8A6', text: '#115E59' },
+  crimson: { fill: '#FEE2E2', stroke: '#F87171', text: '#991B1B' },
+  slate: { fill: '#E2E8F0', stroke: '#94A3B8', text: '#1E293B' },
+  stone: { fill: '#F3F0E8', stroke: '#D6CFC2', text: '#44403C' },
+}
+
 function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature, totalSections = 6) {
-  const systemStep = totalSections > 6 ? Math.floor(815 / totalSections) : 140
-  const startY = (totalSections > 6 ? 194 : 198) + sectionIndex * systemStep
+  const count = Math.max(1, totalSections)
+  const systemStep =
+    count <= 6 ? 138 : count === 7 ? 118 : count === 8 ? 104 : Math.floor(810 / count)
+  const topOffset = count <= 6 ? 198 : count === 7 ? 192 : count === 8 ? 188 : 184
+  const startY = topOffset + sectionIndex * systemStep
+  const compact = count >= 8
   const leftX = 56
   const rightX = 738
   const staffWidth = rightX - leftX
-  const lineGap = 8.5
+  const lineGap = compact ? 7.6 : 8.5
   const halfStepY = lineGap / 2
   const measures = section.measures || []
 
@@ -26,29 +38,32 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature,
   const pitchShift = getDiatonicStepDiff(fromKey, toKey)
 
   const [topBeat, bottomBeat] = (timeSignature || '4/4').split('/')
+  const sectionTone = SVG_SECTION_TONES[classifySongFormToken(section.label)] || SVG_SECTION_TONES.stone
+  const labelText = section.label || ''
+  const pillWidth = Math.max(66, labelText.length * 7.6 + 20)
 
   return (
     <g key={`${section.label}-${sectionIndex}`} className="sheet-system">
-      {/* Section Label Pill positioned cleanly above the chord row */}
+      {/* Color-coded Section Label Pill positioned cleanly above the chord row */}
       <rect
         x={leftX}
-        y={startY - 45}
-        width={Math.max(66, (section.label?.length || 5) * 7.4 + 18)}
-        height={18}
-        rx={4}
-        fill="#F3F0E8"
-        stroke="#D6CFC2"
-        strokeWidth="0.9"
+        y={startY - (compact ? 40 : 45)}
+        width={pillWidth}
+        height={compact ? 17 : 19}
+        rx={4.5}
+        fill={sectionTone.fill}
+        stroke={sectionTone.stroke}
+        strokeWidth="1"
       />
       <text
-        x={leftX + 9}
-        y={startY - 32.5}
-        fontSize="10"
+        x={leftX + 10}
+        y={startY - (compact ? 28 : 31.5)}
+        fontSize={compact ? '10' : '11'}
         fontWeight="700"
-        fill="#57534E"
+        fill={sectionTone.text}
         fontFamily="Inter, Noto Sans KR, sans-serif"
       >
-        {section.label}
+        {labelText}
       </text>
 
       {/* 5-Line Musical Staff */}
@@ -68,15 +83,15 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature,
       {/* Left & Right System Barlines */}
       <line x1={leftX} y1={startY} x2={leftX} y2={startY + 4 * lineGap} stroke="#1C1917" strokeWidth="1.4" />
       <line x1={rightX} y1={startY} x2={rightX} y2={startY + 4 * lineGap} stroke="#1C1917" strokeWidth="1.6" />
-      {sectionIndex === 5 && (
+      {sectionIndex === count - 1 && (
         <line x1={rightX - 4} y1={startY} x2={rightX - 4} y2={startY + 4 * lineGap} stroke="#1C1917" strokeWidth="0.9" />
       )}
 
       {/* Treble Clef Glyph */}
       <text
         x={leftX + 6}
-        y={startY + 32}
-        fontSize="41"
+        y={startY + (compact ? 29 : 32)}
+        fontSize={compact ? '37' : '41'}
         fill="#1C1917"
         fontFamily="Georgia, Times New Roman, serif"
         opacity="0.88"
@@ -93,7 +108,7 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature,
             key={`${glyph.symbol}-${glyph.index}`}
             x={gx}
             y={gy}
-            fontSize="14.5"
+            fontSize={compact ? '13' : '14.5'}
             fontWeight="700"
             fill="#1C1917"
             fontFamily="Georgia, Times New Roman, serif"
@@ -105,9 +120,13 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature,
 
       {/* Time Signature on first system */}
       {sectionIndex === 0 && (
-        <g fontFamily="IBM Plex Mono, Georgia, serif" fontWeight="700" fontSize="15" fill="#1C1917">
-          <text x={leftX + 33 + keySigWidth} y={startY + 14}>{topBeat || '4'}</text>
-          <text x={leftX + 33 + keySigWidth} y={startY + 31}>{bottomBeat || '4'}</text>
+        <g fontFamily="IBM Plex Mono, Georgia, serif" fontWeight="700" fontSize={compact ? '13.5' : '15'} fill="#1C1917">
+          <text x={leftX + 33 + keySigWidth} y={startY + (compact ? 12.5 : 14)}>
+            {topBeat || '4'}
+          </text>
+          <text x={leftX + 33 + keySigWidth} y={startY + (compact ? 27.5 : 31)}>
+            {bottomBeat || '4'}
+          </text>
         </g>
       )}
 
@@ -116,11 +135,16 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature,
         const mStartX = leftX + headerOffset + mIdx * measureWidth
         const mEndX = mStartX + measureWidth
         const transposed = (measure.chord || '')
-          .split('→')
+          .split(/→|\|/)
           .map((c) => transposeChord(c.trim(), fromKey, toKey))
+          .filter(Boolean)
           .join(' → ')
+        const chordFontSize = transposed.length > 12 ? 11.5 : transposed.length > 8 ? 13 : compact ? 13.5 : 14.5
         const notes = measure.notes || [2, 4, 5, 4]
         const noteStep = (measureWidth - 24) / Math.max(notes.length, 1)
+        const lyricsText = String(measure.lyrics || '')
+        const lyricFontSize =
+          lyricsText.length > 13 ? 10 : lyricsText.length > 9 ? 11.5 : compact ? 12.2 : 13.5
 
         return (
           <g key={mIdx}>
@@ -137,16 +161,18 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature,
             )}
 
             {/* Chord Symbol above staff */}
-            <text
-              x={mStartX + 8}
-              y={startY - 12}
-              fontSize="14.5"
-              fontWeight="700"
-              fill="#B45309"
-              fontFamily="IBM Plex Mono, Inter, sans-serif"
-            >
-              {transposed}
-            </text>
+            {transposed && (
+              <text
+                x={mStartX + 7}
+                y={startY - (compact ? 10 : 12)}
+                fontSize={chordFontSize}
+                fontWeight="700"
+                fill="#B45309"
+                fontFamily="IBM Plex Mono, Inter, sans-serif"
+              >
+                {transposed}
+              </text>
+            )}
 
             {/* Melody Notes transposed with key on exact diatonic staff steps */}
             {notes.map((rawPitch, nIdx) => {
@@ -183,18 +209,18 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature,
                   <ellipse
                     cx={cx}
                     cy={cy}
-                    rx="4.6"
-                    ry="3.3"
+                    rx={compact ? '4.2' : '4.6'}
+                    ry={compact ? '3' : '3.3'}
                     transform={`rotate(-18 ${cx} ${cy})`}
                     fill={nIdx === notes.length - 1 && mIdx === measures.length - 1 ? '#FFFFFF' : '#1C1917'}
                     stroke="#1C1917"
                     strokeWidth="1.25"
                   />
                   <line
-                    x1={stemUp ? cx + 4.1 : cx - 4.1}
+                    x1={stemUp ? cx + 3.9 : cx - 3.9}
                     y1={cy}
-                    x2={stemUp ? cx + 4.1 : cx - 4.1}
-                    y2={stemUp ? cy - 22 : cy + 22}
+                    x2={stemUp ? cx + 3.9 : cx - 3.9}
+                    y2={stemUp ? cy - (compact ? 19 : 22) : cy + (compact ? 19 : 22)}
                     stroke="#1C1917"
                     strokeWidth="1.05"
                   />
@@ -203,18 +229,20 @@ function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature,
             })}
 
             {/* Korean Lyrics below staff */}
-            <text
-              x={mStartX + (mEndX - mStartX) / 2}
-              y={startY + 62}
-              textAnchor="middle"
-              fontSize="13.5"
-              fontWeight="500"
-              fill="#1C1917"
-              fontFamily="Noto Sans KR, sans-serif"
-              letterSpacing="0.06em"
-            >
-              {measure.lyrics}
-            </text>
+            {lyricsText && (
+              <text
+                x={mStartX + (mEndX - mStartX) / 2}
+                y={startY + (compact ? 52 : 60)}
+                textAnchor="middle"
+                fontSize={lyricFontSize}
+                fontWeight="500"
+                fill="#1C1917"
+                fontFamily="Noto Sans KR, sans-serif"
+                letterSpacing="0.04em"
+              >
+                {lyricsText}
+              </text>
+            )}
           </g>
         )
       })}
@@ -674,7 +702,7 @@ export default function SheetMusicRenderer({
 
           {/* Musical Staff Systems */}
           {(() => {
-            const visibleSections = song.sections.slice(0, 8)
+            const visibleSections = song.sections.slice(0, 10)
             return visibleSections.map((section, idx) =>
               renderStaffSystem(
                 section,

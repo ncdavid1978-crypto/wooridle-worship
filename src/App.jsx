@@ -124,6 +124,7 @@ export default function App() {
   const [convertingSheet, setConvertingSheet] = useState(false)
   const [editChordsMode, setEditChordsMode] = useState(false)
   const [chordChartEditOpen, setChordChartEditOpen] = useState(false)
+  const [vectorEditOpen, setVectorEditOpen] = useState(false)
   const [songFormPanelOpen, setSongFormPanelOpen] = useState(false)
 
   // Apple Pencil / Annotation State
@@ -400,22 +401,22 @@ export default function App() {
 
   const analyzeSheetSong = useCallback(
     async (targetSong) => {
-      const isImageBased = targetSong?.sheetType === 'image' || targetSong?.sheetType === 'smart-image'
-      if (!targetSong || !isImageBased) return
-      const sourceUrl = targetSong.imageUrl || targetSong.originalImageUrl || ''
+      if (!targetSong) return
+      const sourceUrl = targetSong.originalImageUrl || targetSong.imageUrl || ''
       if (!sourceUrl) return
 
       setConvertingSheet(true)
+      setEditChordsMode(false)
       setConvertFeedback({
         songId: targetSong.id,
         type: 'loading',
-        message: 'AI가 악보의 Verse · Chorus · Bridge 구간과 코드를 분석하고 있습니다...',
+        message: 'AI가 악보를 5선 디지털 악보(오선·코드·가사·송폼)로 변환하고 있습니다...',
       })
       try {
         const converted = await convertSheetImageToDigital({
           imageDataUrl: String(sourceUrl).startsWith('data:') ? sourceUrl : '',
           imageUrl: String(sourceUrl).startsWith('data:') ? '' : sourceUrl,
-          fallbackImageUrl: targetSong.fallbackImageUrl || targetSong.originalFallbackImageUrl || '',
+          fallbackImageUrl: targetSong.originalFallbackImageUrl || targetSong.fallbackImageUrl || '',
           titleHint: targetSong.title || '',
           keyHint: targetSong.key || '',
         })
@@ -427,22 +428,26 @@ export default function App() {
           showSectionMarkers: true,
           imageUrl: sourceUrl,
           originalImageUrl: sourceUrl,
-          originalFallbackImageUrl: targetSong.fallbackImageUrl || targetSong.originalFallbackImageUrl || null,
+          originalFallbackImageUrl: targetSong.originalFallbackImageUrl || targetSong.fallbackImageUrl || null,
         })
 
-        const boxCount = converted.chordBoxes?.length || 0
+        const sysCount = converted.sections?.length || 0
         const secCount = converted.sectionMarkers?.length || 0
+        const boxCount = converted.chordBoxes?.length || 0
         const summaryParts = []
-        if (secCount > 0) summaryParts.push(`구간 ${secCount}개(Verse·Chorus·Bridge)`)
+        if (sysCount > 0) summaryParts.push(`디지털 5선 악보 ${sysCount}단`)
+        if (secCount > 0) summaryParts.push(`구간 ${secCount}개`)
         if (boxCount > 0) summaryParts.push(`코드 ${boxCount}개`)
         if (converted.arrangement) summaryParts.push('송폼 자동 완성')
         setConvertFeedback({
           songId: targetSong.id,
           type: 'success',
           message:
-            summaryParts.length > 0
-              ? `AI 분석 완료! ${summaryParts.join(' · ')} — 상단 Key 변경 시 악보 위 코드가 제자리에서 자동 이조됩니다.`
-              : 'AI 분석 완료! [코드·가사 보기]에서 자유롭게 이조·편집할 수 있습니다.',
+            sysCount > 0
+              ? `디지털 5선 악보 변환 완료! (${summaryParts.join(' · ')}) — 상단 Key를 바꾸면 조표·코드·음표가 함께 이조됩니다.`
+              : summaryParts.length > 0
+                ? `AI 분석 완료! ${summaryParts.join(' · ')} — 상단에서 코드·가사 보기 또는 Key 이조를 바로 사용할 수 있습니다.`
+                : 'AI 변환 완료! 상단에서 디지털 악보와 원본 악보를 자유롭게 전환할 수 있습니다.',
         })
       } catch (err) {
         setConvertFeedback({
@@ -1069,6 +1074,61 @@ export default function App() {
                   <ListMusic size={13} />
                   <span>{activeSong.arrangement ? '송폼 ✓' : '송폼'}</span>
                 </button>
+                {(activeSong.originalImageUrl || activeSong.imageUrl) && !(activeSong.sections?.length > 0) && (
+                  <button
+                    id="btn-stage-digital-convert"
+                    type="button"
+                    className="stage-convert-cta"
+                    disabled={convertingSheet}
+                    onClick={handleConvertActiveSongToDigital}
+                    title="첨부된 악보 이미지를 깨끗한 5선 디지털 악보로 자동 변환합니다"
+                  >
+                    {convertingSheet ? <Loader2 size={13} className="spin" /> : <Wand2 size={13} />}
+                    <span>{convertingSheet ? '변환 중...' : '디지털 변환'}</span>
+                  </button>
+                )}
+                {((activeSong.sections?.length > 0 && (activeSong.originalImageUrl || activeSong.imageUrl || activeSong.chordChartText)) ||
+                  (activeSong.chordChartText && (activeSong.originalImageUrl || activeSong.imageUrl))) && (
+                  <div className="stage-mode-switch" role="group" aria-label="악보 보기 형식 전환">
+                    {activeSong.sections?.length > 0 && (
+                      <button
+                        type="button"
+                        className={activeSong.sheetType === 'vector' ? 'active' : ''}
+                        onClick={() => {
+                          setEditChordsMode(false)
+                          setChordChartEditOpen(false)
+                          handleUpdateSong(activeSong.id, { sheetType: 'vector' })
+                        }}
+                      >
+                        디지털 악보
+                      </button>
+                    )}
+                    {activeSong.chordChartText && (
+                      <button
+                        type="button"
+                        className={activeSong.sheetType === 'chordchart' ? 'active' : ''}
+                        onClick={() => {
+                          setEditChordsMode(false)
+                          setVectorEditOpen(false)
+                          handleUpdateSong(activeSong.id, { sheetType: 'chordchart' })
+                        }}
+                      >
+                        코드·가사
+                      </button>
+                    )}
+                    {(activeSong.originalImageUrl || activeSong.imageUrl) && (
+                      <button
+                        type="button"
+                        className={
+                          activeSong.sheetType === 'image' || activeSong.sheetType === 'smart-image' ? 'active' : ''
+                        }
+                        onClick={handleRevertDigitalToImage}
+                      >
+                        원본
+                      </button>
+                    )}
+                  </div>
+                )}
                 {(activeSong.sheetType === 'image' || activeSong.sheetType === 'smart-image') && (
                   <button
                     id="btn-toggle-remaster"
@@ -1079,6 +1139,18 @@ export default function App() {
                   >
                     <Sparkles size={13} />
                     <span>악보 다듬기</span>
+                  </button>
+                )}
+                {activeSong.sheetType === 'vector' && (
+                  <button
+                    id="btn-edit-vector-sheet"
+                    type="button"
+                    className={`stage-remaster-trigger ${vectorEditOpen ? 'open' : ''}`}
+                    onClick={() => setVectorEditOpen((v) => !v)}
+                    title="디지털 악보의 구간·코드·가사를 직접 수정합니다"
+                  >
+                    <Sparkles size={13} />
+                    <span>악보 수정</span>
                   </button>
                 )}
                 {activeSong.sheetType === 'chordchart' && (
@@ -1093,19 +1165,6 @@ export default function App() {
                     <span>가사·코드 수정</span>
                   </button>
                 )}
-                {(activeSong.sheetType === 'vector' || activeSong.sheetType === 'chordchart') &&
-                  activeSong.originalImageUrl && (
-                    <button
-                      id="btn-revert-original-image"
-                      type="button"
-                      className="stage-revert-btn"
-                      onClick={handleRevertDigitalToImage}
-                      title="원본 악보 이미지 보기로 전환"
-                    >
-                      <Undo2 size={13} />
-                      <span>원본 악보</span>
-                    </button>
-                  )}
                 <label className="stage-key-pill">
                   <span>Key</span>
                   <select
@@ -1334,6 +1393,95 @@ export default function App() {
               <button type="button" onClick={() => setEditChordsMode(false)}>
                 편집 마치기
               </button>
+            </div>
+          )}
+
+          {activeSong && activeSong.sheetType === 'vector' && vectorEditOpen && Array.isArray(activeSong.sections) && (
+            <div className="vector-inline-editor no-print" role="region" aria-label="디지털 5선 악보 수정">
+              <div className="chordchart-editor-head">
+                <strong>디지털 악보 구간 · 코드 · 가사 수정</strong>
+                <div className="vector-editor-head-actions">
+                  {(activeSong.originalImageUrl || activeSong.imageUrl) && (
+                    <button
+                      type="button"
+                      className="btn-secondary-sm"
+                      disabled={convertingSheet}
+                      onClick={handleConvertActiveSongToDigital}
+                    >
+                      <Undo2 size={12} />
+                      <span>{convertingSheet ? '다시 변환 중...' : 'AI 다시 변환'}</span>
+                    </button>
+                  )}
+                  <button type="button" className="btn-secondary-sm" onClick={() => setVectorEditOpen(false)}>
+                    닫기
+                  </button>
+                </div>
+              </div>
+              <div className="vector-edit-list">
+                {activeSong.sections.map((sec, sIdx) => (
+                  <div key={sIdx} className="vector-edit-system">
+                    <div className="vector-edit-sec-row">
+                      <span className="vector-edit-sys-idx">{sIdx + 1}단</span>
+                      <input
+                        type="text"
+                        className="vector-edit-label-input"
+                        value={sec.label || ''}
+                        placeholder="구간 (Verse 1, Chorus...)"
+                        onChange={(e) => {
+                          const next = activeSong.sections.map((item, idx) =>
+                            idx === sIdx ? { ...item, label: e.target.value } : item
+                          )
+                          handleUpdateSong(activeSong.id, { sections: next })
+                        }}
+                      />
+                    </div>
+                    <div className="vector-edit-measures">
+                      {(sec.measures || []).map((m, mIdx) => (
+                        <div key={mIdx} className="vector-edit-measure">
+                          <input
+                            type="text"
+                            className="vector-edit-chord-input"
+                            value={m.chord || ''}
+                            placeholder="코드 (예: G)"
+                            onChange={(e) => {
+                              const next = activeSong.sections.map((item, idx) =>
+                                idx === sIdx
+                                  ? {
+                                      ...item,
+                                      measures: item.measures.map((mm, j) =>
+                                        j === mIdx ? { ...mm, chord: e.target.value } : mm
+                                      ),
+                                    }
+                                  : item
+                              )
+                              handleUpdateSong(activeSong.id, { sections: next })
+                            }}
+                          />
+                          <input
+                            type="text"
+                            className="vector-edit-lyric-input"
+                            value={m.lyrics || ''}
+                            placeholder="가사"
+                            onChange={(e) => {
+                              const next = activeSong.sections.map((item, idx) =>
+                                idx === sIdx
+                                  ? {
+                                      ...item,
+                                      measures: item.measures.map((mm, j) =>
+                                        j === mIdx ? { ...mm, lyrics: e.target.value } : mm
+                                      ),
+                                    }
+                                  : item
+                              )
+                              handleUpdateSong(activeSong.id, { sections: next })
+                            }}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
