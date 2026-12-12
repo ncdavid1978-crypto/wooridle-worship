@@ -168,7 +168,12 @@ export function PrintDocument({ conti, activeSongId, printOptions }) {
                     <td className="mono-cell key-cell">{song.key}</td>
                     <td className="mono-cell">{song.bpm || 76}</td>
                     <td>
-                      <div>{song.leaderNote || song.arrangement || '-'}</div>
+                      {song.arrangement && (
+                        <div className="print-songform-line">
+                          <strong>송폼:</strong> {song.arrangement}
+                        </div>
+                      )}
+                      <div>{song.leaderNote || (!song.arrangement ? '-' : '')}</div>
                     </td>
                   </tr>
                 ))}

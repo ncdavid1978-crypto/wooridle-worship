@@ -93,16 +93,19 @@ export default function AnnotationCanvas({
   onAddText,
   onEraseAtPoint,
   onPointerTypeDetected,
+  onPencilActivity,
 }) {
   const containerRef = useRef(null)
   const canvasRef = useRef(null)
   const activeStrokeRef = useRef(null)
+  const activePointerIdRef = useRef(null)
   const isDrawingRef = useRef(false)
   const [canvasSize, setCanvasSize] = useState({ width: 794, height: 1123 })
   const [textDraft, setTextDraft] = useState(null)
 
   const sharedLayer = annotations?.shared || { strokes: [], stamps: [], texts: [] }
   const personalLayer = annotations?.personal || { strokes: [], stamps: [], texts: [] }
+  const isInteractive = !readOnly && tool !== 'view'
 
   // Keep canvas crisp at any device DPR (iPad Retina / Mobile / Desktop / Print)
   useEffect(() => {
@@ -121,6 +124,58 @@ export default function AnnotationCanvas({
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
+
+  // Native non-passive touch/selection blockers for iPadOS Safari Apple Pencil writing:
+  // prevents palm resting on screen from triggering iOS text selection, callout menu, or cancelling Pencil strokes.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || !isInteractive) return
+
+    const isEditableTarget = (target) =>
+      Boolean(target && target.closest && target.closest('input, textarea'))
+
+    const blockSelectionOrMenu = (e) => {
+      if (isEditableTarget(e.target)) return
+      e.preventDefault()
+    }
+
+    const handleNativeTouch = (e) => {
+      if (isEditableTarget(e.target)) return
+      const touches = Array.from(e.touches || [])
+      const hasStylus = touches.some((t) => t.touchType === 'stylus')
+
+      // Allow deliberate 2-finger pinch/scroll only when no stylus is drawing
+      if (touches.length >= 2 && !hasStylus && !isDrawingRef.current) {
+        return
+      }
+
+      // Block single-finger/palm touches & stylus default browser gestures (text selection, magnifier, swipe)
+      if (e.cancelable) {
+        e.preventDefault()
+      }
+      if (palmRejection && !hasStylus) {
+        try {
+          window.getSelection?.()?.removeAllRanges?.()
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    el.addEventListener('touchstart', handleNativeTouch, { passive: false })
+    el.addEventListener('touchmove', handleNativeTouch, { passive: false })
+    el.addEventListener('selectstart', blockSelectionOrMenu)
+    el.addEventListener('contextmenu', blockSelectionOrMenu)
+    el.addEventListener('dragstart', blockSelectionOrMenu)
+
+    return () => {
+      el.removeEventListener('touchstart', handleNativeTouch)
+      el.removeEventListener('touchmove', handleNativeTouch)
+      el.removeEventListener('selectstart', blockSelectionOrMenu)
+      el.removeEventListener('contextmenu', blockSelectionOrMenu)
+      el.removeEventListener('dragstart', blockSelectionOrMenu)
+    }
+  }, [isInteractive, palmRejection])
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current
@@ -170,10 +225,10 @@ export default function AnnotationCanvas({
   }
 
   const shouldAcceptPointer = (e) => {
-    if (readOnly || tool === 'view') return false
+    if (!isInteractive) return false
     if (e.button !== 0 && e.pointerType === 'mouse') return false
     if (palmRejection && e.pointerType === 'touch') {
-      // Apple Pencil Only Mode: let fingers pan/scroll safely without drawing!
+      // Apple Pencil Only Mode: completely ignore palm / finger touch
       return false
     }
     return true
@@ -181,9 +236,33 @@ export default function AnnotationCanvas({
 
   const handlePointerDown = (e) => {
     onPointerTypeDetected?.(e.pointerType)
+
+    // In Pencil-Only mode, swallow palm/finger pointerdown completely so it never selects text or taps underneath
+    if (isInteractive && palmRejection && e.pointerType === 'touch') {
+      e.preventDefault()
+      e.stopPropagation()
+      try {
+        window.getSelection?.()?.removeAllRanges?.()
+      } catch {
+        // ignore
+      }
+      return
+    }
+
     if (!shouldAcceptPointer(e)) return
 
     e.preventDefault()
+    e.stopPropagation()
+    try {
+      window.getSelection?.()?.removeAllRanges?.()
+    } catch {
+      // ignore
+    }
+
+    if (e.pointerType === 'pen') {
+      onPencilActivity?.(true)
+    }
+
     const pt = getNormalizedPoint(e)
 
     if (tool === 'stamp') {
@@ -194,23 +273,27 @@ export default function AnnotationCanvas({
         x: pt.x,
         y: pt.y,
       })
+      if (e.pointerType === 'pen') onPencilActivity?.(false)
       return
     }
 
     if (tool === 'text') {
       setTextDraft({ x: pt.x, y: pt.y, value: '' })
+      if (e.pointerType === 'pen') onPencilActivity?.(false)
       return
     }
 
     if (tool === 'eraser') {
-      e.currentTarget.setPointerCapture(e.pointerId)
+      activePointerIdRef.current = e.pointerId
+      e.currentTarget.setPointerCapture?.(e.pointerId)
       isDrawingRef.current = true
       onEraseAtPoint?.(activeLayer, pt)
       return
     }
 
     if (tool === 'pen' || tool === 'highlighter') {
-      e.currentTarget.setPointerCapture(e.pointerId)
+      activePointerIdRef.current = e.pointerId
+      e.currentTarget.setPointerCapture?.(e.pointerId)
       isDrawingRef.current = true
       activeStrokeRef.current = {
         id: `str-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -225,6 +308,7 @@ export default function AnnotationCanvas({
 
   const handlePointerMove = (e) => {
     if (!isDrawingRef.current) return
+    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return
     if (palmRejection && e.pointerType === 'touch') return
 
     e.preventDefault()
@@ -248,9 +332,14 @@ export default function AnnotationCanvas({
 
   const finishPointer = (e) => {
     if (!isDrawingRef.current) return
+    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return
     isDrawingRef.current = false
+    activePointerIdRef.current = null
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+    if (e.pointerType === 'pen') {
+      onPencilActivity?.(false)
     }
 
     if (activeStrokeRef.current) {
@@ -274,7 +363,6 @@ export default function AnnotationCanvas({
     setTextDraft(null)
   }
 
-  const isInteractive = !readOnly && tool !== 'view'
   const cursorClass =
     !isInteractive
       ? 'cursor-view'
@@ -299,7 +387,9 @@ export default function AnnotationCanvas({
   return (
     <div
       ref={containerRef}
-      className={`annotation-overlay ${cursorClass} ${isInteractive && !palmRejection ? 'touch-locked' : ''}`}
+      className={`annotation-overlay ${cursorClass} ${isInteractive ? 'touch-locked' : ''} ${
+        isInteractive && palmRejection ? 'palm-rejection-active' : ''
+      }`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={finishPointer}

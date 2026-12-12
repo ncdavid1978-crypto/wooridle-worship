@@ -7,6 +7,7 @@ import {
   Crop,
   Eye,
   Home,
+  ListMusic,
   Loader2,
   Maximize2,
   Menu,
@@ -35,6 +36,7 @@ import { PrintDocument, PrintSettingsModal } from './components/PrintView'
 import SearchAddSongModal from './components/SearchAddSongModal'
 import ShareModal from './components/ShareModal'
 import SheetMusicRenderer from './components/SheetMusicRenderer'
+import SongFormEditor from './components/SongFormEditor'
 import TeamAuthModal from './components/TeamAuthModal'
 import ViewerPage from './components/ViewerPage'
 import { convertSheetImageToDigital } from './utils/aiSheetApi'
@@ -122,6 +124,7 @@ export default function App() {
   const [convertingSheet, setConvertingSheet] = useState(false)
   const [editChordsMode, setEditChordsMode] = useState(false)
   const [chordChartEditOpen, setChordChartEditOpen] = useState(false)
+  const [songFormPanelOpen, setSongFormPanelOpen] = useState(false)
 
   // Apple Pencil / Annotation State
   const [tool, setTool] = useState('view')
@@ -149,6 +152,11 @@ export default function App() {
 
   const touchStartRef = useRef(null)
   const authVersionRef = useRef(0)
+  const pencilShieldRef = useRef({ active: false, lastUpAt: 0 })
+  const handlePencilActivity = useCallback((isActive) => {
+    pencilShieldRef.current.active = isActive
+    if (!isActive) pencilShieldRef.current.lastUpAt = Date.now()
+  }, [])
 
   // Load current signed-in leader/member session & teams + subscribe to Supabase Auth changes
   useEffect(() => {
@@ -636,7 +644,7 @@ export default function App() {
   }
 
   const handleStageTouchStart = (e) => {
-    if (tool !== 'view' && !palmRejection) return
+    if (tool !== 'view') return
     if (e.touches.length !== 1) return
     touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
   }
@@ -760,7 +768,7 @@ export default function App() {
 
   // ==================== WORSHIP LEADER EDITOR STUDIO ====================
   return (
-    <div className={`app-shell ${stageDark ? 'stage-dark' : ''} mode-${displayMode}`}>
+    <div className={`app-shell ${stageDark ? 'stage-dark' : ''} mode-${displayMode} ${tool !== 'view' ? 'pencil-palm-lock' : ''}`}>
       {/* Top Studio Header Bar */}
       <header className="app-topbar no-print">
         <div className="topbar-left">
@@ -1001,6 +1009,18 @@ export default function App() {
               </div>
 
               <div className="stage-quick-controls">
+                <button
+                  id="btn-toggle-songform"
+                  type="button"
+                  className={`stage-songform-trigger ${songFormPanelOpen ? 'open' : ''} ${
+                    activeSong.arrangement ? 'has-form' : ''
+                  }`}
+                  onClick={() => setSongFormPanelOpen((v) => !v)}
+                  title="곡 송폼(진행 순서) 원탭 입력 · 편집"
+                >
+                  <ListMusic size={13} />
+                  <span>{activeSong.arrangement ? '송폼 ✓' : '송폼'}</span>
+                </button>
                 {(activeSong.sheetType === 'image' || activeSong.sheetType === 'smart-image') && (
                   <button
                     id="btn-toggle-remaster"
@@ -1064,6 +1084,16 @@ export default function App() {
                 <span className="stage-a4-chip">A4 규격</span>
               </div>
             </div>
+          )}
+
+          {activeSong && songFormPanelOpen && (
+            <SongFormEditor
+              arrangement={activeSong.arrangement || ''}
+              onChange={(nextArrangement) =>
+                handleUpdateSong(activeSong.id, { arrangement: nextArrangement })
+              }
+              onClose={() => setSongFormPanelOpen(false)}
+            />
           )}
 
           {activeSong &&
@@ -1293,6 +1323,7 @@ export default function App() {
                       onAddText={(layer, txt) => handleAddText(activeSong.id, layer, txt)}
                       onEraseAtPoint={(layer, pt) => handleEraseAtPoint(activeSong.id, layer, pt)}
                       onPointerTypeDetected={setLastPointerType}
+                      onPencilActivity={handlePencilActivity}
                     />
                   </div>
 
@@ -1321,6 +1352,7 @@ export default function App() {
                         onAddText={(layer, txt) => handleAddText(nextSong.id, layer, txt)}
                         onEraseAtPoint={(layer, pt) => handleEraseAtPoint(nextSong.id, layer, pt)}
                         onPointerTypeDetected={setLastPointerType}
+                        onPencilActivity={handlePencilActivity}
                       />
                     </div>
                   )}
@@ -1350,6 +1382,7 @@ export default function App() {
               palmRejection={palmRejection}
               setPalmRejection={setPalmRejection}
               lastPointerType={lastPointerType}
+              pencilShieldRef={pencilShieldRef}
               canUndo={canUndo}
               canRedo={canRedo}
               onUndo={handleUndo}

@@ -108,6 +108,11 @@ export default function ViewerPage({
   })
 
   const touchStartRef = useRef(null)
+  const pencilShieldRef = useRef({ active: false, lastUpAt: 0 })
+  const handlePencilActivity = useCallback((isActive) => {
+    pencilShieldRef.current.active = isActive
+    if (!isActive) pencilShieldRef.current.lastUpAt = Date.now()
+  }, [])
 
   const loadShare = useCallback(
     async (suppliedPin = '') => {
@@ -266,7 +271,7 @@ export default function ViewerPage({
   }, [goPrev, goNext])
 
   const handleTouchStart = (e) => {
-    if (pencilOpen && tool !== 'view' && !palmRejection) return
+    if (pencilOpen && tool !== 'view') return
     if (e.touches.length !== 1) return
     touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
   }
@@ -480,7 +485,11 @@ export default function ViewerPage({
       : '완성본 뷰어 미리보기'
 
   return (
-    <div className={`viewer-shell ${stageDark ? 'stage-dark' : ''} ${focusMode && viewMode === 'sheet' ? 'focus-mode' : ''}`}>
+    <div
+      className={`viewer-shell ${stageDark ? 'stage-dark' : ''} ${focusMode && viewMode === 'sheet' ? 'focus-mode' : ''} ${
+        pencilOpen && tool !== 'view' ? 'pencil-palm-lock' : ''
+      }`}
+    >
       {/* Slim Performance Topbar */}
       <header className="viewer-topbar no-print">
         <div className="viewer-top-left">
@@ -755,6 +764,7 @@ export default function ViewerPage({
                     <span className="ov-song-sub">
                       {song.artist || song.subtitle || '찬양 악보'} · {song.bpm || 76} BPM
                     </span>
+                    {song.arrangement && <p className="ov-song-form">송폼: {song.arrangement}</p>}
                     {song.leaderNote && <p className="ov-song-note">{song.leaderNote}</p>}
                   </div>
                   <div className="ov-song-key">{song.key}</div>
@@ -888,6 +898,7 @@ export default function ViewerPage({
                         mutatePersonalNotes(currentSong.id, (layer) => eraseNearNormalizedPoint(layer, pt))
                       }
                       onPointerTypeDetected={setLastPointerType}
+                      onPencilActivity={handlePencilActivity}
                     />
                   </div>
 
@@ -934,6 +945,7 @@ export default function ViewerPage({
                           mutatePersonalNotes(nextSong.id, (layer) => eraseNearNormalizedPoint(layer, pt))
                         }
                         onPointerTypeDetected={setLastPointerType}
+                        onPencilActivity={handlePencilActivity}
                       />
                     </div>
                   )}
@@ -964,6 +976,7 @@ export default function ViewerPage({
               palmRejection={palmRejection}
               setPalmRejection={setPalmRejection}
               lastPointerType={lastPointerType}
+              pencilShieldRef={pencilShieldRef}
               canUndo={Boolean(personalHistory[currentSong.id]?.past?.length)}
               canRedo={Boolean(personalHistory[currentSong.id]?.future?.length)}
               onUndo={handleUndoPersonal}

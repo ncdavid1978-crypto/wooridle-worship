@@ -204,6 +204,11 @@ export default function ContiSidebar({
                       <span>{song.bpm || 76} BPM</span>
                       {sharedCount > 0 && <span className="mark-count-dot">필기 {sharedCount}</span>}
                     </div>
+                    {song.arrangement && (
+                      <div className="song-card-form-preview" title={song.arrangement}>
+                        {song.arrangement}
+                      </div>
+                    )}
                   </div>
                   <select
                     className="song-key-select"

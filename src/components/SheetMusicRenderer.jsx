@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { getFallbackCssFilter, remasterSheetImageUrl } from '../utils/sheetRemaster'
+import { classifySongFormToken, parseSongFormTokens } from '../utils/songForm'
 import {
   buildKeyTransposeMap,
   formatKeySignatureInfo,
@@ -591,7 +592,7 @@ export default function SheetMusicRenderer({
             </text>
           </g>
 
-          {/* Arrangement Guide Strip */}
+          {/* Arrangement / Song Form Guide Strip */}
           {song.arrangement && (
             <g>
               <rect x="56" y="118" width="682" height="24" rx="5" fill="#F8F7F4" stroke="#EAE6DD" strokeWidth="0.9" />
@@ -599,11 +600,21 @@ export default function SheetMusicRenderer({
                 x="68"
                 y="134"
                 fontSize="10.5"
-                fontWeight="600"
-                fill="#57534E"
+                fontWeight="700"
+                fill="#0F766E"
                 fontFamily="Noto Sans KR, sans-serif"
               >
-                구성: {song.arrangement}
+                송폼
+              </text>
+              <text
+                x="96"
+                y="134"
+                fontSize="10.5"
+                fontWeight="600"
+                fill="#44403C"
+                fontFamily="IBM Plex Mono, Noto Sans KR, sans-serif"
+              >
+                {song.arrangement}
               </text>
             </g>
           )}
@@ -672,6 +683,28 @@ export default function SheetMusicRenderer({
     )
   }
 
+  const songFormTokens = parseSongFormTokens(song.arrangement)
+  const renderSongFormStrip = () => {
+    if (songFormTokens.length === 0) return null
+    return (
+      <div className="a4-songform-strip" aria-label="곡 송폼">
+        <span className="a4-sf-label">송폼</span>
+        <div className="a4-sf-flow">
+          {songFormTokens.map((tok, idx) => (
+            <React.Fragment key={`${tok}-${idx}`}>
+              {idx > 0 && (
+                <span className="a4-sf-arrow" aria-hidden="true">
+                  →
+                </span>
+              )}
+              <span className={`a4-sf-chip tone-${classifySongFormToken(tok)}`}>{tok}</span>
+            </React.Fragment>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
   // Custom Chord-Over-Lyric A4 Lead Sheet
   if (song.sheetType === 'chordchart') {
     return (
@@ -700,7 +733,7 @@ export default function SheetMusicRenderer({
                 <span>{song.timeSignature || '4/4'}</span>
               </div>
             </div>
-            {song.arrangement && <div className="a4-arrangement-bar">구성: {song.arrangement}</div>}
+            {renderSongFormStrip()}
           </header>
         )}
 
@@ -753,6 +786,8 @@ export default function SheetMusicRenderer({
           </div>
         </header>
       )}
+
+      {renderSongFormStrip()}
 
       {chordGuide.length > 0 && (
         <div className="a4-transpose-guide" aria-label="이조 코드 변환표">

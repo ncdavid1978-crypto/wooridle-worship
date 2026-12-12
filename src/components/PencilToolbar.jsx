@@ -72,6 +72,7 @@ export default function PencilToolbar({
   palmRejection,
   setPalmRejection,
   lastPointerType,
+  pencilShieldRef,
   canUndo,
   canRedo,
   onUndo,
@@ -89,8 +90,57 @@ export default function PencilToolbar({
     { id: 'eraser', label: '지우개', icon: Eraser },
   ]
 
+  // Prevent accidental palm touches resting on the bottom dock while writing with Apple Pencil
+  const shouldBlockDockPalmEvent = (e) => {
+    if (!palmRejection || tool === 'view') return false
+    if (e.pointerType && e.pointerType !== 'touch') return false
+    const shield = pencilShieldRef?.current
+    const recentlyUsedPencil = Boolean(
+      shield && (shield.active || Date.now() - (shield.lastUpAt || 0) < 480)
+    )
+    const isLargePalmContact =
+      (typeof e.width === 'number' && e.width > 24) ||
+      (typeof e.height === 'number' && e.height > 24)
+    return recentlyUsedPencil || isLargePalmContact
+  }
+
+  const handleDockPointerDownCapture = (e) => {
+    if (shouldBlockDockPalmEvent(e)) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
+
+  const handleDockClickCapture = (e) => {
+    if (!palmRejection || tool === 'view') return
+    const shield = pencilShieldRef?.current
+    if (shield && (shield.active || Date.now() - (shield.lastUpAt || 0) < 420)) {
+      // Allow Apple Pencil taps on toolbar buttons, block stray palm clicks right after a stroke
+      if (e.pointerType === 'touch' || (e.nativeEvent && e.nativeEvent.pointerType === 'touch')) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    }
+  }
+
+  const handleTogglePalmRejection = () => {
+    setPalmRejection((prev) => {
+      const next = !prev
+      if (next && tool === 'view') {
+        setTool('pen')
+      }
+      return next
+    })
+  }
+
   return (
-    <div className="pencil-dock-wrapper no-print" role="toolbar" aria-label="애플 펜슬 필기 도구">
+    <div
+      className="pencil-dock-wrapper no-print"
+      role="toolbar"
+      aria-label="애플 펜슬 필기 도구"
+      onPointerDownCapture={handleDockPointerDownCapture}
+      onClickCapture={handleDockClickCapture}
+    >
       {/* Contextual Sub-Palette for active tool */}
       {(tool === 'pen' || tool === 'text') && (
         <div className="pencil-subbar">
@@ -128,6 +178,9 @@ export default function PencilToolbar({
               </div>
             </>
           )}
+          {palmRejection && (
+            <span className="subbar-palm-badge">손바닥·텍스트 선택 차단됨</span>
+          )}
         </div>
       )}
 
@@ -147,7 +200,9 @@ export default function PencilToolbar({
               />
             ))}
           </div>
-          <span className="subbar-hint">악보 음표가 가려지지 않는 투명 잉크</span>
+          <span className="subbar-hint">
+            {palmRejection ? '손바닥·텍스트 선택 차단됨' : '악보 음표가 가려지지 않는 투명 잉크'}
+          </span>
         </div>
       )}
 
@@ -235,8 +290,8 @@ export default function PencilToolbar({
           id="toggle-palm-rejection"
           type="button"
           className={`dock-pill ${palmRejection ? 'active-teal' : ''}`}
-          onClick={() => setPalmRejection((v) => !v)}
-          title="켜면 애플 펜슬(스타일러스)만 필기되고 손가락 터치는 스크롤/페이지 이동으로 동작합니다"
+          onClick={handleTogglePalmRejection}
+          title="켜면 애플 펜슬만 필기되고 손바닥 터치와 텍스트 선택이 모두 차단됩니다"
         >
           <ShieldCheck size={16} />
           <span>{palmRejection ? '펜슬 전용 ON' : '펜슬 전용'}</span>
