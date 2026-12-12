@@ -41,6 +41,15 @@ import {
   rememberSharePin,
   saveViewerPersonalNotes,
 } from '../utils/authApi'
+import {
+  enterNativeFullscreen,
+  exitNativeFullscreen,
+  isNativeFullscreenActive,
+  isNativeFullscreenSupported,
+  isStandalonePwa,
+  startScreenWakeLock,
+  subscribeFullscreenChange,
+} from '../utils/fullscreen'
 
 function emptyLayer() {
   return { strokes: [], stamps: [], texts: [] }
@@ -70,6 +79,10 @@ export default function ViewerPage({
   const [zoom, setZoom] = useState(1)
   const [stageDark, setStageDark] = useState(false)
   const [focusMode, setFocusMode] = useState(true)
+  const [nativeFullscreen, setNativeFullscreen] = useState(() => isNativeFullscreenActive())
+  const [showIosPwaTip, setShowIosPwaTip] = useState(false)
+  const canUseNativeFullscreen = isNativeFullscreenSupported()
+  const runningStandalone = isStandalonePwa()
 
   // Layer Visibility & Musician's Own Personal Apple Pencil Notes (Read-only on Leader's Layer)
   const [showLeaderMarks, setShowLeaderMarks] = useState(true)
@@ -221,6 +234,26 @@ export default function ViewerPage({
   )
 
   useEffect(() => {
+    const unsubFs = subscribeFullscreenChange((active) => {
+      setNativeFullscreen(active)
+    })
+    const stopWake = startScreenWakeLock()
+    return () => {
+      unsubFs()
+      stopWake()
+    }
+  }, [])
+
+  const enterFullScreenSheet = useCallback(() => {
+    const res = enterNativeFullscreen()
+    setViewMode('sheet')
+    setFocusMode(true)
+    if (!res.supported && !res.alreadyStandalone) {
+      setShowIosPwaTip(true)
+    }
+  }, [])
+
+  useEffect(() => {
     const onKeyDown = (e) => {
       const tag = document.activeElement?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
@@ -252,7 +285,11 @@ export default function ViewerPage({
 
   const handleSheetDeskClick = (e) => {
     if (pencilOpen && tool !== 'view') return
-    if (e.target.closest('button, select, input, textarea, a, .viewer-song-strip, .pencil-dock-wrapper')) {
+    if (
+      e.target.closest(
+        'button, select, input, textarea, a, .viewer-song-strip, .pencil-dock-wrapper, .ios-pwa-fullscreen-tip'
+      )
+    ) {
       return
     }
     const rect = e.currentTarget.getBoundingClientRect()
@@ -266,7 +303,11 @@ export default function ViewerPage({
       goNext()
       return
     }
-    setFocusMode((f) => !f)
+    if (focusMode) {
+      setFocusMode(false)
+    } else {
+      enterFullScreenSheet()
+    }
   }
 
   const handlePinSubmit = (e) => {
@@ -592,10 +633,13 @@ export default function ViewerPage({
             type="button"
             className="viewer-toggle-chip"
             onClick={() => {
-              setViewMode('sheet')
-              setFocusMode((f) => !f)
+              if (focusMode && (nativeFullscreen || runningStandalone || !canUseNativeFullscreen)) {
+                setFocusMode(false)
+              } else {
+                enterFullScreenSheet()
+              }
             }}
-            title="모든 메뉴를 숨기고 악보만 전체화면으로 보기"
+            title="브라우저 주소창과 모든 메뉴를 숨기고 악보만 전체화면으로 보기"
             aria-label="전체화면 악보 모드 전환"
           >
             {focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
@@ -617,6 +661,18 @@ export default function ViewerPage({
       {/* Subtle corner controls when in pure full-screen sheet mode */}
       {focusMode && viewMode === 'sheet' && (
         <div className="focus-floating-controls no-print" role="group" aria-label="전체화면 제어">
+          {canUseNativeFullscreen && !nativeFullscreen && !runningStandalone && (
+            <button
+              id="btn-focus-enter-os-fs"
+              type="button"
+              className="focus-corner-btn is-accent"
+              onClick={enterFullScreenSheet}
+              title="사파리·크롬 주소창까지 모두 숨기는 진짜 전체화면"
+            >
+              <Maximize2 size={13} />
+              <span>전체화면</span>
+            </button>
+          )}
           <button
             id="btn-focus-show-menu"
             type="button"
@@ -632,13 +688,33 @@ export default function ViewerPage({
               id="btn-focus-exit-viewer"
               type="button"
               className="focus-corner-btn is-exit"
-              onClick={onBackToEditor}
+              onClick={() => {
+                exitNativeFullscreen()
+                onBackToEditor()
+              }}
               title="편집 화면으로 나가기"
               aria-label="편집 화면으로 나가기"
             >
               <X size={14} />
             </button>
           )}
+        </div>
+      )}
+
+      {/* One-time gentle guidance for iPhone Safari (which restricts JS Fullscreen API on phones) */}
+      {showIosPwaTip && !runningStandalone && !nativeFullscreen && (
+        <div className="ios-pwa-fullscreen-tip no-print" role="status">
+          <span>
+            아이폰 사파리는 하단 <strong>공유(↑) → 홈 화면에 추가</strong>로 열면 주소창 없는 100% 전체화면 앱으로 보입니다.
+          </span>
+          <button
+            type="button"
+            className="ios-pwa-tip-close"
+            onClick={() => setShowIosPwaTip(false)}
+            aria-label="안내 닫기"
+          >
+            확인
+          </button>
         </div>
       )}
 
@@ -670,8 +746,7 @@ export default function ViewerPage({
                   className={`overview-song-card ${idx === clampedIdx ? 'active' : ''}`}
                   onClick={() => {
                     setActiveSongIdx(idx)
-                    setViewMode('sheet')
-                    setFocusMode(true)
+                    enterFullScreenSheet()
                   }}
                 >
                   <div className="ov-song-num">{String(idx + 1).padStart(2, '0')}</div>

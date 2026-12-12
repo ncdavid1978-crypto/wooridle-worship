@@ -46,6 +46,7 @@ import {
   subscribeAuthState,
   writeCachedAuth,
 } from './utils/authApi'
+import { enterNativeFullscreen, exitNativeFullscreen } from './utils/fullscreen'
 import { REMASTER_PRESETS } from './utils/sheetRemaster'
 import {
   decodeCompactPayload,
@@ -286,7 +287,13 @@ export default function App() {
     }
   }
 
+  const openPreviewViewer = () => {
+    enterNativeFullscreen()
+    setIsPreviewViewer(true)
+  }
+
   const openSharedViewer = (shareId) => {
+    enterNativeFullscreen()
     setViewerShareId(shareId)
     setIsPreviewViewer(false)
     const nextUrl = `${window.location.pathname}?view=${encodeURIComponent(shareId)}`
@@ -294,6 +301,7 @@ export default function App() {
   }
 
   const goHome = () => {
+    exitNativeFullscreen()
     setViewerShareId(null)
     setIsPreviewViewer(false)
     setSidebarOpenMobile(false)
@@ -304,6 +312,7 @@ export default function App() {
   }
 
   const backToEditor = () => {
+    exitNativeFullscreen()
     setViewerShareId(null)
     setIsPreviewViewer(false)
     setActivePage('editor')
@@ -317,7 +326,7 @@ export default function App() {
     const found = contis.find((c) => c.id === contiId)
     setActiveSongId(found?.songs?.[0]?.id || '')
     if (target === 'viewer') {
-      setIsPreviewViewer(true)
+      openPreviewViewer()
     } else {
       setActivePage('editor')
     }
@@ -735,7 +744,7 @@ export default function App() {
           stageDark={stageDark}
           onToggleStageDark={() => setStageDark((d) => !d)}
           onOpenEditor={() => setActivePage('editor')}
-          onOpenViewer={() => setIsPreviewViewer(true)}
+          onOpenViewer={openPreviewViewer}
           onOpenSearch={() => setSearchModalOpen(true)}
           onOpenShare={() => setShareModalOpen(true)}
           onOpenPrint={() => setPrintModalOpen(true)}
@@ -891,7 +900,7 @@ export default function App() {
             id="btn-topbar-viewer"
             type="button"
             className="btn-viewer-launch"
-            onClick={() => setIsPreviewViewer(true)}
+            onClick={openPreviewViewer}
             title="완성된 콘티를 각 기기용 전용 뷰어 페이지로 바로 확인"
           >
             <Eye size={15} />
@@ -1046,7 +1055,7 @@ export default function App() {
                   id="btn-stage-viewer"
                   type="button"
                   className="btn-stage-viewer"
-                  onClick={() => setIsPreviewViewer(true)}
+                  onClick={openPreviewViewer}
                   title="모든 메뉴를 숨기고 악보만 전체화면으로 보기"
                 >
                   <Maximize2 size={13} />
