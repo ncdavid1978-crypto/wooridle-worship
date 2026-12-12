@@ -5330,7 +5330,7 @@ html:-webkit-full-screen #root {
 }
 
 .songform-arrow {
-  font-size: 11px;
+  font-size: 14px;
   color: var(--ink-muted);
   font-weight: 700;
 }
@@ -5338,14 +5338,14 @@ html:-webkit-full-screen #root {
 .songform-seq-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 7px;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--bg-elevated);
   color: var(--ink-primary);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
 }
 
@@ -5512,22 +5512,23 @@ html:-webkit-full-screen #root {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.6cqi 0.8cqi;
-  padding: 0.85cqi 2.2cqi;
+  gap: 0.9cqi 1.15cqi;
+  padding: 1.25cqi 2.2cqi;
   background: #faf9f6;
-  border-bottom: 1px solid #e7e5e4;
+  border-bottom: 1.5px solid #e7e5e4;
   flex-shrink: 0;
 }
 
 .a4-sf-label {
   display: inline-flex;
   align-items: center;
-  padding: 0.25cqi 0.85cqi;
-  border-radius: 4px;
+  padding: 0.45cqi 1.25cqi;
+  border-radius: 6px;
   background: #0f766e;
   color: #ffffff;
-  font-size: clamp(8.5px, 1.25cqi, 11px);
+  font-size: clamp(14px, 2.5cqi, 24px);
   font-weight: 700;
+  line-height: 1.15;
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
@@ -5536,26 +5537,27 @@ html:-webkit-full-screen #root {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.45cqi;
+  gap: 0.65cqi;
 }
 
 .a4-sf-arrow {
-  font-size: clamp(8.5px, 1.2cqi, 10.5px);
-  color: #a8a29e;
+  font-size: clamp(14px, 2.4cqi, 22px);
+  color: #78716c;
   font-weight: 700;
 }
 
 .a4-sf-chip {
   display: inline-flex;
   align-items: center;
-  padding: 0.2cqi 0.75cqi;
-  border-radius: 5px;
-  border: 1px solid #d6d3d1;
+  padding: 0.4cqi 1.15cqi;
+  border-radius: 7px;
+  border: 1.5px solid #d6d3d1;
   background: #ffffff;
   color: #1c1917;
   font-family: var(--font-mono);
-  font-size: clamp(9px, 1.3cqi, 11.5px);
-  font-weight: 700;
+  font-size: clamp(15px, 2.6cqi, 24px);
+  font-weight: 800;
+  line-height: 1.15;
   white-space: nowrap;
 }
 
@@ -5563,8 +5565,8 @@ html:-webkit-full-screen #root {
 .song-card-form-preview {
   margin-top: 3px;
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
   color: var(--teal);
   white-space: nowrap;
   overflow: hidden;
@@ -5572,18 +5574,19 @@ html:-webkit-full-screen #root {
 }
 
 .ov-song-form {
-  margin: 4px 0 0;
+  margin: 5px 0 0;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--teal);
 }
 
 .print-songform-line {
   font-family: var(--font-mono);
-  font-size: 9pt;
+  font-size: 13pt;
+  font-weight: 600;
   color: #0f766e;
-  margin-bottom: 2pt;
+  margin-bottom: 3pt;
 }
 
 /* ==========================================================================

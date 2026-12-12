@@ -9,8 +9,8 @@ import {
 } from '../utils/transpose'
 
 function renderStaffSystem(section, sectionIndex, fromKey, toKey, timeSignature, totalSections = 6) {
-  const systemStep = totalSections > 6 ? Math.floor(830 / totalSections) : 142
-  const startY = (totalSections > 6 ? 182 : 188) + sectionIndex * systemStep
+  const systemStep = totalSections > 6 ? Math.floor(815 / totalSections) : 140
+  const startY = (totalSections > 6 ? 194 : 198) + sectionIndex * systemStep
   const leftX = 56
   const rightX = 738
   const staffWidth = rightX - leftX
@@ -640,31 +640,37 @@ export default function SheetMusicRenderer({
           </g>
 
           {/* Arrangement / Song Form Guide Strip */}
-          {song.arrangement && (
-            <g>
-              <rect x="56" y="118" width="682" height="24" rx="5" fill="#F8F7F4" stroke="#EAE6DD" strokeWidth="0.9" />
-              <text
-                x="68"
-                y="134"
-                fontSize="10.5"
-                fontWeight="700"
-                fill="#0F766E"
-                fontFamily="Noto Sans KR, sans-serif"
-              >
-                송폼
-              </text>
-              <text
-                x="96"
-                y="134"
-                fontSize="10.5"
-                fontWeight="600"
-                fill="#44403C"
-                fontFamily="IBM Plex Mono, Noto Sans KR, sans-serif"
-              >
-                {song.arrangement}
-              </text>
-            </g>
-          )}
+          {song.arrangement && (() => {
+            const arrLen = song.arrangement.length
+            const arrFontSize = arrLen > 52 ? 14.5 : arrLen > 38 ? 17 : 20
+            return (
+              <g>
+                <rect x="56" y="109" width="682" height="36" rx="7" fill="#F8F7F4" stroke="#E2DDD3" strokeWidth="1.2" />
+                <rect x="64" y="115" width="46" height="24" rx="5" fill="#0F766E" />
+                <text
+                  x="87"
+                  y="132.5"
+                  textAnchor="middle"
+                  fontSize="15.5"
+                  fontWeight="700"
+                  fill="#FFFFFF"
+                  fontFamily="Noto Sans KR, sans-serif"
+                >
+                  송폼
+                </text>
+                <text
+                  x="120"
+                  y="134"
+                  fontSize={arrFontSize}
+                  fontWeight="700"
+                  fill="#1C1917"
+                  fontFamily="IBM Plex Mono, Noto Sans KR, sans-serif"
+                >
+                  {song.arrangement}
+                </text>
+              </g>
+            )
+          })()}
 
           {/* Musical Staff Systems */}
           {(() => {
