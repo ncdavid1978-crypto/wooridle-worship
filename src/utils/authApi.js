@@ -1,11 +1,54 @@
 import { buildApiUrl, isSupabaseConfigured, supabase } from './supabaseClient'
 
 const AUTH_TOKEN_KEY = 'selah_auth_token_v1'
+const AUTH_CACHE_KEY = 'wooridle_auth_cache_v1'
 const PIN_CACHE_KEY = 'selah_share_pins_v1'
 const VIEWER_NOTES_KEY = 'selah_viewer_personal_notes_v1'
 const LOCAL_DB_KEY = 'selah_hybrid_local_db_v1'
 
 export { isSupabaseConfigured }
+
+export function readCachedAuth() {
+  try {
+    const raw = localStorage.getItem(AUTH_CACHE_KEY)
+    if (!raw) return { user: null, teams: [] }
+    const parsed = JSON.parse(raw)
+    if (!parsed?.user?.id) return { user: null, teams: [] }
+    return {
+      user: parsed.user,
+      teams: Array.isArray(parsed.teams) ? parsed.teams : [],
+    }
+  } catch {
+    return { user: null, teams: [] }
+  }
+}
+
+export function writeCachedAuth(user, teams = []) {
+  try {
+    if (!user?.id) {
+      localStorage.removeItem(AUTH_CACHE_KEY)
+      return
+    }
+    localStorage.setItem(
+      AUTH_CACHE_KEY,
+      JSON.stringify({
+        user: { id: user.id, name: user.name || '', email: user.email || '' },
+        teams: Array.isArray(teams) ? teams : [],
+        savedAt: Date.now(),
+      })
+    )
+  } catch {
+    // ignore
+  }
+}
+
+export function clearCachedAuth() {
+  try {
+    localStorage.removeItem(AUTH_CACHE_KEY)
+  } catch {
+    // ignore
+  }
+}
 
 export function getSavedToken() {
   try {
@@ -126,6 +169,36 @@ async function fetchSupabaseTeams(userId) {
   }))
 }
 
+async function hydrateSupabaseUser(sbUser) {
+  if (!sbUser) return { user: null, teams: [] }
+  const cached = readCachedAuth()
+  const cachedName = cached.user?.id === sbUser.id ? cached.user.name : ''
+  const cachedTeams = cached.user?.id === sbUser.id ? cached.teams : []
+
+  let profileName = cachedName
+  try {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('name')
+      .eq('id', sbUser.id)
+      .maybeSingle()
+    if (profile?.name) profileName = profile.name
+  } catch {
+    // Keep cached or metadata name on transient network hiccup
+  }
+
+  let teams = cachedTeams
+  try {
+    teams = await fetchSupabaseTeams(sbUser.id)
+  } catch {
+    // Keep cached teams on transient network hiccup
+  }
+
+  const mapped = mapSupabaseUser(sbUser, profileName)
+  writeCachedAuth(mapped, teams)
+  return { user: mapped, teams }
+}
+
 export function subscribeAuthState(callback, onPasswordRecovery = null) {
   if (!isSupabaseConfigured || !supabase) return () => {}
   const { data } = supabase.auth.onAuthStateChange((event, session) => {
@@ -135,13 +208,36 @@ export function subscribeAuthState(callback, onPasswordRecovery = null) {
       }
       return
     }
-    if (!session?.user) {
+    if (event === 'SIGNED_OUT') {
+      clearCachedAuth()
       callback(null, [])
       return
     }
-    fetchCurrentAuth()
-      .then((res) => callback(res.user, res.teams))
-      .catch(() => {})
+    if (!session?.user) {
+      if (event === 'INITIAL_SESSION') {
+        clearCachedAuth()
+        callback(null, [])
+      }
+      return
+    }
+
+    // Immediately keep user signed in from persisted session (zero deadlock, zero flash)
+    const cached = readCachedAuth()
+    const quickName = cached.user?.id === session.user.id ? cached.user.name : ''
+    const quickTeams = cached.user?.id === session.user.id ? cached.teams : []
+    const quickUser = mapSupabaseUser(session.user, quickName)
+    writeCachedAuth(quickUser, quickTeams)
+    callback(quickUser, quickTeams)
+
+    // Defer profile & teams hydration out of onAuthStateChange callback per Supabase v2 best practice
+    const sbUser = session.user
+    setTimeout(() => {
+      hydrateSupabaseUser(sbUser)
+        .then((res) => {
+          if (res.user) callback(res.user, res.teams)
+        })
+        .catch(() => {})
+    }, 0)
   })
   return () => data?.subscription?.unsubscribe?.()
 }
@@ -201,33 +297,63 @@ function cleanUser(u) {
 // ==================== HYBRID AUTH & TEAM ACTIONS ====================
 export async function fetchCurrentAuth() {
   if (isSupabaseConfigured && supabase) {
-    const { data, error } = await supabase.auth.getUser()
-    if (error || !data?.user) {
-      return { user: null, teams: [] }
+    // Read persisted localStorage session first (auto-refreshes token cleanly without forcing network-only logout)
+    const { data: sessionData } = await supabase.auth.getSession()
+    const sessionUser = sessionData?.session?.user || null
+    if (sessionUser) {
+      return await hydrateSupabaseUser(sessionUser)
     }
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('name')
-      .eq('id', data.user.id)
-      .maybeSingle()
-    const mapped = mapSupabaseUser(data.user, profile?.name)
-    const teams = await fetchSupabaseTeams(data.user.id)
-    return { user: mapped, teams }
+
+    // Fallback check in case session is still finalizing
+    try {
+      const { data: userData } = await supabase.auth.getUser()
+      if (userData?.user) {
+        return await hydrateSupabaseUser(userData.user)
+      }
+    } catch {
+      const cached = readCachedAuth()
+      if (cached.user) return cached
+    }
+
+    clearCachedAuth()
+    return { user: null, teams: [] }
   }
 
   const token = getSavedToken()
   if (token.startsWith('loc-tok-')) {
     const db = readLocalHybridDb()
     const user = getLocalSessionUser(db)
-    return { user: cleanUser(user), teams: user ? getLocalUserTeams(db, user.id) : [] }
+    const cleaned = cleanUser(user)
+    const teams = user ? getLocalUserTeams(db, user.id) : []
+    if (cleaned) {
+      writeCachedAuth(cleaned, teams)
+      return { user: cleaned, teams }
+    }
+    const cached = readCachedAuth()
+    if (cached.user) return cached
+    return { user: null, teams: [] }
   }
 
-  const r = await tryApiJson('/api/auth/me', { headers: authHeaders() })
-  if (!r.fallback && r.ok) return r.data
+  if (token) {
+    const r = await tryApiJson('/api/auth/me', { headers: authHeaders() })
+    if (!r.fallback && r.ok && r.data?.user) {
+      writeCachedAuth(r.data.user, r.data.teams || [])
+      return r.data
+    }
+    // Preserve signed-in session across ephemeral serverless cold-starts until explicit logout
+    const cached = readCachedAuth()
+    if (cached.user) return cached
+  }
 
   const db = readLocalHybridDb()
   const user = getLocalSessionUser(db)
-  return { user: cleanUser(user), teams: user ? getLocalUserTeams(db, user.id) : [] }
+  const cleaned = cleanUser(user)
+  const teams = user ? getLocalUserTeams(db, user.id) : []
+  if (cleaned) {
+    writeCachedAuth(cleaned, teams)
+    return { user: cleaned, teams }
+  }
+  return { user: null, teams: [] }
 }
 
 export async function loginEmail({ email, password }) {
@@ -238,14 +364,7 @@ export async function loginEmail({ email, password }) {
       password,
     })
     if (error) throw new Error(mapSupabaseError(error, '로그인에 실패했습니다.'))
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('name')
-      .eq('id', data.user.id)
-      .maybeSingle()
-    const user = mapSupabaseUser(data.user, profile?.name)
-    const teams = await fetchSupabaseTeams(data.user.id)
-    return { user, teams }
+    return await hydrateSupabaseUser(data.user)
   }
 
   const r = await tryApiJson('/api/auth/login', {
@@ -256,6 +375,7 @@ export async function loginEmail({ email, password }) {
   if (!r.fallback) {
     if (!r.ok) throw new Error(r.data?.error || '로그인에 실패했습니다.')
     setSavedToken(r.data.token)
+    writeCachedAuth(r.data.user, r.data.teams || [])
     return r.data
   }
 
@@ -267,7 +387,10 @@ export async function loginEmail({ email, password }) {
   db.sessions[token] = user.id
   writeLocalHybridDb(db)
   setSavedToken(token)
-  return { token, user: cleanUser(user), teams: getLocalUserTeams(db, user.id) }
+  const cleaned = cleanUser(user)
+  const teams = getLocalUserTeams(db, user.id)
+  writeCachedAuth(cleaned, teams)
+  return { token, user: cleaned, teams }
 }
 
 export async function registerEmail({ name, email, password }) {
@@ -298,6 +421,7 @@ export async function registerEmail({ name, email, password }) {
     }
 
     const user = mapSupabaseUser(data.user, cleanName)
+    writeCachedAuth(user, [])
     return { user, teams: [] }
   }
 
@@ -309,6 +433,7 @@ export async function registerEmail({ name, email, password }) {
   if (!r.fallback) {
     if (!r.ok) throw new Error(r.data?.error || '회원가입에 실패했습니다.')
     setSavedToken(r.data.token)
+    writeCachedAuth(r.data.user, r.data.teams || [])
     return r.data
   }
 
@@ -323,7 +448,9 @@ export async function registerEmail({ name, email, password }) {
   db.sessions[token] = uid
   writeLocalHybridDb(db)
   setSavedToken(token)
-  return { token, user: cleanUser(user), teams: [] }
+  const cleaned = cleanUser(user)
+  writeCachedAuth(cleaned, [])
+  return { token, user: cleaned, teams: [] }
 }
 
 export function maskEmailAddress(rawEmail) {
@@ -454,6 +581,7 @@ export async function updateAccountPassword({ newPassword }) {
 }
 
 export async function logoutAccount() {
+  clearCachedAuth()
   if (isSupabaseConfigured && supabase) {
     await supabase.auth.signOut()
     return

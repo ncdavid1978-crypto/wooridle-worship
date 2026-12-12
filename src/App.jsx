@@ -38,7 +38,14 @@ import SheetMusicRenderer from './components/SheetMusicRenderer'
 import TeamAuthModal from './components/TeamAuthModal'
 import ViewerPage from './components/ViewerPage'
 import { convertSheetImageToDigital } from './utils/aiSheetApi'
-import { fetchCurrentAuth, isSupabaseConfigured, subscribeAuthState } from './utils/authApi'
+import {
+  clearCachedAuth,
+  fetchCurrentAuth,
+  isSupabaseConfigured,
+  readCachedAuth,
+  subscribeAuthState,
+  writeCachedAuth,
+} from './utils/authApi'
 import { REMASTER_PRESETS } from './utils/sheetRemaster'
 import {
   decodeCompactPayload,
@@ -81,10 +88,10 @@ export default function App() {
   const [activeSongId, setActiveSongId] = useState(() => loadContisFromLocal()[0]?.songs?.[0]?.id || '')
   const [sharedNotice, setSharedNotice] = useState('')
 
-  // Hybrid Auth & Multi-Team State
-  const [user, setUser] = useState(null)
-  const [teams, setTeams] = useState([])
-  const [activeTeamId, setActiveTeamId] = useState('')
+  // Hybrid Auth & Multi-Team State (hydrated synchronously from localStorage cache for zero-flicker reload)
+  const [user, setUser] = useState(() => readCachedAuth().user)
+  const [teams, setTeams] = useState(() => readCachedAuth().teams)
+  const [activeTeamId, setActiveTeamId] = useState(() => readCachedAuth().teams?.[0]?.id || '')
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(() => {
     try {
       return (window.location.hash || '').includes('type=recovery')
@@ -140,21 +147,29 @@ export default function App() {
   })
 
   const touchStartRef = useRef(null)
+  const authVersionRef = useRef(0)
 
   // Load current signed-in leader/member session & teams + subscribe to Supabase Auth changes
   useEffect(() => {
+    const reqVer = authVersionRef.current
     fetchCurrentAuth()
       .then((data) => {
+        if (reqVer !== authVersionRef.current) return
         if (data?.user) {
           setUser(data.user)
           setTeams(data.teams || [])
-          if (data.teams?.[0]?.id) setActiveTeamId(data.teams[0].id)
+          if (data.teams?.[0]?.id) setActiveTeamId((prev) => prev || data.teams[0].id)
+        } else {
+          setUser(null)
+          setTeams([])
+          setActiveTeamId('')
         }
       })
       .catch(() => {})
 
     const unsubscribe = subscribeAuthState(
       (nextUser, nextTeams) => {
+        authVersionRef.current += 1
         setUser(nextUser)
         setTeams(nextTeams || [])
         if (nextTeams?.[0]?.id) setActiveTeamId((prev) => prev || nextTeams[0].id)
@@ -256,8 +271,14 @@ export default function App() {
   }, [activeConti, activeSongId])
 
   const handleAuthChange = (nextUser, nextTeams) => {
+    authVersionRef.current += 1
     setUser(nextUser)
     setTeams(nextTeams || [])
+    if (nextUser) {
+      writeCachedAuth(nextUser, nextTeams || [])
+    } else {
+      clearCachedAuth()
+    }
     if (nextTeams?.length && !nextTeams.some((t) => t.id === activeTeamId)) {
       setActiveTeamId(nextTeams[0].id)
     } else if (!nextTeams?.length) {
