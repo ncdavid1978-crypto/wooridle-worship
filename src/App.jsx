@@ -8,6 +8,7 @@ import {
   Eye,
   Home,
   Loader2,
+  Maximize2,
   Menu,
   Monitor,
   Moon,
@@ -629,6 +630,7 @@ export default function App() {
         <ViewerPage
           shareId={viewerShareId}
           previewConti={isPreviewViewer ? activeConti : null}
+          initialSongIndex={activeSongIndex >= 0 ? activeSongIndex : 0}
           user={user}
           onAuthChange={handleAuthChange}
           onOpenAuthModal={() => setTeamModalOpen(true)}
@@ -1019,6 +1021,16 @@ export default function App() {
                     ))}
                   </select>
                 </label>
+                <button
+                  id="btn-stage-viewer"
+                  type="button"
+                  className="btn-stage-viewer"
+                  onClick={() => setIsPreviewViewer(true)}
+                  title="모든 메뉴를 숨기고 악보만 전체화면으로 보기"
+                >
+                  <Maximize2 size={13} />
+                  <span>전체화면 뷰어</span>
+                </button>
                 <span className="stage-a4-chip">A4 규격</span>
               </div>
             </div>

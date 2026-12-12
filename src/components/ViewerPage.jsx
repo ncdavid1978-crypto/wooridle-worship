@@ -20,11 +20,13 @@ import {
   PenTool,
   Printer,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Sun,
   Tablet,
   User,
   Users,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
@@ -47,6 +49,7 @@ function emptyLayer() {
 export default function ViewerPage({
   shareId = null,
   previewConti = null,
+  initialSongIndex = 0,
   user,
   onAuthChange,
   onOpenAuthModal,
@@ -60,13 +63,13 @@ export default function ViewerPage({
   const [pinInput, setPinInput] = useState('')
   const [unlocking, setUnlocking] = useState(false)
 
-  // Viewer Presentation State
+  // Viewer Presentation State — starts in pure full-screen sheet mode (menus hidden)
   const [viewMode, setViewMode] = useState('sheet') // 'sheet' | 'overview'
   const [deviceView, setDeviceView] = useState('auto') // 'auto' | 'ipad' | 'spread' | 'mobile'
-  const [activeSongIdx, setActiveSongIdx] = useState(0)
+  const [activeSongIdx, setActiveSongIdx] = useState(() => Math.max(0, Number(initialSongIndex) || 0))
   const [zoom, setZoom] = useState(1)
   const [stageDark, setStageDark] = useState(false)
-  const [focusMode, setFocusMode] = useState(false)
+  const [focusMode, setFocusMode] = useState(true)
 
   // Layer Visibility & Musician's Own Personal Apple Pencil Notes (Read-only on Leader's Layer)
   const [showLeaderMarks, setShowLeaderMarks] = useState(true)
@@ -223,6 +226,7 @@ export default function ViewerPage({
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       if (e.key === 'ArrowLeft') goPrev()
       else if (e.key === 'ArrowRight') goNext()
+      else if (e.key === 'Escape') setFocusMode((f) => !f)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -244,6 +248,25 @@ export default function ViewerPage({
       if (dx < 0) goNext()
       else goPrev()
     }
+  }
+
+  const handleSheetDeskClick = (e) => {
+    if (pencilOpen && tool !== 'view') return
+    if (e.target.closest('button, select, input, textarea, a, .viewer-song-strip, .pencil-dock-wrapper')) {
+      return
+    }
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const ratioX = (e.clientX - rect.left) / rect.width
+    if (focusMode && songs.length > 1 && ratioX < 0.12) {
+      goPrev()
+      return
+    }
+    if (focusMode && songs.length > 1 && ratioX > 0.88) {
+      goNext()
+      return
+    }
+    setFocusMode((f) => !f)
   }
 
   const handlePinSubmit = (e) => {
@@ -416,7 +439,7 @@ export default function ViewerPage({
       : '완성본 뷰어 미리보기'
 
   return (
-    <div className={`viewer-shell ${stageDark ? 'stage-dark' : ''} ${focusMode ? 'focus-mode' : ''}`}>
+    <div className={`viewer-shell ${stageDark ? 'stage-dark' : ''} ${focusMode && viewMode === 'sheet' ? 'focus-mode' : ''}`}>
       {/* Slim Performance Topbar */}
       <header className="viewer-topbar no-print">
         <div className="viewer-top-left">
@@ -464,7 +487,10 @@ export default function ViewerPage({
               id="viewer-tab-overview"
               type="button"
               className={`vp-btn ${viewMode === 'overview' ? 'active' : ''}`}
-              onClick={() => setViewMode('overview')}
+              onClick={() => {
+                setViewMode('overview')
+                setFocusMode(false)
+              }}
             >
               <LayoutList size={15} />
               <span>콘티 표지</span>
@@ -562,13 +588,18 @@ export default function ViewerPage({
           </button>
 
           <button
+            id="btn-viewer-hide-menu"
             type="button"
-            className="icon-btn-subtle"
-            onClick={() => setFocusMode((f) => !f)}
-            title="악보 집중 전체화면"
-            aria-label="집중 모드 전환"
+            className="viewer-toggle-chip"
+            onClick={() => {
+              setViewMode('sheet')
+              setFocusMode((f) => !f)
+            }}
+            title="모든 메뉴를 숨기고 악보만 전체화면으로 보기"
+            aria-label="전체화면 악보 모드 전환"
           >
-            {focusMode ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+            {focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            <span>{focusMode ? '메뉴 보기' : '전체화면'}</span>
           </button>
 
           <button
@@ -583,16 +614,32 @@ export default function ViewerPage({
         </div>
       </header>
 
-      {/* Focus mode floating exit button */}
-      {focusMode && (
-        <button
-          type="button"
-          className="focus-exit-pill no-print"
-          onClick={() => setFocusMode(false)}
-        >
-          <Minimize2 size={14} />
-          <span>메뉴 다시 보기</span>
-        </button>
+      {/* Subtle corner controls when in pure full-screen sheet mode */}
+      {focusMode && viewMode === 'sheet' && (
+        <div className="focus-floating-controls no-print" role="group" aria-label="전체화면 제어">
+          <button
+            id="btn-focus-show-menu"
+            type="button"
+            className="focus-corner-btn"
+            onClick={() => setFocusMode(false)}
+            title="상단 메뉴 보기 (악보 중앙을 탭해도 열립니다)"
+          >
+            <SlidersHorizontal size={13} />
+            <span>메뉴</span>
+          </button>
+          {onBackToEditor && (
+            <button
+              id="btn-focus-exit-viewer"
+              type="button"
+              className="focus-corner-btn is-exit"
+              onClick={onBackToEditor}
+              title="편집 화면으로 나가기"
+              aria-label="편집 화면으로 나가기"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
       )}
 
       {/* MAIN VIEWER BODY */}
@@ -624,6 +671,7 @@ export default function ViewerPage({
                   onClick={() => {
                     setActiveSongIdx(idx)
                     setViewMode('sheet')
+                    setFocusMode(true)
                   }}
                 >
                   <div className="ov-song-num">{String(idx + 1).padStart(2, '0')}</div>
@@ -645,6 +693,7 @@ export default function ViewerPage({
           className="viewer-sheet-stage no-print"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
+          onClick={handleSheetDeskClick}
         >
           {/* Compact Song Strip */}
           {currentSong && !focusMode && (
