@@ -2,11 +2,9 @@ import React, { useEffect, useRef, useState } from 'react'
 import { getFallbackCssFilter, remasterSheetImageUrl } from '../utils/sheetRemaster'
 import { classifySongFormToken, parseSongFormTokens } from '../utils/songForm'
 import {
-  buildKeyTransposeMap,
   formatKeySignatureInfo,
   getDiatonicStepDiff,
   getKeySignatureStaffGlyphs,
-  getSemitoneDiff,
   transposeChord,
 } from '../utils/transpose'
 
@@ -759,9 +757,6 @@ export default function SheetMusicRenderer({
   // Imported Image Sheet Music (Search Engine / Clipboard Paste / Upload) framed cleanly to A4
   const imgFromKey = song.originalKey || song.key || 'G'
   const imgToKey = song.key || imgFromKey
-  const imgSemitones = getSemitoneDiff(imgFromKey, imgToKey)
-  const signedSemitones = imgSemitones > 6 ? imgSemitones - 12 : imgSemitones
-  const chordGuide = buildKeyTransposeMap(imgFromKey, imgToKey)
 
   return (
     <div className="a4-sheet-surface a4-image-sheet">
@@ -778,31 +773,13 @@ export default function SheetMusicRenderer({
             </div>
           </div>
           <div className="a4-image-header-right">
-            <span className="a4-pill-key">
-              Key {imgToKey}
-              {signedSemitones !== 0 ? ` (${signedSemitones > 0 ? `+${signedSemitones}` : signedSemitones})` : ''}
-            </span>
+            <span className="a4-pill-key">Key {imgToKey}</span>
             <span className="a4-pill-bpm">{song.bpm || 76} BPM</span>
           </div>
         </header>
       )}
 
       {renderSongFormStrip()}
-
-      {chordGuide.length > 0 && (
-        <div className="a4-transpose-guide" aria-label="이조 코드 변환표">
-          <span className="a4-tg-badge">
-            이조 {imgFromKey} → {imgToKey} ({signedSemitones > 0 ? `+${signedSemitones}` : signedSemitones}반음)
-          </span>
-          <div className="a4-tg-pairs">
-            {chordGuide.map((pair) => (
-              <span key={pair.from} className="a4-tg-pair">
-                {pair.from}→<strong>{pair.to}</strong>
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
 
       <RemasteredSheetImage
         song={song}
