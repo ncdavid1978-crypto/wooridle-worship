@@ -4,6 +4,7 @@
   "description": "찬양악보 · 예배 콘티 공유, 패드 애플 펜슬 필기, A4 용지 출력 웹앱",
   "start_url": "./",
   "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
   "background_color": "#efece6",
   "theme_color": "#1c1917",
   "orientation": "any",
