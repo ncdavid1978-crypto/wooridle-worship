@@ -465,7 +465,7 @@ export function eraseNearNormalizedPoint(layerData, pt, radius = 0.028) {
   })
 
   const stamps = (layerData.stamps || []).filter(
-    (s) => Math.hypot(s.x - pt.x, s.y - pt.y) > radius * 1.45
+    (s) => Math.hypot(s.x - pt.x, s.y - pt.y) > radius * 1.9
   )
 
   const texts = (layerData.texts || []).filter(

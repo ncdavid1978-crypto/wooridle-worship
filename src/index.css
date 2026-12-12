@@ -1259,38 +1259,39 @@ button {
 .sheet-stamp {
   position: absolute;
   transform: translate(-50%, -50%);
-  padding: 0.35cqw 1.15cqw;
+  padding: 0.65cqw 1.75cqw;
   border-radius: 99px;
-  font-size: clamp(6.5px, 1.45cqw, 11.5px);
-  font-weight: 700;
+  font-size: clamp(10.5px, 2.35cqw, 19px);
+  font-weight: 800;
   line-height: 1.2;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: 0 2px 5px rgba(28, 25, 23, 0.14);
+  box-shadow: 0 3px 8px rgba(28, 25, 23, 0.18);
 }
 
 .sheet-stamp.tone-accent {
   background: #fef3c7;
   color: #92400e;
-  border: 1.2px solid #f59e0b;
+  border: 1.8px solid #f59e0b;
 }
 
 .sheet-stamp.tone-teal {
   background: #ccfbf1;
   color: #115e59;
-  border: 1.2px solid #14b8a6;
+  border: 1.8px solid #14b8a6;
 }
 
 .sheet-stamp.tone-crimson {
   background: #fee2e2;
   color: #991b1b;
-  border: 1.2px solid #ef4444;
+  border: 1.8px solid #ef4444;
 }
 
 .sheet-stamp.tone-slate {
   background: #f5f5f4;
   color: #292524;
-  border: 1.2px solid #a8a29e;
+  border: 1.8px solid #a8a29e;
 }
 
 .sheet-stamp.layer-personal {
@@ -1300,13 +1301,13 @@ button {
 .sheet-text-callout {
   position: absolute;
   transform: translate(-10%, -50%);
-  padding: 0.28cqw 0.9cqw;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid currentColor;
-  font-size: clamp(6.5px, 1.4cqw, 11.5px);
+  padding: 0.45cqw 1.25cqw;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1.4px solid currentColor;
+  font-size: clamp(9.5px, 2cqw, 16px);
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.25;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -1433,11 +1434,11 @@ button {
 }
 
 .stamp-chip {
-  padding: 4px 10px;
+  padding: 6px 12px;
   border-radius: 99px;
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -5600,18 +5601,18 @@ html:-webkit-full-screen #root {
   transform: translateY(-20%);
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
-  border-radius: 5px;
-  border: 1px solid #d6d3d1;
-  background: rgba(255, 255, 255, 0.94);
+  padding: 0.45cqw 1.3cqw;
+  border-radius: 7px;
+  border: 1.6px solid #d6d3d1;
+  background: rgba(255, 255, 255, 0.95);
   color: #1c1917;
   font-family: var(--font-mono), var(--font-sans);
-  font-size: clamp(9px, 1.35cqi, 12px);
+  font-size: clamp(10.5px, 2.1cqw, 17px);
   font-weight: 800;
   line-height: 1.25;
   letter-spacing: -0.01em;
   white-space: nowrap;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
   pointer-events: none;
 }
 
