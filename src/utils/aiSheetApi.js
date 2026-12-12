@@ -47,25 +47,38 @@ export async function convertSheetImageToDigital({
   titleHint = '',
   keyHint = '',
 }) {
-  // Compress client-side to a crisp 1500px JPEG (~220KB) for sharp chord/lyric OCR without hitting 4.5MB limit
+  // Compress client-side to a crisp 1280px JPEG (~160KB) for fast upload & sharp chord/section OCR
   let preparedDataUrl = ''
   if (imageDataUrl) {
-    preparedDataUrl = await compressImageSrcForAi(imageDataUrl, 1500, 0.86)
+    preparedDataUrl = await compressImageSrcForAi(imageDataUrl, 1280, 0.82)
   } else if (imageUrl) {
-    preparedDataUrl = await compressImageSrcForAi(imageUrl, 1500, 0.86)
+    preparedDataUrl = await compressImageSrcForAi(imageUrl, 1280, 0.82)
   }
 
-  const res = await fetch(buildApiUrl('/api/convert-sheet'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      imageUrl: preparedDataUrl ? '' : imageUrl,
-      imageDataUrl: preparedDataUrl,
-      fallbackImageUrl: preparedDataUrl ? '' : fallbackImageUrl,
-      titleHint,
-      keyHint,
-    }),
-  })
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 55000)
+  let res
+  try {
+    res = await fetch(buildApiUrl('/api/convert-sheet'), {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageUrl: preparedDataUrl ? '' : imageUrl,
+        imageDataUrl: preparedDataUrl,
+        fallbackImageUrl: preparedDataUrl ? '' : fallbackImageUrl,
+        titleHint,
+        keyHint,
+      }),
+    })
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('AI 악보 분석 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.')
+    }
+    throw new Error('AI 변환 서버에 연결하지 못했습니다. 네트워크 상태를 확인해 주세요.')
+  } finally {
+    clearTimeout(timeout)
+  }
 
   const ct = (res.headers.get('content-type') || '').toLowerCase()
   if (!ct.includes('application/json')) {
@@ -77,7 +90,7 @@ export async function convertSheetImageToDigital({
     }
     if (window.location.hostname.endsWith('github.io') || res.status === 404 || res.status === 405) {
       throw new Error(
-        '현재 GitHub Pages 주소로 접속되어 있습니다. Vercel 배포 주소(https://...vercel.app)로 접속해 사용해 주세요.'
+        '현재 GitHub Pages 주소로 접속되어 있습니다. Vercel 배포 주소(https://wooridle-worship-ukjf.vercel.app)로 접속해 사용해 주세요.'
       )
     }
     const rawText = await res.text().catch(() => '')

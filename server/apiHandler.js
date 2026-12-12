@@ -1211,6 +1211,80 @@ async function discoverGeminiVisionModels(apiKey) {
 
 const CHORD_TOKEN_RE = /^[A-G][#b♯♭]?(?:maj|min|dim|aug|sus|add|m|M)?[0-9]*(?:[#b♯♭]?[0-9]+)*(?:\/[A-G][#b♯♭]?)?$/
 
+function normalizeSectionLabel(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  const lower = s.toLowerCase()
+  if (/^(intro|전주)/.test(lower)) return 'Intro'
+  if (/^(outro|후주|ending|엔딩)/.test(lower)) return 'Outro'
+  if (/^(interlude|inter|간주)/.test(lower)) return 'Interlude'
+  if (/^(pre[\s-]*chorus|pre|프리)/.test(lower)) return 'Pre-Chorus'
+  if (/^(chorus|후렴|코러스|c\b)/.test(lower)) return 'Chorus'
+  if (/^(bridge|브릿지|브리지|b\b)/.test(lower)) return 'Bridge'
+  if (/^(tag|태그|반복)/.test(lower)) return 'Tag'
+  const vMatch = s.match(/(?:verse|v|절)\s*([1-4])|([1-4])\s*절/i)
+  if (vMatch) return `Verse ${vMatch[1] || vMatch[2]}`
+  if (/^(verse|절|a\b)/i.test(lower)) return 'Verse'
+  return s.slice(0, 18)
+}
+
+function sectionLabelToShortForm(label) {
+  const s = String(label || '').trim()
+  if (s === 'Verse 1') return 'V1'
+  if (s === 'Verse 2') return 'V2'
+  if (s === 'Verse 3') return 'V3'
+  if (s === 'Verse 4') return 'V4'
+  if (s === 'Verse') return 'V1'
+  if (s === 'Pre-Chorus') return 'Pre'
+  if (s === 'Chorus') return 'C'
+  if (s === 'Bridge') return 'B'
+  if (s === 'Interlude') return 'Inter'
+  return s
+}
+
+export function extractJsonFromGeminiResponse(data) {
+  const parts = Array.isArray(data?.candidates?.[0]?.content?.parts)
+    ? data.candidates[0].content.parts
+    : []
+  // CRITICAL: Exclude thinking parts (thought: true) so stray braces in reasoning never break JSON.parse
+  const answerText = parts
+    .filter((p) => !p?.thought && typeof p?.text === 'string')
+    .map((p) => p.text)
+    .join('')
+    .trim()
+
+  if (!answerText) return null
+
+  // 1. Direct parse
+  try {
+    return JSON.parse(answerText)
+  } catch {
+    // continue
+  }
+
+  // 2. Markdown code fence ```json ... ```
+  const fenceMatch = answerText.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  if (fenceMatch) {
+    try {
+      return JSON.parse(fenceMatch[1].trim())
+    } catch {
+      // continue
+    }
+  }
+
+  // 3. Outermost { ... } slice
+  const jsonStart = answerText.indexOf('{')
+  const jsonEnd = answerText.lastIndexOf('}')
+  if (jsonStart >= 0 && jsonEnd > jsonStart) {
+    try {
+      return JSON.parse(answerText.slice(jsonStart, jsonEnd + 1))
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
 export function normalizeConvertedSheet(parsed, { titleHint = '', keyHint = '' } = {}) {
   const originalKey = normalizeMusicalKey(parsed?.originalKey, normalizeMusicalKey(keyHint, 'G'))
 
@@ -1245,13 +1319,41 @@ export function normalizeConvertedSheet(parsed, { titleHint = '', keyHint = '' }
     })
   }
 
+  const rawMarkers = Array.isArray(parsed?.sectionMarkers) ? parsed.sectionMarkers : []
+  const sectionMarkers = []
+  for (let i = 0; i < rawMarkers.length && sectionMarkers.length < 16; i++) {
+    const item = rawMarkers[i]
+    const label = normalizeSectionLabel(item?.label || item?.section)
+    if (!label) continue
+    const b = Array.isArray(item?.box_2d) && item.box_2d.length === 4 ? item.box_2d : null
+    const rawY = b ? Number(b[0]) : Number(item?.y ?? item?.ymin)
+    const rawX = b ? Number(b[1]) : Number(item?.x ?? item?.xmin ?? 40)
+    if (!Number.isFinite(rawY)) continue
+    const y = Math.max(20, Math.min(960, Math.round(rawY)))
+    const x = Math.max(10, Math.min(860, Math.round(Number.isFinite(rawX) ? rawX : 40)))
+    // Deduplicate overlapping markers with same label
+    if (sectionMarkers.some((m) => m.label === label && Math.abs(m.y - y) < 35)) continue
+    sectionMarkers.push({
+      id: `sec-${i}-${y}-${x}`,
+      label,
+      y,
+      x,
+    })
+  }
+  sectionMarkers.sort((a, b) => a.y - b.y || a.x - b.x)
+
   const chordChartText = String(parsed?.chordChartText || '')
     .replace(/\r\n/g, '\n')
     .trim()
 
-  if (chordBoxes.length === 0 && !chordChartText) {
+  if (chordBoxes.length === 0 && sectionMarkers.length === 0 && !chordChartText) {
     return null
   }
+
+  const parsedArrangement = String(parsed?.arrangement || '').trim()
+  const derivedArrangement =
+    parsedArrangement ||
+    sectionMarkers.map((m) => sectionLabelToShortForm(m.label)).join(' → ')
 
   return {
     title: String(parsed?.title || titleHint || '디지털 변환 악보').trim(),
@@ -1261,57 +1363,63 @@ export function normalizeConvertedSheet(parsed, { titleHint = '', keyHint = '' }
     key: originalKey,
     bpm: Math.max(40, Math.min(200, Math.round(Number(parsed?.bpm) || 76))),
     timeSignature: String(parsed?.timeSignature || '4/4').trim(),
-    arrangement: String(parsed?.arrangement || '').trim(),
+    arrangement: derivedArrangement,
     sheetType: 'smart-image',
     chordBoxes,
+    sectionMarkers,
     chordChartText,
     remaster: { mode: 'clean', autoCrop: false, strength: 8 },
   }
 }
 
 async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint = '', keyHint = '' } = {}) {
-  const prompt = `당신은 한국 교회 찬양팀 악보 OCR 및 코드 인식 전문가입니다.
-첨부된 악보 이미지의 내용을 **절대 창작하거나 다른 곡으로 바꾸지 말고**, 이미지에 실제로 인쇄된 내용만 100% 그대로 정확하게 읽어 JSON으로 출력하세요.
+  const prompt = `당신은 한국 교회 찬양팀 악보 OCR, 곡 구조(송폼) 분석, 코드 인식 전문가입니다.
+첨부된 악보 이미지의 내용을 **절대 창작하거나 다른 곡으로 바꾸지 말고**, 이미지에 실제로 인쇄된 내용만 정확하게 읽어 JSON으로 출력하세요.
 
 엄격한 규칙:
-1. 이미지에 실제로 적힌 제목(title), 부제(subtitle), 아티스트/작곡가(artist), 원곡 키(originalKey: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B 중 하나 — 조표와 첫/끝 코드를 보고 정확히 판별), 템포(bpm 정수), 박자(timeSignature: "4/4", "3/4", "6/8" 등)를 읽으세요.
-2. chordBoxes 배열: 오선지 위에 인쇄된 **모든 코드 기호**를 빠짐없이 찾아서 각각의 정확한 코드 문자열(예: "G", "D/F#", "Em7", "Cadd9", "A7sus4")과 이미지 내 위치 box_2d: [ymin, xmin, ymax, xmax] (0~1000 정규화 정수 좌표)를 반환하세요.
-   - 코드 기호만 정확히 감싸는 타이트한 박스로 지정하세요 (오선지나 가사는 포함하지 마세요).
-   - 조표나 제목, 가사, 숫자는 chordBoxes에 넣지 마세요.
-3. chordChartText 문자열: 이미지에 실제로 적힌 코드와 한국어 가사를 **한 글자도 지어내지 말고 그대로** [코드]가사 형식으로 전사하세요.
-   - 단락이 보이면 Verse 1, Chorus, Bridge 등 섹션명을 줄 위에 적고, 각 줄은 "[G]주 은혜 [D/F#]임을 [Em7]나는 알았네" 형식으로 작성하세요.
-   - 이미지에 없는 절이나 가사를 절대 추측해서 채워 넣지 마세요.
-4. 힌트 정보 — 제목 힌트: "${titleHint || '없음'}", 키 힌트: "${keyHint || '없음'}". 반드시 이미지에 실제 인쇄된 내용이 최우선입니다.
-5. 반드시 유효한 JSON 객체만 출력하세요.
+1. 기본 정보: 이미지에 적힌 제목(title), 부제(subtitle), 아티스트(artist), 원곡 키(originalKey: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B 중 하나 — 조표와 첫/끝 코드 기준), 템포(bpm 정수), 박자(timeSignature), 송폼(arrangement: 예 "Intro → V1 → Pre → C → B → Outro").
+2. sectionMarkers 배열 (매우 중요!): 악보의 오선지 줄을 위에서 아래로 읽으며 **Verse 1, Verse 2, Pre-Chorus, Chorus, Bridge, Intro, Interlude, Tag, Outro** 각 구간이 시작되는 정확한 위치를 찾아 반환하세요.
+   - 악보에 "Verse / Chorus / Bridge" 글자가 인쇄되어 있지 않더라도, 찬양의 가사 흐름·도돌이표·멜로디 고조·절 번호(1., 2.)를 분석해 각 구간 시작 오선지의 왼쪽 위 위치 box_2d: [ymin, xmin, ymax, xmax] (0~1000 정규화 정수)를 정확히 표시하세요.
+3. chordBoxes 배열: 오선지 위에 인쇄된 **모든 코드 기호**를 빠짐없이 찾아 코드 문자열(예: "G", "D/F#", "Em7", "Cadd9", "A7sus4")과 타이트한 위치 box_2d: [ymin, xmin, ymax, xmax] (0~1000 정수)를 반환하세요.
+   - 코드 기호만 감싸고, 제목/조표/가사/숫자는 넣지 마세요.
+4. chordChartText 문자열: 이미지에 실제로 적힌 코드와 한국어 가사를 **지어내지 말고 그대로** [코드]가사 형식으로 전사하세요. 섹션 줄(Verse 1, Chorus, Bridge 등)을 위에 적으세요.
+5. 힌트 — 제목: "${titleHint || '없음'}", 키: "${keyHint || '없음'}". 반드시 이미지 내용이 최우선입니다.
+6. 유효한 JSON 객체만 출력하세요.
 
 출력 JSON 스키마:
 {
   "title": "악보에 적힌 실제 제목",
-  "subtitle": "부제 (없으면 빈 문자열)",
-  "artist": "작곡가/찬양팀 (없으면 빈 문자열)",
+  "subtitle": "",
+  "artist": "",
   "originalKey": "G",
   "bpm": 76,
   "timeSignature": "4/4",
-  "arrangement": "Verse 1 → Chorus",
+  "arrangement": "V1 → Pre → C → B",
+  "sectionMarkers": [
+    { "label": "Verse 1", "box_2d": [175, 42, 200, 120] },
+    { "label": "Chorus", "box_2d": [465, 42, 490, 120] },
+    { "label": "Bridge", "box_2d": [720, 42, 745, 120] }
+  ],
   "chordBoxes": [
-    { "chord": "G", "box_2d": [142, 118, 165, 148] },
-    { "chord": "D/F#", "box_2d": [142, 310, 165, 365] }
+    { "chord": "G", "box_2d": [182, 118, 205, 148] },
+    { "chord": "D/F#", "box_2d": [182, 310, 205, 365] }
   ],
   "chordChartText": "Verse 1\\n[G]실제 가사 [D/F#]그대로 전사"
 }`
 
-  const primaryModels = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest']
+  // Fast GA vision model first so Vercel stays well within timeout
+  const primaryModels = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-3.8-flash']
   let models = [...primaryModels]
   let discoveredTried = false
   let lastError = 'AI 악보 분석에 실패했습니다.'
 
   const callGeminiOnce = async (model, thinkingBudget) => {
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 24000)
+    const timeout = setTimeout(() => controller.abort(), 28000)
     try {
       const generationConfig = {
         temperature: 0.05,
-        maxOutputTokens: 4096,
+        maxOutputTokens: 8192,
         responseMimeType: 'application/json',
       }
       if (thinkingBudget !== null) {
@@ -1344,7 +1452,8 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
   for (let i = 0; i < models.length; i++) {
     const model = models[i]
     try {
-      let { res, data } = await callGeminiOnce(model, 512)
+      // thinkingBudget: 0 keeps pure Vision OCR fast (2~5s) and avoids thinking-token timeouts
+      let { res, data } = await callGeminiOnce(model, 0)
       if (!res.ok && res.status === 400 && /thinking/i.test(String(data?.error?.message || ''))) {
         ;({ res, data } = await callGeminiOnce(model, null))
       }
@@ -1361,18 +1470,15 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
         continue
       }
 
-      const rawText = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || ''
-      const jsonStart = rawText.indexOf('{')
-      const jsonEnd = rawText.lastIndexOf('}')
-      if (jsonStart < 0 || jsonEnd <= jsonStart) {
+      const parsed = extractJsonFromGeminiResponse(data)
+      if (!parsed || typeof parsed !== 'object') {
         lastError = 'AI 응답에서 악보 데이터를 파싱하지 못했습니다.'
         continue
       }
 
-      const parsed = JSON.parse(rawText.slice(jsonStart, jsonEnd + 1))
       const normalized = normalizeConvertedSheet(parsed, { titleHint, keyHint })
       if (!normalized) {
-        lastError = '악보 이미지에서 코드나 가사를 충분히 인식하지 못했습니다. 더 선명한 악보 이미지로 시도해 주세요.'
+        lastError = '악보 이미지에서 구간·코드·가사를 충분히 인식하지 못했습니다. 더 선명한 악보 이미지로 시도해 주세요.'
         continue
       }
 

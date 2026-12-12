@@ -274,14 +274,16 @@ function RemasteredSheetImage({
   toKey = 'G',
   editChordsMode = false,
   onUpdateChordBoxes = null,
+  onUpdateSectionMarkers = null,
 }) {
   const primarySrc = song.imageUrl || song.originalImageUrl || song.fallbackImageUrl || ''
   const chordBoxes = Array.isArray(song.chordBoxes) ? song.chordBoxes : []
-  const hasChordBoxes = chordBoxes.length > 0 || editChordsMode
+  const sectionMarkers = Array.isArray(song.sectionMarkers) ? song.sectionMarkers : []
+  const hasOverlays = chordBoxes.length > 0 || sectionMarkers.length > 0 || editChordsMode
   const remaster = song.remaster || { mode: 'original', autoCrop: true, strength: 0 }
   const mode = remaster.mode || 'original'
-  // Keep 1:1 pixel coordinates whenever chord overlay boxes exist or are being edited
-  const autoCrop = hasChordBoxes ? false : remaster.autoCrop !== false
+  // Keep 1:1 pixel coordinates whenever chord boxes or section markers exist or are being edited
+  const autoCrop = hasOverlays ? false : remaster.autoCrop !== false
   const strength = Number(remaster.strength || 0)
 
   const frameRef = useRef(null)
@@ -483,6 +485,52 @@ function RemasteredSheetImage({
             })}
           </div>
         )}
+        {sectionMarkers.length > 0 && song.showSectionMarkers !== false && (
+          <div className="smart-section-overlay-layer" aria-label="AI 자동 분석 구간 표시">
+            {sectionMarkers.map((marker) => {
+              const bArr = Array.isArray(marker.box_2d) && marker.box_2d.length === 4 ? marker.box_2d : null
+              const y = Number.isFinite(Number(marker.y)) ? Number(marker.y) : bArr ? Number(bArr[0]) : NaN
+              const x = Number.isFinite(Number(marker.x)) ? Number(marker.x) : bArr ? Number(bArr[1]) : 28
+              if (!Number.isFinite(y)) return null
+              const topPct = Math.max(0.5, Math.min(95, y / 10))
+              const leftPct = Math.max(0.8, Math.min(82, x / 10))
+              const tone = classifySongFormToken(marker.label)
+
+              return (
+                <button
+                  key={marker.id}
+                  type="button"
+                  className={`smart-section-badge tone-${tone} ${editChordsMode ? 'is-editable' : ''}`}
+                  style={{
+                    top: `${topPct}%`,
+                    left: `${leftPct}%`,
+                  }}
+                  onClick={(e) => {
+                    if (!editChordsMode || !onUpdateSectionMarkers) return
+                    e.stopPropagation()
+                    const nextLabel = window.prompt(
+                      '구간 표시 이름을 수정하세요 (예: Verse 1, Pre-Chorus, Chorus, Bridge).\n비우고 확인을 누르면 삭제됩니다.',
+                      marker.label
+                    )
+                    if (nextLabel === null) return
+                    const trimmed = nextLabel.trim()
+                    if (!trimmed) {
+                      onUpdateSectionMarkers(sectionMarkers.filter((m) => m.id !== marker.id))
+                    } else {
+                      onUpdateSectionMarkers(
+                        sectionMarkers.map((m) => (m.id === marker.id ? { ...m, label: trimmed } : m))
+                      )
+                    }
+                  }}
+                  title={editChordsMode ? `클릭하여 구간(${marker.label}) 수정/삭제` : marker.label}
+                  tabIndex={editChordsMode ? 0 : -1}
+                >
+                  {marker.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -497,6 +545,7 @@ export default function SheetMusicRenderer({
   showHeader = true,
   editChordsMode = false,
   onUpdateChordBoxes = null,
+  onUpdateSectionMarkers = null,
 }) {
   if (!song) return null
 
@@ -787,6 +836,7 @@ export default function SheetMusicRenderer({
         toKey={imgToKey}
         editChordsMode={editChordsMode}
         onUpdateChordBoxes={onUpdateChordBoxes}
+        onUpdateSectionMarkers={onUpdateSectionMarkers}
       />
 
       {song.leaderNote && (

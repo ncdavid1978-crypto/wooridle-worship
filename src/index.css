@@ -5586,6 +5586,153 @@ html:-webkit-full-screen #root {
 }
 
 /* ==========================================================================
+   AI-Detected Section Badges (Verse / Pre-Chorus / Chorus / Bridge) & Status
+   ========================================================================== */
+.smart-section-overlay-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.smart-section-badge {
+  position: absolute;
+  transform: translateY(-20%);
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid #d6d3d1;
+  background: rgba(255, 255, 255, 0.94);
+  color: #1c1917;
+  font-family: var(--font-mono), var(--font-sans);
+  font-size: clamp(9px, 1.35cqi, 12px);
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+  pointer-events: none;
+}
+
+.smart-section-badge.is-editable {
+  pointer-events: auto;
+  cursor: pointer;
+  border-style: dashed;
+}
+
+.smart-section-badge.tone-amber {
+  background: rgba(254, 243, 199, 0.96);
+  border-color: #d97706;
+  color: #92400e;
+}
+
+.smart-section-badge.tone-teal {
+  background: rgba(204, 251, 241, 0.96);
+  border-color: #0f766e;
+  color: #115e59;
+}
+
+.smart-section-badge.tone-crimson {
+  background: rgba(254, 226, 226, 0.96);
+  border-color: #dc2626;
+  color: #991b1b;
+}
+
+.smart-section-badge.tone-slate {
+  background: rgba(241, 245, 249, 0.96);
+  border-color: #64748b;
+  color: #334155;
+}
+
+.smart-section-badge.tone-stone {
+  background: rgba(245, 245, 244, 0.96);
+  border-color: #78716c;
+  color: #44403c;
+}
+
+.ai-convert-status-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ai-convert-status-bar.is-loading {
+  background: var(--teal-soft);
+  color: var(--teal);
+  border-bottom-color: var(--teal-border);
+}
+
+.ai-convert-status-bar.is-success {
+  background: #ecfdf5;
+  color: #065f46;
+  border-bottom-color: #a7f3d0;
+}
+
+.ai-convert-status-bar.is-error {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-bottom-color: #fecaca;
+}
+
+.ai-convert-status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ai-convert-status-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-convert-status-actions button {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid currentColor;
+  background: rgba(255, 255, 255, 0.72);
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.ai-convert-status-actions .ai-status-retry-btn {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.auto-analyze-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--teal-border);
+  background: var(--teal-soft);
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.auto-analyze-checkbox input {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--teal);
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
    ISO 216 A4 Printing Engine (Default Print Format: 210mm × 297mm)
    ========================================================================== */
 .print-only-document {

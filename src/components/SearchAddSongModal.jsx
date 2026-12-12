@@ -67,6 +67,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
   const [previewDataUrl, setPreviewDataUrl] = useState('')
   const [importStatus, setImportStatus] = useState('')
   const [convertingImport, setConvertingImport] = useState(false)
+  const [autoAnalyzeOnAttach, setAutoAnalyzeOnAttach] = useState(true)
 
   // Built-in Catalog + Chord Chart Tab
   const [catalogFilter, setCatalogFilter] = useState('')
@@ -201,7 +202,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
 
   const handleInsertSingleImage = (img) => {
     const song = buildSongFromImage(img)
-    onAddSong(song)
+    onAddSong(song, { autoAnalyze: autoAnalyzeOnAttach })
     setLightboxImage(null)
     onClose()
   }
@@ -315,7 +316,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
       sheetType: 'image',
       leaderNote: importNote.trim(),
     })
-    onAddSong(song)
+    onAddSong(song, { autoAnalyze: autoAnalyzeOnAttach })
     setPreviewDataUrl('')
     setImportTitle('')
     setImageUrlInput('')
@@ -845,6 +846,18 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
                 />
               </label>
 
+              <label className="auto-analyze-checkbox">
+                <input
+                  type="checkbox"
+                  checked={autoAnalyzeOnAttach}
+                  onChange={(e) => setAutoAnalyzeOnAttach(e.target.checked)}
+                />
+                <span>
+                  <strong>첨부 즉시 AI 자동 분석</strong> — Verse · Pre-Chorus · Chorus · Bridge 구간과 코드·송폼을
+                  악보에 바로 표시합니다.
+                </span>
+              </label>
+
               <div className="modal-footer-actions">
                 <button type="button" className="btn-ghost" onClick={onClose} disabled={convertingImport}>
                   취소
@@ -855,14 +868,14 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
                   className="btn-secondary btn-ai-convert"
                   disabled={convertingImport || !previewDataUrl}
                   onClick={handleImportConvertDigital}
-                  title="AI가 악보 코드·가사·오선을 읽어 키 이조가 가능한 디지털 악보로 변환합니다"
+                  title="AI가 악보의 구간(Verse·Chorus·Bridge)과 코드를 분석해 디지털 악보로 변환합니다"
                 >
                   {convertingImport ? <Loader2 size={15} className="spin" /> : <Wand2 size={15} />}
-                  <span>{convertingImport ? '디지털 악보 변환 중...' : '디지털 악보로 변환해 추가'}</span>
+                  <span>{convertingImport ? 'AI 분석 중...' : '변환 완료 후 추가'}</span>
                 </button>
                 <button type="submit" className="btn-primary" disabled={convertingImport}>
                   <Check size={16} />
-                  <span>이미지 악보로 추가</span>
+                  <span>{autoAnalyzeOnAttach ? '첨부 & 바로 AI 분석' : '이미지 악보로 추가'}</span>
                 </button>
               </div>
             </form>
