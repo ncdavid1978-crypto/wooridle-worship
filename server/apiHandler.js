@@ -1054,19 +1054,7 @@ export async function handleApiRequest(req, res) {
 
     // AI Digital Sheet Music Conversion (Image -> Transposable 5-line Vector Sheet)
     if (req.method === 'POST' && parsed.pathname === '/api/convert-sheet') {
-      const envKeyMatch = Object.keys(process.env).find((k) =>
-        /^(?:vite_)?(?:gemini|google_generative_ai|google)(?:_api)?_key$/i.test(k.trim()) &&
-        String(process.env[k] || '').trim()
-      )
-      const rawApiKey =
-        process.env.GEMINI_API_KEY ||
-        process.env.VITE_GEMINI_API_KEY ||
-        process.env.GOOGLE_API_KEY ||
-        process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-        process.env.GEMINI_KEY ||
-        (envKeyMatch ? process.env[envKeyMatch] : '') ||
-        ''
-      const apiKey = String(rawApiKey).trim().replace(/^["']|["']$/g, '')
+      const apiKey = resolveGeminiApiKey()
       if (!apiKey) {
         sendJson(res, 503, {
           needsApiKey: true,
@@ -1089,6 +1077,33 @@ export async function handleApiRequest(req, res) {
       })
 
       sendJson(res, 200, { song })
+      return true
+    }
+
+    // Fast Lyrics-Only OCR from Sheet Music Image (for Lyrics Text & Auto PPT)
+    if (req.method === 'POST' && parsed.pathname === '/api/extract-lyrics') {
+      const apiKey = resolveGeminiApiKey()
+      if (!apiKey) {
+        sendJson(res, 503, {
+          needsApiKey: true,
+          error:
+            '이미지 악보 자동 가사 추출에는 Vercel 환경 변수 GEMINI_API_KEY가 필요합니다. 아래 입력창에 가사를 직접 붙여넣어도 바로 텍스트/PPT를 만들 수 있습니다.',
+        })
+        return true
+      }
+
+      const body = await readJsonBody(req, 15 * 1024 * 1024)
+      const imgPayload = await resolveImagePayloadForAi(body)
+      if (!imgPayload) {
+        sendJson(res, 400, { error: '가사를 추출할 악보 이미지를 불러오지 못했습니다.' })
+        return true
+      }
+
+      const result = await extractLyricsWithGemini(apiKey, imgPayload, {
+        titleHint: String(body.titleHint || '').trim(),
+      })
+
+      sendJson(res, 200, result)
       return true
     }
 
@@ -1590,6 +1605,121 @@ async function convertSheetWithGemini(apiKey, { mimeType, base64 }, { titleHint 
       return normalized
     } catch (err) {
       lastError = err?.name === 'AbortError' ? '악보 분석 시간이 초과되었습니다. 다시 시도해 주세요.' : err.message || lastError
+    }
+  }
+
+  throw new Error(lastError)
+}
+
+function resolveGeminiApiKey() {
+  const envKeyMatch = Object.keys(process.env).find(
+    (k) =>
+      /^(?:vite_)?(?:gemini|google_generative_ai|google)(?:_api)?_key$/i.test(k.trim()) &&
+      String(process.env[k] || '').trim()
+  )
+  const rawApiKey =
+    process.env.GEMINI_API_KEY ||
+    process.env.VITE_GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+    process.env.GEMINI_KEY ||
+    (envKeyMatch ? process.env[envKeyMatch] : '') ||
+    ''
+  return String(rawApiKey).trim().replace(/^["']|["']$/g, '')
+}
+
+async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint = '' } = {}) {
+  const prompt = `당신은 한국 교회 찬양팀 방송실 가사 자막 전사 전문가입니다.
+첨부된 악보 이미지에서 **실제로 인쇄된 찬양 가사만** 정확하게 추출하여 JSON으로 반환하세요.
+
+규칙:
+1. 코드(G, D/F#, Em7 등), 마디 번호, 템포, 박자, 작사/작곡가, 저작권 문구, 악보 기호는 모두 제외하고 **노래 가사만** 추출하세요.
+2. **절대 가사를 창작하거나 다른 찬양 가사로 바꾸지 말고**, 악보에 적힌 한국어/영어 가사를 있는 그대로 자연스럽게 띄어쓰기하여 전사하세요.
+3. 예배 PPT 자막으로 바로 쓰기 좋도록 자연스러운 호흡 단위(한 줄 12~24자 내외)로 줄바꿈하고, 절/후렴/브릿지 사이에는 빈 줄을 1줄 넣어 구분하세요.
+4. 구간이 구분되면 구간 시작 위에 [Verse 1], [Pre-Chorus], [Chorus], [Bridge]처럼 대괄호 구간 표기를 넣어도 됩니다.
+5. 1절과 2절 가사가 오선지 아래에 두 줄로 나란히 적혀 있으면 1절을 먼저 끝까지 적고, 빈 줄 후 2절을 이어서 정리하세요.
+6. 곡명 힌트: "${titleHint || '없음'}". 반드시 이미지에 적힌 가사가 최우선입니다.
+7. 반드시 유효한 JSON 객체만 출력하세요:
+{
+  "title": "악보에 적힌 곡 제목",
+  "lyrics": "[Verse 1]\\n첫 번째 가사 줄\\n두 번째 가사 줄\\n\\n[Chorus]\\n후렴 첫 번째 줄\\n후렴 두 번째 줄"
+}`
+
+  const primaryModels = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-3.8-flash']
+  let models = [...primaryModels]
+  let discoveredTried = false
+  let lastError = '악보 이미지에서 가사를 추출하지 못했습니다.'
+
+  const callOnce = async (model, thinkingBudget) => {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 24000)
+    try {
+      const generationConfig = {
+        temperature: 0.05,
+        maxOutputTokens: 4096,
+        responseMimeType: 'application/json',
+      }
+      if (thinkingBudget !== null) {
+        generationConfig.thinkingConfig = { thinkingBudget }
+      }
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                { inline_data: { mime_type: mimeType, data: base64 } },
+              ],
+            },
+          ],
+          generationConfig,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      return { res, data }
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]
+    try {
+      let { res, data } = await callOnce(model, 0)
+      if (!res.ok && res.status === 400 && /thinking/i.test(String(data?.error?.message || ''))) {
+        ;({ res, data } = await callOnce(model, null))
+      }
+
+      if (!res.ok) {
+        lastError = data?.error?.message || `Gemini API 오류 (${res.status})`
+        if (!discoveredTried && (res.status === 404 || /no longer available|not found/i.test(lastError))) {
+          discoveredTried = true
+          const live = await discoverGeminiVisionModels(apiKey)
+          for (const m of live) {
+            if (!models.includes(m)) models.push(m)
+          }
+        }
+        continue
+      }
+
+      const parsed = extractJsonFromGeminiResponse(data)
+      const lyrics = String(parsed?.lyrics || '')
+        .replace(/\r\n/g, '\n')
+        .trim()
+      if (!lyrics) {
+        lastError = '악보 이미지에서 가사를 찾지 못했습니다. 더 선명한 악보로 시도하거나 직접 입력해 주세요.'
+        continue
+      }
+      return {
+        title: String(parsed?.title || titleHint || '').trim(),
+        lyrics,
+      }
+    } catch (err) {
+      lastError = err?.name === 'AbortError' ? '가사 추출 시간이 초과되었습니다. 다시 시도해 주세요.' : err.message || lastError
     }
   }
 

@@ -13,6 +13,7 @@ import {
   Monitor,
   Moon,
   Plus,
+  Presentation,
   Printer,
   RotateCcw,
   Share2,
@@ -27,6 +28,7 @@ import {
 import AnnotationCanvas, { eraseNearNormalizedPoint } from './components/AnnotationCanvas'
 import ContiSidebar from './components/ContiSidebar'
 import HomePage from './components/HomePage'
+import LyricsPptModal from './components/LyricsPptModal'
 import MobileBottomNav from './components/MobileBottomNav'
 import PencilToolbar, { WORSHIP_STAMPS } from './components/PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './components/PrintView'
@@ -135,6 +137,7 @@ export default function App() {
 
   // Modals
   const [searchModalOpen, setSearchModalOpen] = useState(false)
+  const [lyricsPptModalOpen, setLyricsPptModalOpen] = useState(false)
   const [shareModalOpen, setShareModalOpen] = useState(false)
   const [printModalOpen, setPrintModalOpen] = useState(false)
   const [printOptions, setPrintOptions] = useState({
@@ -682,6 +685,12 @@ export default function App() {
         setPrintOptions={setPrintOptions}
         onExecutePrint={handleExecutePrint}
       />
+      <LyricsPptModal
+        isOpen={lyricsPptModalOpen}
+        onClose={() => setLyricsPptModalOpen(false)}
+        conti={activeConti}
+        onUpdateSong={handleUpdateSong}
+      />
       <PrintDocument conti={activeConti} activeSongId={activeSong?.id} printOptions={printOptions} />
     </>
   )
@@ -701,6 +710,7 @@ export default function App() {
           onOpenEditor={() => setActivePage('editor')}
           onOpenViewer={openPreviewViewer}
           onOpenSearch={() => setSearchModalOpen(true)}
+          onOpenLyricsPpt={() => setLyricsPptModalOpen(true)}
           onOpenShare={() => setShareModalOpen(true)}
           onOpenPrint={() => setPrintModalOpen(true)}
           onOpenTeam={() => setTeamModalOpen(true)}
@@ -860,6 +870,17 @@ export default function App() {
           >
             <Eye size={15} />
             <span>뷰어 보기</span>
+          </button>
+
+          <button
+            id="btn-topbar-lyrics-ppt"
+            type="button"
+            className="btn-secondary-sm"
+            onClick={() => setLyricsPptModalOpen(true)}
+            title="완성된 콘티의 가사만 텍스트로 추출하고 방송실용 PPT를 자동 생성합니다"
+          >
+            <Presentation size={15} />
+            <span>가사·PPT</span>
           </button>
 
           <button

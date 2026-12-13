@@ -18,6 +18,9 @@ function contiApiPlugin() {
 export default defineConfig({
   base: './',
   plugins: [react(), contiApiPlugin()],
+  optimizeDeps: {
+    include: ['pptxgenjs'],
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,

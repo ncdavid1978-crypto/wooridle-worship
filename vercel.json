@@ -4,6 +4,9 @@
   "functions": {
     "api/convert-sheet.js": {
       "maxDuration": 60
+    },
+    "api/extract-lyrics.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
