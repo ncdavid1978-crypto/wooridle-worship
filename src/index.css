@@ -4306,6 +4306,141 @@ html:-webkit-full-screen #root {
   background: #fee2e2;
 }
 
+/* Per-Conti Worship Team Share Selector (Sidebar, Home Cards & Editor Stage Bar) */
+.conti-team-share-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.conti-team-share-label,
+.home-conti-team-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.conti-team-share-row.is-shared .conti-team-share-label,
+.home-conti-team-row.is-shared .home-conti-team-label {
+  color: var(--teal);
+}
+
+.conti-team-select,
+.home-conti-team-select {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.conti-team-share-row.is-shared .conti-team-select,
+.home-conti-team-row.is-shared .home-conti-team-select {
+  border-color: var(--teal-border);
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.conti-team-readonly,
+.home-conti-team-readonly {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--teal);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conti-team-setup-btn,
+.home-conti-team-setup {
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px dashed var(--amber-border, #fcd34d);
+  background: var(--amber-soft, #fffbeb);
+  color: var(--amber-ink, #b45309);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+
+.conti-team-setup-btn:hover,
+.home-conti-team-setup:hover {
+  filter: brightness(0.97);
+}
+
+.home-conti-team-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.stage-team-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.stage-team-pill.is-shared {
+  border-color: var(--teal-border);
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.stage-team-pill select {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  max-width: 118px;
+  outline: none;
+  cursor: pointer;
+}
+
+.stage-dark .conti-team-select,
+.stage-dark .home-conti-team-select,
+.stage-dark .stage-team-pill {
+  background: #292524;
+  border-color: #44403c;
+  color: #e7e5e4;
+}
+
+.stage-dark .conti-team-share-row.is-shared .conti-team-select,
+.stage-dark .home-conti-team-row.is-shared .home-conti-team-select,
+.stage-dark .stage-team-pill.is-shared {
+  background: rgba(15, 118, 110, 0.22);
+  border-color: rgba(45, 212, 191, 0.45);
+  color: #5eead4;
+}
+
 .home-main {
   flex: 1;
   min-height: 0;

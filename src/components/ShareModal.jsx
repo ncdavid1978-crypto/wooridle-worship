@@ -35,12 +35,17 @@ export default function ShareModal({
   onOpenTeamModal,
   onOpenViewerPreview,
   onImportConti,
+  onChangeContiTeam,
 }) {
-  const activeTeam = teams.find((t) => t.id === activeTeamId) || teams[0] || null
+  const activeTeam =
+    teams.find((t) => t.id === conti?.teamId) ||
+    teams.find((t) => t.id === activeTeamId) ||
+    teams[0] ||
+    null
 
   const [accessMode, setAccessMode] = useState(activeTeam ? 'hybrid' : 'pin') // 'hybrid' | 'pin' | 'team'
   const [pin, setPin] = useState('1225')
-  const [selectedTeamId, setSelectedTeamId] = useState(activeTeam?.id || '')
+  const [selectedTeamId, setSelectedTeamId] = useState(conti?.teamId || activeTeam?.id || '')
   const [expiresInDays, setExpiresInDays] = useState(7)
   const [includePersonal, setIncludePersonal] = useState(false)
 
@@ -52,11 +57,12 @@ export default function ShareModal({
   const [copiedType, setCopiedType] = useState('')
 
   useEffect(() => {
-    if (activeTeam && !selectedTeamId) {
-      setSelectedTeamId(activeTeam.id)
-      setAccessMode('hybrid')
+    if (!isOpen) return
+    const preferredTeamId = conti?.teamId || activeTeam?.id || ''
+    if (preferredTeamId) {
+      setSelectedTeamId(preferredTeamId)
     }
-  }, [activeTeam, selectedTeamId])
+  }, [isOpen, conti?.id, conti?.teamId, activeTeam?.id])
 
   const handlePublish = async () => {
     if (!conti) return
@@ -205,7 +211,16 @@ export default function ShareModal({
               <div className="policy-field">
                 <label>대상 찬양팀</label>
                 {teams.length > 0 ? (
-                  <select value={selectedTeamId} onChange={(e) => setSelectedTeamId(e.target.value)}>
+                  <select
+                    value={selectedTeamId}
+                    onChange={(e) => {
+                      const nextTeamId = e.target.value
+                      setSelectedTeamId(nextTeamId)
+                      if (conti?.id && nextTeamId) {
+                        onChangeContiTeam?.(conti.id, nextTeamId)
+                      }
+                    }}
+                  >
                     {teams.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name} (승인 멤버 {t.members.filter((m) => m.status === 'approved').length}명)

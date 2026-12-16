@@ -250,7 +250,7 @@ export async function saveContisToCloud(userId, contis, activeTeamId = null) {
       ...c,
       id: targetId,
       ownerId: activeUid,
-      teamId: c.teamId || activeTeamId || null,
+      teamId: c.teamId !== undefined ? c.teamId : activeTeamId || null,
       updatedAt: c.updatedAt || nowIso,
     }
   })
@@ -268,7 +268,7 @@ export async function saveContisToCloud(userId, contis, activeTeamId = null) {
       updated_at: c.updatedAt || nowIso,
     }
     if (includeTeamId) {
-      base.team_id = c.teamId || activeTeamId || null
+      base.team_id = c.teamId !== undefined ? c.teamId : activeTeamId || null
     }
     return base
   }

@@ -4,11 +4,13 @@ import {
   ArrowUp,
   Calendar,
   FileText,
+  Lock,
   Music2,
   Plus,
   Search,
   Trash2,
   User,
+  Users,
   X,
 } from 'lucide-react'
 import { MUSICAL_KEYS } from '../utils/transpose'
@@ -17,9 +19,13 @@ export default function ContiSidebar({
   contis,
   activeConti,
   activeSongId,
+  teams = [],
+  user = null,
   onSelectConti,
   onCreateConti,
   onUpdateContiMeta,
+  onChangeContiTeam,
+  onOpenTeamModal,
   onSelectSong,
   onUpdateSong,
   onMoveSong,
@@ -31,6 +37,11 @@ export default function ContiSidebar({
   const [editingMeta, setEditingMeta] = useState(false)
 
   if (!activeConti) return null
+
+  const isReadOnlyTeamConti = Boolean(
+    user?.id && activeConti.ownerId && activeConti.ownerId !== user.id
+  )
+  const sharedTeam = teams.find((t) => t.id === activeConti.teamId) || null
 
   return (
     <aside className={`conti-sidebar no-print ${isOpenMobile ? 'mobile-open' : ''}`} aria-label="예배 콘티 목록">
@@ -96,6 +107,45 @@ export default function ContiSidebar({
               </div>
               {activeConti.theme && <p className="service-theme">{activeConti.theme}</p>}
               {activeConti.notes && <p className="service-notes">{activeConti.notes}</p>}
+
+              {/* Per-Conti Worship Team Sharing Selector */}
+              <div className={`conti-team-share-row ${sharedTeam ? 'is-shared' : ''}`}>
+                <span className="conti-team-share-label">
+                  {sharedTeam || isReadOnlyTeamConti ? <Users size={12} /> : <Lock size={12} />}
+                  <span>공유 팀</span>
+                </span>
+                {isReadOnlyTeamConti ? (
+                  <span className="conti-team-readonly">
+                    {sharedTeam?.name || '팀 공유 콘티'} (공유받음)
+                  </span>
+                ) : teams.length > 0 ? (
+                  <select
+                    id="sidebar-conti-team-select"
+                    className="conti-team-select"
+                    value={activeConti.teamId || ''}
+                    onChange={(e) => onChangeContiTeam?.(activeConti.id, e.target.value || null)}
+                    aria-label="이 콘티를 공유할 찬양팀 선택"
+                  >
+                    <option value="">🔒 나만 보기 (개인 콘티)</option>
+                    {teams.map((t) => {
+                      const approvedCount = (t.members || []).filter((m) => m.status === 'approved').length
+                      return (
+                        <option key={t.id} value={t.id}>
+                          👥 {t.name} (팀원 {approvedCount}명)
+                        </option>
+                      )
+                    })}
+                  </select>
+                ) : (
+                  <button
+                    type="button"
+                    className="conti-team-setup-btn"
+                    onClick={() => onOpenTeamModal?.()}
+                  >
+                    {user ? '찬양팀 만들고 공유하기' : '로그인 · 팀 연결하기'}
+                  </button>
+                )}
+              </div>
             </>
           ) : (
             <div className="service-meta-form">
@@ -130,6 +180,20 @@ export default function ContiSidebar({
                 onChange={(e) => onUpdateContiMeta({ notes: e.target.value })}
                 placeholder="전체 콘티 흐름 / 연결 메모"
               />
+              {!isReadOnlyTeamConti && teams.length > 0 && (
+                <select
+                  value={activeConti.teamId || ''}
+                  onChange={(e) => onChangeContiTeam?.(activeConti.id, e.target.value || null)}
+                  aria-label="공유할 찬양팀 선택"
+                >
+                  <option value="">🔒 나만 보기 (개인 콘티)</option>
+                  {teams.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      👥 {t.name}과 공유
+                    </option>
+                  ))}
+                </select>
+              )}
               <button
                 type="button"
                 className="btn-primary-sm"

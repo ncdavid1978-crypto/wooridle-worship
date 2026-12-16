@@ -6,6 +6,7 @@ import {
   Cloud,
   Download,
   Eye,
+  Lock,
   LogIn,
   Moon,
   Music2,
@@ -29,6 +30,7 @@ export default function HomePage({
   contis,
   activeConti,
   user,
+  teams = [],
   activeTeam,
   pendingCount,
   pendingRequests = [],
@@ -52,6 +54,7 @@ export default function HomePage({
   onRefreshTeams,
   onCreateConti,
   onDeleteConti,
+  onChangeContiTeam,
   onSelectContiAndOpen,
 }) {
   const menuItems = [
@@ -418,6 +421,10 @@ export default function HomePage({
               <div className="home-conti-grid">
                 {contis.map((conti) => {
                   const isSelected = activeConti?.id === conti.id
+                  const isReadOnlyTeamConti = Boolean(
+                    user?.id && conti.ownerId && conti.ownerId !== user.id
+                  )
+                  const sharedTeam = teams.find((t) => t.id === conti.teamId) || null
                   return (
                     <article
                       key={conti.id}
@@ -447,6 +454,46 @@ export default function HomePage({
                           </div>
                         )}
                       </button>
+
+                      {/* Per-Conti Worship Team Share Selector */}
+                      <div className={`home-conti-team-row ${sharedTeam ? 'is-shared' : ''}`}>
+                        <span className="home-conti-team-label">
+                          {sharedTeam || isReadOnlyTeamConti ? <Users size={12} /> : <Lock size={12} />}
+                          <span>공유 팀</span>
+                        </span>
+                        {isReadOnlyTeamConti ? (
+                          <span className="home-conti-team-readonly">
+                            {sharedTeam?.name || '팀 공유 콘티'} (공유받음)
+                          </span>
+                        ) : teams.length > 0 ? (
+                          <select
+                            className="home-conti-team-select"
+                            value={conti.teamId || ''}
+                            onChange={(e) => onChangeContiTeam?.(conti.id, e.target.value || null)}
+                            aria-label={`${conti.title} 공유할 찬양팀 선택`}
+                          >
+                            <option value="">🔒 나만 보기 (개인)</option>
+                            {teams.map((t) => {
+                              const approvedCount = (t.members || []).filter(
+                                (m) => m.status === 'approved'
+                              ).length
+                              return (
+                                <option key={t.id} value={t.id}>
+                                  👥 {t.name} ({approvedCount}명)
+                                </option>
+                              )
+                            })}
+                          </select>
+                        ) : (
+                          <button
+                            type="button"
+                            className="home-conti-team-setup"
+                            onClick={onOpenTeam}
+                          >
+                            {user ? '찬양팀 만들고 공유' : '로그인 · 팀 연결'}
+                          </button>
+                        )}
+                      </div>
 
                       <div className="home-conti-footer has-delete">
                         <button

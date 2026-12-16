@@ -495,13 +495,13 @@ export default function App() {
     if (!ownedTeam?.id) return
 
     const needsBackfill = contisRef.current.some(
-      (c) => (!c.ownerId || c.ownerId === user.id) && !c.teamId
+      (c) => (!c.ownerId || c.ownerId === user.id) && c.teamId === undefined
     )
     if (!needsBackfill) return
 
     const updated = contisRef.current.map((c) =>
-      !c.ownerId || c.ownerId === user.id
-        ? { ...c, ownerId: user.id, teamId: c.teamId || ownedTeam.id }
+      (!c.ownerId || c.ownerId === user.id) && c.teamId === undefined
+        ? { ...c, ownerId: user.id, teamId: ownedTeam.id }
         : c
     )
     const v = dirtyVersionRef.current + 1
@@ -701,7 +701,7 @@ export default function App() {
             return {
               ...updated,
               ownerId: updated.ownerId || user?.id || null,
-              teamId: updated.teamId || activeTeamIdRef.current || null,
+              teamId: updated.teamId !== undefined ? updated.teamId : activeTeamIdRef.current || null,
               updatedAt: nowIso,
             }
           }),
@@ -709,6 +709,35 @@ export default function App() {
       )
     },
     [activeConti, commitLocalContis, user?.id]
+  )
+
+  const handleChangeContiTeam = useCallback(
+    (contiId, nextTeamId) => {
+      if (!contiId) return
+      const resolvedTeamId = nextTeamId || null
+      const nowIso = new Date().toISOString()
+      commitLocalContis(
+        (prev) =>
+          prev.map((c) =>
+            c.id === contiId
+              ? {
+                  ...c,
+                  ownerId: c.ownerId || user?.id || null,
+                  teamId: resolvedTeamId,
+                  updatedAt: nowIso,
+                }
+              : c
+          ),
+        { immediate: true }
+      )
+      const chosenTeam = teams.find((t) => t.id === resolvedTeamId)
+      if (chosenTeam) {
+        setSharedNotice(`「${chosenTeam.name}」 찬양팀과 이 콘티를 실시간 공유하도록 설정했습니다.`)
+      } else {
+        setSharedNotice("이 콘티를 '나만 보기(개인 콘티)'로 설정했습니다.")
+      }
+    },
+    [commitLocalContis, teams, user?.id]
   )
 
   const handleCreateConti = () => {
@@ -1081,6 +1110,7 @@ export default function App() {
         onOpenTeamModal={() => setTeamModalOpen(true)}
         onOpenViewerPreview={openSharedViewer}
         onImportConti={handleImportConti}
+        onChangeContiTeam={handleChangeContiTeam}
       />
       <TeamAuthModal
         isOpen={teamModalOpen}
@@ -1126,6 +1156,7 @@ export default function App() {
           contis={contis}
           activeConti={activeConti}
           user={user}
+          teams={teams}
           activeTeam={activeTeam}
           pendingCount={pendingCount}
           pendingRequests={pendingRequests}
@@ -1149,6 +1180,7 @@ export default function App() {
           onRefreshTeams={handleRefreshTeams}
           onCreateConti={handleCreateConti}
           onDeleteConti={handleDeleteConti}
+          onChangeContiTeam={handleChangeContiTeam}
           onSelectContiAndOpen={handleSelectContiAndOpen}
         />
         {sharedOverlays}
@@ -1422,6 +1454,8 @@ export default function App() {
           contis={contis}
           activeConti={activeConti}
           activeSongId={activeSong?.id}
+          teams={teams}
+          user={user}
           onSelectConti={(id) => {
             setActiveContiId(id)
             const found = contis.find((c) => c.id === id)
@@ -1429,6 +1463,8 @@ export default function App() {
           }}
           onCreateConti={handleCreateConti}
           onUpdateContiMeta={(patch) => updateActiveConti(patch)}
+          onChangeContiTeam={handleChangeContiTeam}
+          onOpenTeamModal={() => setTeamModalOpen(true)}
           onSelectSong={setActiveSongId}
           onUpdateSong={handleUpdateSong}
           onMoveSong={handleMoveSong}
@@ -1443,6 +1479,47 @@ export default function App() {
           onTouchStart={handleStageTouchStart}
           onTouchEnd={handleStageTouchEnd}
         >
+          {activeConti && !activeSong && (
+            <div className="song-stage-bar empty-conti-team-bar">
+              <div className="stage-song-identity">
+                <strong>{activeConti.title}</strong>
+              </div>
+              <div className="stage-quick-controls">
+                {!(user?.id && activeConti.ownerId && activeConti.ownerId !== user.id) &&
+                  (teams.length > 0 ? (
+                    <label
+                      className={`stage-team-pill ${activeConti.teamId ? 'is-shared' : ''}`}
+                      title="이 콘티를 공유할 찬양팀 선택"
+                    >
+                      <Users size={12} />
+                      <select
+                        id="editor-conti-team-select"
+                        value={activeConti.teamId || ''}
+                        onChange={(e) => handleChangeContiTeam(activeConti.id, e.target.value || null)}
+                        aria-label="이 콘티를 공유할 찬양팀 선택"
+                      >
+                        <option value="">나만 보기</option>
+                        {teams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-secondary-sm"
+                      onClick={() => setTeamModalOpen(true)}
+                    >
+                      <Users size={13} />
+                      <span>찬양팀 연결 · 공유</span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
+
           {activeSong && (
             <div className="song-stage-bar">
               <div className="stage-nav-group">
@@ -1475,6 +1552,30 @@ export default function App() {
               </div>
 
               <div className="stage-quick-controls">
+                {!(user?.id && activeConti?.ownerId && activeConti.ownerId !== user.id) &&
+                  teams.length > 0 && (
+                    <label
+                      className={`stage-team-pill ${activeConti?.teamId ? 'is-shared' : ''}`}
+                      title="이 콘티를 실시간으로 공유할 찬양팀을 선택합니다"
+                    >
+                      <Users size={12} />
+                      <select
+                        id="editor-conti-team-select"
+                        value={activeConti?.teamId || ''}
+                        onChange={(e) =>
+                          activeConti?.id && handleChangeContiTeam(activeConti.id, e.target.value || null)
+                        }
+                        aria-label="이 콘티를 공유할 찬양팀 선택"
+                      >
+                        <option value="">나만 보기</option>
+                        {teams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 <button
                   id="btn-toggle-songform"
                   type="button"
