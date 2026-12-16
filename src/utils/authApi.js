@@ -2,11 +2,235 @@ import { buildApiUrl, isSupabaseConfigured, supabase } from './supabaseClient'
 
 const AUTH_TOKEN_KEY = 'selah_auth_token_v1'
 const AUTH_CACHE_KEY = 'wooridle_auth_cache_v1'
+const SAVED_CRED_KEY = 'wooridle_saved_login_v1'
+const CRED_IDB_NAME = 'wooridle_auth_vault_v1'
+const CRED_IDB_STORE = 'kv'
+const CRED_XOR_SALT = 'WooridleWorship#2026!AutoLogin'
 const PIN_CACHE_KEY = 'selah_share_pins_v1'
 const VIEWER_NOTES_KEY = 'selah_viewer_personal_notes_v1'
 const LOCAL_DB_KEY = 'selah_hybrid_local_db_v1'
 
 export { isSupabaseConfigured }
+
+function encodeVaultString(plain) {
+  try {
+    const bytes = new TextEncoder().encode(String(plain || ''))
+    const keyBytes = new TextEncoder().encode(CRED_XOR_SALT)
+    const out = new Uint8Array(bytes.length)
+    for (let i = 0; i < bytes.length; i++) {
+      out[i] = bytes[i] ^ keyBytes[i % keyBytes.length]
+    }
+    let bin = ''
+    for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i])
+    return btoa(bin)
+  } catch {
+    return ''
+  }
+}
+
+function decodeVaultString(encoded) {
+  try {
+    if (!encoded) return ''
+    const bin = atob(String(encoded))
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    const keyBytes = new TextEncoder().encode(CRED_XOR_SALT)
+    const out = new Uint8Array(bytes.length)
+    for (let i = 0; i < bytes.length; i++) {
+      out[i] = bytes[i] ^ keyBytes[i % keyBytes.length]
+    }
+    return new TextDecoder().decode(out)
+  } catch {
+    return ''
+  }
+}
+
+function openVaultDb() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') {
+      resolve(null)
+      return
+    }
+    try {
+      const req = indexedDB.open(CRED_IDB_NAME, 1)
+      req.onupgradeneeded = () => {
+        const db = req.result
+        if (!db.objectStoreNames.contains(CRED_IDB_STORE)) {
+          db.createObjectStore(CRED_IDB_STORE)
+        }
+      }
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => resolve(null)
+    } catch {
+      resolve(null)
+    }
+  })
+}
+
+async function writeVaultIdb(value) {
+  const db = await openVaultDb()
+  if (!db) return
+  await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(CRED_IDB_STORE, 'readwrite')
+      const store = tx.objectStore(CRED_IDB_STORE)
+      if (value) store.put(value, SAVED_CRED_KEY)
+      else store.delete(SAVED_CRED_KEY)
+      tx.oncomplete = () => {
+        db.close()
+        resolve()
+      }
+      tx.onerror = () => {
+        db.close()
+        resolve()
+      }
+    } catch {
+      try {
+        db.close()
+      } catch {
+        // ignore
+      }
+      resolve()
+    }
+  })
+}
+
+async function readVaultIdb() {
+  const db = await openVaultDb()
+  if (!db) return null
+  return await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(CRED_IDB_STORE, 'readonly')
+      const req = tx.objectStore(CRED_IDB_STORE).get(SAVED_CRED_KEY)
+      req.onsuccess = () => {
+        db.close()
+        resolve(req.result || null)
+      }
+      req.onerror = () => {
+        db.close()
+        resolve(null)
+      }
+    } catch {
+      try {
+        db.close()
+      } catch {
+        // ignore
+      }
+      resolve(null)
+    }
+  })
+}
+
+function parseVaultPayload(raw) {
+  if (!raw) return null
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    const email = String(parsed?.email || '').trim().toLowerCase()
+    const password = decodeVaultString(parsed?.p || '')
+    if (!email) return null
+    return {
+      email,
+      password,
+      autoLogin: parsed?.autoLogin !== false,
+      pausedByLogout: Boolean(parsed?.pausedByLogout),
+      savedAt: parsed?.savedAt || 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function readSavedCredentials() {
+  try {
+    return parseVaultPayload(localStorage.getItem(SAVED_CRED_KEY))
+  } catch {
+    return null
+  }
+}
+
+export async function readSavedCredentialsAsync() {
+  const fromLocal = readSavedCredentials()
+  if (fromLocal?.email) return fromLocal
+  const fromIdb = parseVaultPayload(await readVaultIdb())
+  if (fromIdb?.email) {
+    try {
+      localStorage.setItem(
+        SAVED_CRED_KEY,
+        JSON.stringify({
+          email: fromIdb.email,
+          p: encodeVaultString(fromIdb.password),
+          autoLogin: fromIdb.autoLogin,
+          pausedByLogout: fromIdb.pausedByLogout,
+          savedAt: fromIdb.savedAt || Date.now(),
+        })
+      )
+    } catch {
+      // ignore
+    }
+    return fromIdb
+  }
+  return null
+}
+
+export function saveLoginCredentials({ email, password, autoLogin = true, pausedByLogout = false, name = '' }) {
+  const cleanEmail = String(email || '').trim().toLowerCase()
+  const cleanPassword = String(password || '')
+  if (!cleanEmail || !cleanPassword) return
+
+  const payload = {
+    email: cleanEmail,
+    p: encodeVaultString(cleanPassword),
+    autoLogin: Boolean(autoLogin),
+    pausedByLogout: Boolean(pausedByLogout),
+    savedAt: Date.now(),
+  }
+  const serialized = JSON.stringify(payload)
+  try {
+    localStorage.setItem(SAVED_CRED_KEY, serialized)
+  } catch {
+    // ignore
+  }
+  writeVaultIdb(serialized).catch(() => {})
+
+  // Also notify native browser Password Manager / Credential Management API when available
+  try {
+    if (
+      typeof window !== 'undefined' &&
+      'PasswordCredential' in window &&
+      navigator.credentials &&
+      typeof navigator.credentials.store === 'function'
+    ) {
+      const cred = new window.PasswordCredential({
+        id: cleanEmail,
+        password: cleanPassword,
+        name: String(name || cleanEmail),
+      })
+      navigator.credentials.store(cred).catch(() => {})
+    }
+  } catch {
+    // ignore unsupported browsers (e.g., iOS Safari relies on native form autocomplete)
+  }
+}
+
+export function clearSavedCredentials() {
+  try {
+    localStorage.removeItem(SAVED_CRED_KEY)
+  } catch {
+    // ignore
+  }
+  writeVaultIdb(null).catch(() => {})
+}
+
+export function pauseAutoLoginAfterLogout() {
+  const existing = readSavedCredentials()
+  if (!existing?.email || !existing?.password) return
+  saveLoginCredentials({
+    email: existing.email,
+    password: existing.password,
+    autoLogin: existing.autoLogin,
+    pausedByLogout: true,
+  })
+}
 
 export function readCachedAuth() {
   try {
@@ -215,6 +439,10 @@ export function subscribeAuthState(callback, onPasswordRecovery = null) {
     }
     if (!session?.user) {
       if (event === 'INITIAL_SESSION') {
+        const saved = readSavedCredentials()
+        if (saved?.autoLogin && !saved.pausedByLogout && saved.email && saved.password) {
+          return
+        }
         clearCachedAuth()
         callback(null, [])
       }
@@ -295,6 +523,32 @@ function cleanUser(u) {
 }
 
 // ==================== HYBRID AUTH & TEAM ACTIONS ====================
+let autoLoginInFlight = null
+
+async function trySilentAutoLogin() {
+  if (autoLoginInFlight) return autoLoginInFlight
+  autoLoginInFlight = (async () => {
+    const saved = await readSavedCredentialsAsync()
+    if (!saved?.autoLogin || saved.pausedByLogout || !saved.email || !saved.password) {
+      return null
+    }
+    try {
+      const res = await loginEmail({
+        email: saved.email,
+        password: saved.password,
+        remember: true,
+      })
+      return res?.user ? res : null
+    } catch {
+      pauseAutoLoginAfterLogout()
+      return null
+    } finally {
+      autoLoginInFlight = null
+    }
+  })()
+  return autoLoginInFlight
+}
+
 export async function fetchCurrentAuth() {
   if (isSupabaseConfigured && supabase) {
     // Read persisted localStorage session first (auto-refreshes token cleanly without forcing network-only logout)
@@ -315,6 +569,10 @@ export async function fetchCurrentAuth() {
       if (cached.user) return cached
     }
 
+    // Automatic silent re-login if user saved ID & password for auto-login
+    const autoSignedIn = await trySilentAutoLogin()
+    if (autoSignedIn?.user) return autoSignedIn
+
     clearCachedAuth()
     return { user: null, teams: [] }
   }
@@ -331,7 +589,6 @@ export async function fetchCurrentAuth() {
     }
     const cached = readCachedAuth()
     if (cached.user) return cached
-    return { user: null, teams: [] }
   }
 
   if (token) {
@@ -353,34 +610,55 @@ export async function fetchCurrentAuth() {
     writeCachedAuth(cleaned, teams)
     return { user: cleaned, teams }
   }
+
+  // Automatic silent re-login if user saved ID & password for auto-login
+  const autoSignedIn = await trySilentAutoLogin()
+  if (autoSignedIn?.user) return autoSignedIn
+
   return { user: null, teams: [] }
 }
 
-export async function loginEmail({ email, password }) {
+export async function loginEmail({ email, password, remember = true }) {
+  const cleanEmail = String(email || '').trim().toLowerCase()
+  const persistCreds = (userObj) => {
+    if (remember) {
+      saveLoginCredentials({
+        email: cleanEmail,
+        password,
+        autoLogin: true,
+        pausedByLogout: false,
+        name: userObj?.name || '',
+      })
+    } else {
+      clearSavedCredentials()
+    }
+  }
+
   if (isSupabaseConfigured && supabase) {
-    const cleanEmail = String(email || '').trim().toLowerCase()
     const { data, error } = await supabase.auth.signInWithPassword({
       email: cleanEmail,
       password,
     })
     if (error) throw new Error(mapSupabaseError(error, '로그인에 실패했습니다.'))
-    return await hydrateSupabaseUser(data.user)
+    const hydrated = await hydrateSupabaseUser(data.user)
+    persistCreds(hydrated.user)
+    return hydrated
   }
 
   const r = await tryApiJson('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email: cleanEmail, password }),
   })
   if (!r.fallback) {
     if (!r.ok) throw new Error(r.data?.error || '로그인에 실패했습니다.')
     setSavedToken(r.data.token)
     writeCachedAuth(r.data.user, r.data.teams || [])
+    persistCreds(r.data.user)
     return r.data
   }
 
   const db = readLocalHybridDb()
-  const cleanEmail = String(email || '').trim().toLowerCase()
   const user = Object.values(db.users).find((u) => u.email === cleanEmail && u.password === password)
   if (!user) throw new Error('이메일 또는 비밀번호가 올바르지 않습니다.')
   const token = `loc-tok-${Date.now().toString(36)}`
@@ -390,15 +668,30 @@ export async function loginEmail({ email, password }) {
   const cleaned = cleanUser(user)
   const teams = getLocalUserTeams(db, user.id)
   writeCachedAuth(cleaned, teams)
+  persistCreds(cleaned)
   return { token, user: cleaned, teams }
 }
 
-export async function registerEmail({ name, email, password }) {
+export async function registerEmail({ name, email, password, remember = true }) {
   const cleanName = String(name || '').trim()
   const cleanEmail = String(email || '').trim().toLowerCase()
 
   if (!cleanName || !cleanEmail || String(password || '').length < 6) {
     throw new Error('이름, 이메일, 비밀번호(6자 이상)를 정확히 입력해 주세요.')
+  }
+
+  const persistCreds = () => {
+    if (remember) {
+      saveLoginCredentials({
+        email: cleanEmail,
+        password,
+        autoLogin: true,
+        pausedByLogout: false,
+        name: cleanName,
+      })
+    } else {
+      clearSavedCredentials()
+    }
   }
 
   if (isSupabaseConfigured && supabase) {
@@ -413,6 +706,15 @@ export async function registerEmail({ name, email, password }) {
 
     // If email confirmation is required, session will be null until confirmed
     if (!data.session) {
+      if (remember) {
+        saveLoginCredentials({
+          email: cleanEmail,
+          password,
+          autoLogin: true,
+          pausedByLogout: true,
+          name: cleanName,
+        })
+      }
       return {
         user: null,
         teams: [],
@@ -422,6 +724,7 @@ export async function registerEmail({ name, email, password }) {
 
     const user = mapSupabaseUser(data.user, cleanName)
     writeCachedAuth(user, [])
+    persistCreds()
     return { user, teams: [] }
   }
 
@@ -434,6 +737,7 @@ export async function registerEmail({ name, email, password }) {
     if (!r.ok) throw new Error(r.data?.error || '회원가입에 실패했습니다.')
     setSavedToken(r.data.token)
     writeCachedAuth(r.data.user, r.data.teams || [])
+    persistCreds()
     return r.data
   }
 
@@ -450,6 +754,7 @@ export async function registerEmail({ name, email, password }) {
   setSavedToken(token)
   const cleaned = cleanUser(user)
   writeCachedAuth(cleaned, [])
+  persistCreds()
   return { token, user: cleaned, teams: [] }
 }
 
@@ -536,6 +841,15 @@ export async function requestPasswordReset({ email, name = '', newPassword = '' 
   })
   if (!r.fallback) {
     if (!r.ok) throw new Error(r.data?.error || '비밀번호 재설정에 실패했습니다.')
+    const saved = readSavedCredentials()
+    if (saved?.email === cleanEmail) {
+      saveLoginCredentials({
+        email: cleanEmail,
+        password: newPassword,
+        autoLogin: saved.autoLogin,
+        pausedByLogout: true,
+      })
+    }
     return { mode: 'direct-reset', email: cleanEmail }
   }
 
@@ -550,6 +864,15 @@ export async function requestPasswordReset({ email, name = '', newPassword = '' 
   }
   user.password = String(newPassword)
   writeLocalHybridDb(db)
+  const saved = readSavedCredentials()
+  if (saved?.email === cleanEmail) {
+    saveLoginCredentials({
+      email: cleanEmail,
+      password: newPassword,
+      autoLogin: saved.autoLogin,
+      pausedByLogout: true,
+    })
+  }
   return { mode: 'direct-reset', email: cleanEmail }
 }
 
@@ -557,6 +880,18 @@ export async function updateAccountPassword({ newPassword }) {
   const pw = String(newPassword || '')
   if (pw.length < 6) {
     throw new Error('새 비밀번호는 6자 이상으로 입력해 주세요.')
+  }
+
+  const syncSavedPassword = (targetEmail) => {
+    const saved = readSavedCredentials()
+    if (saved?.autoLogin && targetEmail && saved.email === String(targetEmail).trim().toLowerCase()) {
+      saveLoginCredentials({
+        email: saved.email,
+        password: pw,
+        autoLogin: true,
+        pausedByLogout: false,
+      })
+    }
   }
 
   if (isSupabaseConfigured && supabase) {
@@ -567,7 +902,9 @@ export async function updateAccountPassword({ newPassword }) {
     if (window.location.hash && window.location.hash.includes('type=recovery')) {
       window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`)
     }
-    return await fetchCurrentAuth()
+    const authRes = await fetchCurrentAuth()
+    syncSavedPassword(authRes?.user?.email)
+    return authRes
   }
 
   const db = readLocalHybridDb()
@@ -577,11 +914,18 @@ export async function updateAccountPassword({ newPassword }) {
   }
   user.password = pw
   writeLocalHybridDb(db)
+  syncSavedPassword(user.email)
   return { user: cleanUser(user), teams: getLocalUserTeams(db, user.id) }
 }
 
-export async function logoutAccount() {
+export async function logoutAccount({ forgetSaved = false } = {}) {
   clearCachedAuth()
+  if (forgetSaved) {
+    clearSavedCredentials()
+  } else {
+    pauseAutoLoginAfterLogout()
+  }
+
   if (isSupabaseConfigured && supabase) {
     await supabase.auth.signOut()
     return

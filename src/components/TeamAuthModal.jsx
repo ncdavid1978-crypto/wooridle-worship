@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   Check,
@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import {
+  clearSavedCredentials,
   createTeam,
   findAccountEmailByName,
   isSupabaseConfigured,
@@ -26,6 +27,7 @@ import {
   loginEmail,
   logoutAccount,
   manageTeamMember,
+  readSavedCredentials,
   registerEmail,
   requestPasswordReset,
   updateAccountPassword,
@@ -54,8 +56,13 @@ export default function TeamAuthModal({
   onPasswordRecoveryDone = null,
 }) {
   const [authTab, setAuthTab] = useState('login') // 'login' | 'register' | 'find-id' | 'reset-password'
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  const [email, setEmail] = useState(() => readSavedCredentials()?.email || '')
+  const [password, setPassword] = useState(() => readSavedCredentials()?.password || '')
+  const [rememberLogin, setRememberLogin] = useState(() => {
+    const saved = readSavedCredentials()
+    return saved ? saved.autoLogin !== false : true
+  })
+  const [hasSavedCreds, setHasSavedCreds] = useState(() => Boolean(readSavedCredentials()?.email))
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -78,6 +85,17 @@ export default function TeamAuthModal({
   const [joinInstrument, setJoinInstrument] = useState('건반')
   const [copiedCode, setCopiedCode] = useState('')
 
+  useEffect(() => {
+    if (!isOpen) return
+    const saved = readSavedCredentials()
+    setHasSavedCreds(Boolean(saved?.email))
+    if (!user && saved?.email) {
+      setEmail((prev) => prev || saved.email)
+      setPassword((prev) => prev || saved.password || '')
+      setRememberLogin(saved.autoLogin !== false)
+    }
+  }, [isOpen, user])
+
   if (!isOpen) return null
 
   const activeTeam = teams.find((t) => t.id === activeTeamId) || teams[0] || null
@@ -91,6 +109,15 @@ export default function TeamAuthModal({
     if (nextTab !== 'reset-password') setResetEmailSentTo('')
   }
 
+  const handleClearSavedLogin = () => {
+    clearSavedCredentials()
+    setHasSavedCreds(false)
+    setEmail('')
+    setPassword('')
+    setRememberLogin(false)
+    setNotice('이 기기에 저장된 아이디·비밀번호를 삭제했습니다.')
+  }
+
   const handleAuthSubmit = async (e) => {
     e.preventDefault()
     setBusy(true)
@@ -99,8 +126,9 @@ export default function TeamAuthModal({
     try {
       const data =
         authTab === 'login'
-          ? await loginEmail({ email, password })
-          : await registerEmail({ name, email, password })
+          ? await loginEmail({ email, password, remember: rememberLogin })
+          : await registerEmail({ name, email, password, remember: rememberLogin })
+      setHasSavedCreds(Boolean(rememberLogin))
       if (data?.needsEmailConfirmation) {
         setNotice('가입 인증 메일을 보냈습니다. 메일함에서 인증 링크를 누른 뒤 로그인해 주세요.')
         setAuthTab('login')
@@ -108,8 +136,10 @@ export default function TeamAuthModal({
         return
       }
       onAuthChange(data.user, data.teams)
-      setEmail('')
-      setPassword('')
+      if (!rememberLogin) {
+        setEmail('')
+        setPassword('')
+      }
       setName('')
     } catch (err) {
       setError(err.message)
@@ -206,6 +236,17 @@ export default function TeamAuthModal({
     onAuthChange(null, [])
     setAuthTab('login')
     setChangePwOpen(false)
+    const saved = readSavedCredentials()
+    if (saved?.email) {
+      setEmail(saved.email)
+      setPassword(saved.password || '')
+      setRememberLogin(saved.autoLogin !== false)
+      setHasSavedCreds(true)
+    } else {
+      setEmail('')
+      setPassword('')
+      setHasSavedCreds(false)
+    }
     setNotice('')
   }
 
@@ -374,12 +415,15 @@ export default function TeamAuthModal({
 
                   {notice && <div className="team-notice-pill">{notice}</div>}
 
-                  <form className="import-form" onSubmit={handleAuthSubmit}>
+                  <form id="auth-login-form" className="import-form" autoComplete="on" onSubmit={handleAuthSubmit}>
                     {authTab === 'register' && (
                       <label className="full-width-field">
                         <span>이름 (예: 홍길동 인도자)</span>
                         <input
+                          id="auth-name"
+                          name="name"
                           type="text"
+                          autoComplete="name"
                           required
                           value={name}
                           onChange={(e) => setName(e.target.value)}
@@ -390,7 +434,13 @@ export default function TeamAuthModal({
                     <label className="full-width-field">
                       <span>이메일 (아이디)</span>
                       <input
+                        id="auth-email"
+                        name="username"
                         type="email"
+                        inputMode="email"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        autoCorrect="off"
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
@@ -400,7 +450,10 @@ export default function TeamAuthModal({
                     <label className="full-width-field">
                       <span>비밀번호 (6자 이상)</span>
                       <input
+                        id="auth-password"
+                        name="password"
                         type="password"
+                        autoComplete={authTab === 'login' ? 'current-password' : 'new-password'}
                         required
                         minLength={6}
                         value={password}
@@ -408,6 +461,30 @@ export default function TeamAuthModal({
                         placeholder="6자 이상 입력"
                       />
                     </label>
+                    <div className="auth-remember-row">
+                      <label className="auth-remember-check">
+                        <input
+                          id="chk-remember-login"
+                          type="checkbox"
+                          checked={rememberLogin}
+                          onChange={(e) => setRememberLogin(e.target.checked)}
+                        />
+                        <span>
+                          <strong>아이디·비밀번호 자동 저장 &amp; 자동 로그인</strong>
+                          <em>다시 접속할 때 자동으로 로그인됩니다</em>
+                        </span>
+                      </label>
+                      {hasSavedCreds && authTab === 'login' && (
+                        <button
+                          type="button"
+                          id="btn-clear-saved-login"
+                          className="auth-clear-saved-btn"
+                          onClick={handleClearSavedLogin}
+                        >
+                          저장 정보 삭제
+                        </button>
+                      )}
+                    </div>
                     {error && <p className="error-text">{error}</p>}
                     <button type="submit" className="btn-primary" disabled={busy}>
                       <LogIn size={16} />
@@ -672,6 +749,26 @@ export default function TeamAuthModal({
                   </button>
                 </div>
               </div>
+
+              {hasSavedCreds && (
+                <div className="auto-login-status-row">
+                  <span>
+                    <Check size={13} /> 이 기기에 <strong>아이디·비밀번호 자동 로그인</strong>이 켜져 있습니다.
+                  </span>
+                  <button
+                    type="button"
+                    className="auth-clear-saved-btn"
+                    onClick={() => {
+                      clearSavedCredentials()
+                      setHasSavedCreds(false)
+                      setRememberLogin(false)
+                      setNotice('이 기기의 자동 로그인 저장 정보를 해제했습니다.')
+                    }}
+                  >
+                    자동 로그인 해제
+                  </button>
+                </div>
+              )}
 
               {changePwOpen && (
                 <form className="mini-card-form change-pw-card" onSubmit={handleSaveNewPassword}>
