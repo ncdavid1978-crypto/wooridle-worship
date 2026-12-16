@@ -39,6 +39,50 @@ Chorus
 [G]할렐루 [D/F#]야 주 [Em7]이름 높 [Bm7]이리
 [C]영원토 [G/B]록 주 [Am7]만 찬 [D7]양하 [G]리`
 
+function compressSheetDataUrl(rawDataUrl, maxDim = 1600, quality = 0.85) {
+  return new Promise((resolve) => {
+    if (!rawDataUrl || !String(rawDataUrl).startsWith('data:image/')) {
+      resolve(rawDataUrl || '')
+      return
+    }
+    const img = new Image()
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width
+        const h = img.naturalHeight || img.height
+        if (!w || !h) {
+          resolve(rawDataUrl)
+          return
+        }
+        // Keep small already-lightweight images untouched
+        if (w <= maxDim && h <= maxDim && rawDataUrl.length < 280000) {
+          resolve(rawDataUrl)
+          return
+        }
+        const scale = Math.min(1, maxDim / Math.max(w, h))
+        const cw = Math.max(1, Math.round(w * scale))
+        const ch = Math.max(1, Math.round(h * scale))
+        const canvas = document.createElement('canvas')
+        canvas.width = cw
+        canvas.height = ch
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          resolve(rawDataUrl)
+          return
+        }
+        ctx.fillStyle = '#FFFFFF'
+        ctx.fillRect(0, 0, cw, ch)
+        ctx.drawImage(img, 0, 0, cw, ch)
+        resolve(canvas.toDataURL('image/jpeg', quality))
+      } catch {
+        resolve(rawDataUrl)
+      }
+    }
+    img.onerror = () => resolve(rawDataUrl)
+    img.src = rawDataUrl
+  })
+}
+
 export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSongs }) {
   const [activeTab, setActiveTab] = useState('search')
   const [query, setQuery] = useState('')
@@ -163,11 +207,12 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
           const file = item.getAsFile()
           if (file) {
             const reader = new FileReader()
-            reader.onload = () => {
-              setPreviewDataUrl(String(reader.result || ''))
+            reader.onload = async () => {
+              const optimized = await compressSheetDataUrl(String(reader.result || ''))
+              setPreviewDataUrl(optimized)
               setActiveTab('import')
               if (!importTitle && query.trim()) setImportTitle(query.trim())
-              setImportStatus('클립보드에서 악보 이미지를 붙여넣었습니다! 아래 [콘티에 추가]를 누르세요.')
+              setImportStatus('클립보드에서 악보 이미지를 붙여넣었습니다! 아래 [악보 추가]를 누르세요.')
             }
             reader.readAsDataURL(file)
             e.preventDefault()
@@ -266,8 +311,9 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
     const file = e.target.files?.[0]
     if (!file) return
     const reader = new FileReader()
-    reader.onload = () => {
-      setPreviewDataUrl(String(reader.result || ''))
+    reader.onload = async () => {
+      const optimized = await compressSheetDataUrl(String(reader.result || ''))
+      setPreviewDataUrl(optimized)
       if (!importTitle) setImportTitle(file.name.replace(/\.[^.]+$/, ''))
       setImportStatus(`파일 "${file.name}" 불러오기 완료`)
     }
@@ -282,8 +328,9 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
         if (imgType) {
           const blob = await clip.getType(imgType)
           const reader = new FileReader()
-          reader.onload = () => {
-            setPreviewDataUrl(String(reader.result || ''))
+          reader.onload = async () => {
+            const optimized = await compressSheetDataUrl(String(reader.result || ''))
+            setPreviewDataUrl(optimized)
             if (!importTitle && query.trim()) setImportTitle(query.trim())
             setImportStatus('클립보드 악보 이미지를 가져왔습니다!')
           }

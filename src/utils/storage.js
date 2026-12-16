@@ -25,48 +25,237 @@ export function saveContisToLocal(contis) {
   }
 }
 
-// ==================== SUPABASE CLOUD CONTI SYNC ====================
-export async function loadContisFromCloud(userId) {
-  if (!isSupabaseConfigured || !supabase || !userId) return null
-  const { data, error } = await supabase
-    .from('contis')
-    .select('id, title, date, leader, theme, notes, songs, updated_at')
-    .eq('owner_id', userId)
-    .order('updated_at', { ascending: false })
+export const CONTIS_STORAGE_KEY = STORAGE_KEY
 
-  if (error || !Array.isArray(data)) return null
-  return data.map((row) => ({
+// ==================== SUPABASE CLOUD CONTI SYNC ====================
+let contisHasTeamIdColumn = true
+
+function mapCloudContiRow(row) {
+  return {
     id: row.id,
+    ownerId: row.owner_id || null,
+    teamId: row.team_id || null,
     title: row.title,
     date: row.date || '',
     leader: row.leader || '',
     theme: row.theme || '',
     notes: row.notes || '',
     songs: Array.isArray(row.songs) ? row.songs : [],
-  }))
+    updatedAt: row.updated_at || '',
+  }
 }
 
-export async function saveContisToCloud(userId, contis) {
-  if (!isSupabaseConfigured || !supabase || !userId || !Array.isArray(contis) || contis.length === 0) {
+export async function loadContisFromCloud(userId) {
+  if (!isSupabaseConfigured || !supabase || !userId) return null
+
+  if (contisHasTeamIdColumn) {
+    const { data, error } = await supabase
+      .from('contis')
+      .select('id, owner_id, team_id, title, date, leader, theme, notes, songs, updated_at')
+      .order('updated_at', { ascending: false })
+
+    if (!error && Array.isArray(data)) {
+      return data.map(mapCloudContiRow)
+    }
+
+    const msg = String(error?.message || '')
+    if (error?.code === '42703' || /team_id|column/i.test(msg)) {
+      contisHasTeamIdColumn = false
+    } else {
+      return null
+    }
+  }
+
+  const { data, error } = await supabase
+    .from('contis')
+    .select('id, owner_id, title, date, leader, theme, notes, songs, updated_at')
+    .eq('owner_id', userId)
+    .order('updated_at', { ascending: false })
+
+  if (error || !Array.isArray(data)) return null
+  return data.map(mapCloudContiRow)
+}
+
+async function syncPublishedSharesForContis(userId, ownedContis) {
+  if (!isSupabaseConfigured || !supabase || !userId || !Array.isArray(ownedContis) || ownedContis.length === 0) {
     return
   }
-  const rows = contis.map((c) => ({
-    id: c.id,
-    owner_id: userId,
-    title: c.title || '새 예배 찬양 콘티',
-    date: c.date || '',
-    leader: c.leader || '',
-    theme: c.theme || '',
-    notes: c.notes || '',
-    songs: c.songs || [],
-    updated_at: new Date().toISOString(),
-  }))
-  await supabase.from('contis').upsert(rows, { onConflict: 'id' })
+  try {
+    const { data: shareRows, error } = await supabase
+      .from('shared_contis')
+      .select('id, conti')
+      .eq('owner_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(15)
+
+    if (error || !Array.isArray(shareRows) || shareRows.length === 0) return
+
+    const byId = new Map(ownedContis.map((c) => [c.id, c]))
+    for (const row of shareRows) {
+      const contiId = row?.conti?.id
+      if (!contiId || !byId.has(contiId)) continue
+      const latest = byId.get(contiId)
+      const sanitized = {
+        ...latest,
+        songs: (latest.songs || []).map((song) => ({
+          ...song,
+          annotations: {
+            shared: song.annotations?.shared || { strokes: [], stamps: [], texts: [] },
+            personal: { strokes: [], stamps: [], texts: [] },
+          },
+        })),
+      }
+      await supabase
+        .from('shared_contis')
+        .update({ conti: sanitized })
+        .eq('id', row.id)
+        .eq('owner_id', userId)
+    }
+  } catch {
+    // Non-fatal if update policy is not enabled yet
+  }
+}
+
+export async function saveContisToCloud(userId, contis, activeTeamId = null) {
+  if (!isSupabaseConfigured || !supabase || !userId || !Array.isArray(contis)) {
+    return { ok: false, skipped: true }
+  }
+
+  // Only upsert contis owned by this user (avoid RLS errors on read-only team contis from other leaders)
+  const ownedContis = contis.filter((c) => !c.ownerId || c.ownerId === userId)
+  if (ownedContis.length === 0) {
+    return { ok: true, syncedAt: Date.now() }
+  }
+
+  const nowIso = new Date().toISOString()
+  const buildRows = (includeTeamId) =>
+    ownedContis.map((c) => {
+      const base = {
+        id: c.id,
+        owner_id: userId,
+        title: c.title || '새 예배 찬양 콘티',
+        date: c.date || '',
+        leader: c.leader || '',
+        theme: c.theme || '',
+        notes: c.notes || '',
+        songs: c.songs || [],
+        updated_at: c.updatedAt || nowIso,
+      }
+      if (includeTeamId) {
+        base.team_id = c.teamId || activeTeamId || null
+      }
+      return base
+    })
+
+  let result = await supabase
+    .from('contis')
+    .upsert(buildRows(contisHasTeamIdColumn), { onConflict: 'id' })
+
+  if (result.error && contisHasTeamIdColumn) {
+    const msg = String(result.error.message || '')
+    if (result.error.code === '42703' || /team_id|column/i.test(msg)) {
+      contisHasTeamIdColumn = false
+      result = await supabase.from('contis').upsert(buildRows(false), { onConflict: 'id' })
+    }
+  }
+
+  if (result.error) {
+    return { ok: false, error: result.error.message || '클라우드 저장에 실패했습니다.' }
+  }
+
+  // Keep any active published shared viewer links automatically in sync with latest edits
+  syncPublishedSharesForContis(userId, ownedContis).catch(() => {})
+  return { ok: true, syncedAt: Date.now() }
 }
 
 export async function deleteContiFromCloud(userId, contiId) {
   if (!isSupabaseConfigured || !supabase || !userId || !contiId) return
   await supabase.from('contis').delete().eq('id', contiId).eq('owner_id', userId)
+}
+
+export function subscribeContisUpdates(userId, onRemoteContis) {
+  if (typeof onRemoteContis !== 'function') return () => {}
+  let disposed = false
+  let inFlight = false
+
+  const triggerCloudPull = () => {
+    if (disposed || inFlight || !isSupabaseConfigured || !supabase || !userId) return
+    inFlight = true
+    loadContisFromCloud(userId)
+      .then((cloudContis) => {
+        if (!disposed && Array.isArray(cloudContis)) {
+          onRemoteContis(cloudContis, 'cloud')
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        inFlight = false
+      })
+  }
+
+  // Cross-tab instant localStorage sync (same browser/device)
+  const onStorage = (e) => {
+    if (e.key !== STORAGE_KEY || !e.newValue || disposed) return
+    try {
+      const parsed = JSON.parse(e.newValue)
+      if (Array.isArray(parsed)) {
+        onRemoteContis(parsed, 'local-tab')
+      }
+    } catch {
+      // ignore
+    }
+  }
+  window.addEventListener('storage', onStorage)
+
+  // Immediate refresh when returning to the app/tab on iPad, Phone, or PC
+  const onFocusOrVisible = () => {
+    if (document.visibilityState === 'visible') {
+      triggerCloudPull()
+    }
+  }
+  window.addEventListener('focus', onFocusOrVisible)
+  document.addEventListener('visibilitychange', onFocusOrVisible)
+
+  // Foreground sync poll every 8 seconds so edits appear automatically across all devices
+  const pollTimer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      triggerCloudPull()
+    }
+  }, 8000)
+
+  // Supabase Realtime instant push on contis changes
+  let channel = null
+  if (isSupabaseConfigured && supabase && userId && typeof supabase.channel === 'function') {
+    try {
+      channel = supabase
+        .channel(`contis-live-${userId}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'contis' },
+          () => {
+            triggerCloudPull()
+          }
+        )
+        .subscribe()
+    } catch {
+      channel = null
+    }
+  }
+
+  return () => {
+    disposed = true
+    window.removeEventListener('storage', onStorage)
+    window.removeEventListener('focus', onFocusOrVisible)
+    document.removeEventListener('visibilitychange', onFocusOrVisible)
+    window.clearInterval(pollTimer)
+    if (channel && supabase && typeof supabase.removeChannel === 'function') {
+      try {
+        supabase.removeChannel(channel)
+      } catch {
+        // ignore
+      }
+    }
+  }
 }
 
 export function decodeCompactPayload(encoded) {

@@ -189,10 +189,11 @@ begin
 end;
 $$;
 
--- 3. User Worship Contis (Cloud Sync across all devices)
+-- 3. User & Team Worship Contis (Real-time Cloud Sync across devices & approved team members)
 create table if not exists public.contis (
   id text primary key,
   owner_id uuid not null references auth.users(id) on delete cascade,
+  team_id uuid references public.teams(id) on delete set null,
   title text not null,
   date text not null default '',
   leader text not null default '',
@@ -202,13 +203,35 @@ create table if not exists public.contis (
   updated_at timestamptz not null default now()
 );
 
+alter table public.contis add column if not exists team_id uuid references public.teams(id) on delete set null;
+
 alter table public.contis enable row level security;
+
+create or replace function public.is_approved_team_member(p_team_id uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.team_members
+    where team_id = p_team_id and user_id = auth.uid() and status = 'approved'
+  );
+$$;
 
 drop policy if exists "Owners manage own contis" on public.contis;
 create policy "Owners manage own contis"
   on public.contis for all
   using (auth.uid() = owner_id)
   with check (auth.uid() = owner_id);
+
+drop policy if exists "Approved team members can view team contis" on public.contis;
+create policy "Approved team members can view team contis"
+  on public.contis for select
+  using (
+    auth.uid() = owner_id
+    or (team_id is not null and public.is_approved_team_member(team_id))
+  );
 
 -- 4. Shared Contis (PIN / Team / Hybrid / Public access)
 create table if not exists public.shared_contis (
@@ -234,6 +257,12 @@ drop policy if exists "Owners can view own shares" on public.shared_contis;
 create policy "Owners can view own shares"
   on public.shared_contis for select
   using (owner_id = auth.uid());
+
+drop policy if exists "Owners can update own shares" on public.shared_contis;
+create policy "Owners can update own shares"
+  on public.shared_contis for update
+  using (owner_id = auth.uid())
+  with check (owner_id = auth.uid());
 
 -- Secure RPC: Fetch shared conti with PIN / Team / Expiry enforcement
 create or replace function public.get_shared_conti(p_share_id text, p_pin text default '')

@@ -62,6 +62,7 @@ import {
   loadContisFromLocal,
   saveContisToCloud,
   saveContisToLocal,
+  subscribeContisUpdates,
 } from './utils/storage'
 import { MUSICAL_KEYS } from './utils/transpose'
 
@@ -219,19 +220,175 @@ export default function App() {
     })
   }, [user?.id])
 
-  // Load user's cloud contis when signed in to Supabase
+  const [syncStatus, setSyncStatus] = useState('idle') // 'idle' | 'saving' | 'synced' | 'error'
+  const contisRef = useRef(contis)
+  const activeTeamIdRef = useRef(activeTeamId)
+  const cloudHydratedRef = useRef(false)
+  const dirtyVersionRef = useRef(0)
+  const syncedVersionRef = useRef(0)
+  const lastLocalEditAtRef = useRef(0)
+  const saveTimerRef = useRef(null)
+
   useEffect(() => {
-    if (!isSupabaseConfigured || !user?.id) return
+    contisRef.current = contis
+  }, [contis])
+
+  useEffect(() => {
+    activeTeamIdRef.current = activeTeamId
+  }, [activeTeamId])
+
+  const flushContisToCloud = useCallback(
+    async (snapshotContis, targetUserId, targetVersion) => {
+      if (!isSupabaseConfigured || !targetUserId) return
+      setSyncStatus('saving')
+      try {
+        const res = await saveContisToCloud(targetUserId, snapshotContis, activeTeamIdRef.current || null)
+        if (res?.ok) {
+          syncedVersionRef.current = Math.max(syncedVersionRef.current, targetVersion)
+          setSyncStatus('synced')
+        } else if (!res?.skipped) {
+          setSyncStatus('error')
+        }
+      } catch {
+        setSyncStatus('error')
+      }
+    },
+    []
+  )
+
+  const commitLocalContis = useCallback(
+    (updater, { immediate = false } = {}) => {
+      const nextVersion = dirtyVersionRef.current + 1
+      dirtyVersionRef.current = nextVersion
+      lastLocalEditAtRef.current = Date.now()
+
+      setContis((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater
+        contisRef.current = next
+        saveContisToLocal(next)
+        if (isSupabaseConfigured && user?.id) {
+          if (saveTimerRef.current) {
+            clearTimeout(saveTimerRef.current)
+            saveTimerRef.current = null
+          }
+          if (immediate) {
+            flushContisToCloud(next, user.id, nextVersion)
+          } else {
+            setSyncStatus('saving')
+            saveTimerRef.current = setTimeout(() => {
+              saveTimerRef.current = null
+              flushContisToCloud(contisRef.current, user.id, dirtyVersionRef.current)
+            }, 250)
+          }
+        }
+        return next
+      })
+    },
+    [user?.id, flushContisToCloud]
+  )
+
+  const applyRemoteContis = useCallback((incomingContis) => {
+    if (!Array.isArray(incomingContis)) return
+    // Never overwrite in-flight local edits (wait until local save finishes + brief settle window)
+    const hasPendingLocal = dirtyVersionRef.current > syncedVersionRef.current
+    const editedJustNow = Date.now() - lastLocalEditAtRef.current < 1500
+    if (hasPendingLocal || editedJustNow) return
+
+    const prevJson = JSON.stringify(contisRef.current)
+    const nextJson = JSON.stringify(incomingContis)
+    if (prevJson === nextJson) return
+
+    contisRef.current = incomingContis
+    saveContisToLocal(incomingContis)
+    setContis(incomingContis)
+    setSyncStatus('synced')
+  }, [])
+
+  const handleManualSyncAll = useCallback(async () => {
+    if (!user?.id) return
+    setSyncStatus('saving')
+    try {
+      await handleRefreshTeams()
+      if (isSupabaseConfigured) {
+        if (dirtyVersionRef.current > syncedVersionRef.current) {
+          await flushContisToCloud(contisRef.current, user.id, dirtyVersionRef.current)
+        }
+        const cloudContis = await loadContisFromCloud(user.id)
+        if (cloudContis && cloudContis.length > 0) {
+          contisRef.current = cloudContis
+          saveContisToLocal(cloudContis)
+          setContis(cloudContis)
+        }
+        setSyncStatus('synced')
+      }
+    } catch {
+      setSyncStatus('error')
+    }
+  }, [user?.id, handleRefreshTeams, flushContisToCloud])
+
+  // Initial Cloud Conti Hydration (loads cloud FIRST so fresh devices never overwrite cloud with stale local mock contis!)
+  useEffect(() => {
+    cloudHydratedRef.current = false
+    if (!isSupabaseConfigured || !user?.id) {
+      setSyncStatus('idle')
+      return
+    }
+    let cancelled = false
     loadContisFromCloud(user.id)
       .then((cloudContis) => {
+        if (cancelled) return
+        cloudHydratedRef.current = true
         if (cloudContis && cloudContis.length > 0) {
+          contisRef.current = cloudContis
+          saveContisToLocal(cloudContis)
           setContis(cloudContis)
-          setActiveContiId(cloudContis[0].id)
-          setActiveSongId(cloudContis[0].songs?.[0]?.id || '')
+          setActiveContiId((prev) => (cloudContis.some((c) => c.id === prev) ? prev : cloudContis[0].id))
+          setSyncStatus('synced')
+        } else if (contisRef.current.length > 0) {
+          // Brand-new cloud account: seed cloud once with initial contis
+          const v = dirtyVersionRef.current + 1
+          dirtyVersionRef.current = v
+          flushContisToCloud(contisRef.current, user.id, v)
         }
       })
-      .catch(() => {})
-  }, [user?.id])
+      .catch(() => {
+        cloudHydratedRef.current = true
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [user?.id, flushContisToCloud])
+
+  // Live Conti Sync Subscription (Supabase Realtime + focus/visibility + 8s foreground poll + cross-tab storage)
+  useEffect(() => {
+    return subscribeContisUpdates(user?.id || '', (remoteContis, source) => {
+      if (source === 'cloud' && !cloudHydratedRef.current) return
+      if (remoteContis.length > 0) {
+        applyRemoteContis(remoteContis)
+      }
+    })
+  }, [user?.id, applyRemoteContis])
+
+  // Flush any pending debounced cloud save immediately when switching away or closing the iPad app
+  useEffect(() => {
+    if (!isSupabaseConfigured || !user?.id) return
+    const flushPendingNow = () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = null
+        flushContisToCloud(contisRef.current, user.id, dirtyVersionRef.current)
+      }
+    }
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') flushPendingNow()
+    }
+    window.addEventListener('pagehide', flushPendingNow)
+    document.addEventListener('visibilitychange', onVisChange)
+    return () => {
+      window.removeEventListener('pagehide', flushPendingNow)
+      document.removeEventListener('visibilitychange', onVisChange)
+    }
+  }, [user?.id, flushContisToCloud])
 
   // Handle browser back/forward between ?view=<id> and Editor
   useEffect(() => {
@@ -243,16 +400,6 @@ export default function App() {
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
-
-  // Persist contis locally (and debounced to Supabase Cloud when signed in)
-  useEffect(() => {
-    saveContisToLocal(contis)
-    if (!isSupabaseConfigured || !user?.id) return
-    const timer = setTimeout(() => {
-      saveContisToCloud(user.id, contis).catch(() => {})
-    }, 700)
-    return () => clearTimeout(timer)
-  }, [contis, user?.id])
 
   // Support legacy ?share=<id> or #share= links
   useEffect(() => {
@@ -368,43 +515,60 @@ export default function App() {
   }
 
   const handleDeleteConti = (contiId) => {
-    setContis((prev) => {
-      const next = prev.filter((c) => c.id !== contiId)
-      if (activeContiId === contiId) {
-        setActiveContiId(next[0]?.id || '')
-        setActiveSongId(next[0]?.songs?.[0]?.id || '')
-      }
-      return next
-    })
+    commitLocalContis(
+      (prev) => {
+        const next = prev.filter((c) => c.id !== contiId)
+        if (activeContiId === contiId) {
+          setActiveContiId(next[0]?.id || '')
+          setActiveSongId(next[0]?.songs?.[0]?.id || '')
+        }
+        return next
+      },
+      { immediate: true }
+    )
     if (isSupabaseConfigured && user?.id) {
       deleteContiFromCloud(user.id, contiId).catch(() => {})
     }
   }
 
   const updateActiveConti = useCallback(
-    (updater) => {
+    (updater, options = {}) => {
       if (!activeConti) return
-      setContis((prev) =>
-        prev.map((c) =>
-          c.id === activeConti.id ? (typeof updater === 'function' ? updater(c) : { ...c, ...updater }) : c
-        )
+      const nowIso = new Date().toISOString()
+      commitLocalContis(
+        (prev) =>
+          prev.map((c) => {
+            if (c.id !== activeConti.id) return c
+            const updated = typeof updater === 'function' ? updater(c) : { ...c, ...updater }
+            return {
+              ...updated,
+              ownerId: updated.ownerId || user?.id || null,
+              teamId: updated.teamId || activeTeamIdRef.current || null,
+              updatedAt: nowIso,
+            }
+          }),
+        options
       )
     },
-    [activeConti]
+    [activeConti, commitLocalContis, user?.id]
   )
 
   const handleCreateConti = () => {
     const today = new Date().toISOString().slice(0, 10)
+    const nowIso = new Date().toISOString()
     const newConti = {
       id: `conti-${Date.now()}`,
+      ownerId: user?.id || null,
+      teamId: activeTeamIdRef.current || null,
       title: '새 예배 찬양 콘티',
       date: today,
       leader: user?.name || '찬양 인도자',
       theme: '',
       notes: '',
       songs: [],
+      updatedAt: nowIso,
     }
-    setContis((prev) => [newConti, ...prev])
+    commitLocalContis((prev) => [newConti, ...prev], { immediate: true })
     setActiveContiId(newConti.id)
     setActiveSongId('')
     setActivePage('editor')
@@ -412,14 +576,14 @@ export default function App() {
   }
 
   const handleAddSong = (song) => {
-    updateActiveConti((c) => ({ ...c, songs: [...c.songs, song] }))
+    updateActiveConti((c) => ({ ...c, songs: [...c.songs, song] }), { immediate: true })
     setActiveSongId(song.id)
     setActivePage('editor')
   }
 
   const handleAddSongs = (songs) => {
     if (!songs || songs.length === 0) return
-    updateActiveConti((c) => ({ ...c, songs: [...c.songs, ...songs] }))
+    updateActiveConti((c) => ({ ...c, songs: [...c.songs, ...songs] }), { immediate: true })
     setActiveSongId(songs[0].id)
     setActivePage('editor')
   }
@@ -432,26 +596,38 @@ export default function App() {
   }
 
   const handleMoveSong = (fromIdx, toIdx) => {
-    updateActiveConti((c) => {
-      if (toIdx < 0 || toIdx >= c.songs.length) return c
-      const next = [...c.songs]
-      const [moved] = next.splice(fromIdx, 1)
-      next.splice(toIdx, 0, moved)
-      return { ...c, songs: next }
-    })
+    updateActiveConti(
+      (c) => {
+        if (toIdx < 0 || toIdx >= c.songs.length) return c
+        const next = [...c.songs]
+        const [moved] = next.splice(fromIdx, 1)
+        next.splice(toIdx, 0, moved)
+        return { ...c, songs: next }
+      },
+      { immediate: true }
+    )
   }
 
   const handleDeleteSong = (songId) => {
-    updateActiveConti((c) => ({
-      ...c,
-      songs: c.songs.filter((s) => s.id !== songId),
-    }))
+    updateActiveConti(
+      (c) => ({
+        ...c,
+        songs: c.songs.filter((s) => s.id !== songId),
+      }),
+      { immediate: true }
+    )
   }
 
   const handleImportConti = (imported) => {
     const newId = `conti-imp-${Date.now()}`
-    const normalized = { ...imported, id: newId }
-    setContis((prev) => [normalized, ...prev])
+    const normalized = {
+      ...imported,
+      id: newId,
+      ownerId: user?.id || null,
+      teamId: activeTeamIdRef.current || null,
+      updatedAt: new Date().toISOString(),
+    }
+    commitLocalContis((prev) => [normalized, ...prev], { immediate: true })
     setActiveContiId(newId)
     setActiveSongId(normalized.songs?.[0]?.id || '')
     setActivePage('editor')
@@ -796,8 +972,10 @@ export default function App() {
           pendingCount={pendingCount}
           pendingRequests={pendingRequests}
           approvalBusy={approvalBusy}
+          syncStatus={syncStatus}
           stageDark={stageDark}
           pwa={pwa}
+          onManualSync={handleManualSyncAll}
           onToggleStageDark={() => setStageDark((d) => !d)}
           onOpenEditor={() => setActivePage('editor')}
           onOpenViewer={openPreviewViewer}

@@ -143,6 +143,48 @@ export default function ViewerPage({
     }
   }, [shareId, user?.id, loadShare])
 
+  // Silently keep shared conti live-updated whenever leader adds/edits sheets (focus/visibility + 10s poll)
+  useEffect(() => {
+    if (!shareId || !shareState?.authorized) return
+    let disposed = false
+    let inFlight = false
+
+    const silentRefresh = () => {
+      if (disposed || inFlight || document.visibilityState !== 'visible') return
+      inFlight = true
+      const effectivePin = getRememberedSharePin(shareId)
+      fetchViewerShare(shareId, effectivePin)
+        .then((fresh) => {
+          if (disposed || !fresh?.authorized || !fresh?.conti) return
+          setShareState((prev) => {
+            if (!prev?.conti) return fresh
+            try {
+              if (JSON.stringify(prev.conti) === JSON.stringify(fresh.conti)) return prev
+            } catch {
+              // continue
+            }
+            return fresh
+          })
+        })
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false
+        })
+    }
+
+    const onVisible = () => silentRefresh()
+    window.addEventListener('focus', onVisible)
+    document.addEventListener('visibilitychange', onVisible)
+    const timer = window.setInterval(silentRefresh, 10000)
+
+    return () => {
+      disposed = true
+      window.removeEventListener('focus', onVisible)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.clearInterval(timer)
+    }
+  }, [shareId, shareState?.authorized])
+
   const activeConti = shareId ? shareState?.conti || null : previewConti
   const scopeKey = shareId ? `share-${shareId}` : `preview-${previewConti?.id || 'local'}`
 

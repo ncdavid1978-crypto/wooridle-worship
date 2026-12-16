@@ -33,8 +33,10 @@ export default function HomePage({
   pendingCount,
   pendingRequests = [],
   approvalBusy = false,
+  syncStatus = 'idle',
   stageDark,
   pwa,
+  onManualSync,
   onToggleStageDark,
   onOpenEditor,
   onOpenViewer,
@@ -130,11 +132,23 @@ export default function HomePage({
         </div>
 
         <div className="topbar-right">
-          {isSupabaseConfigured && (
-            <span className="home-cloud-chip" title="클라우드 DB 연결됨">
+          {isSupabaseConfigured && user && (
+            <button
+              id="btn-home-live-sync"
+              type="button"
+              className={`home-cloud-chip is-${syncStatus}`}
+              onClick={() => onManualSync?.()}
+              title="클라우드 실시간 동기화 상태 (누르면 즉시 최신 콘티·팀 정보 불러오기)"
+            >
               <Cloud size={13} />
-              <span>클라우드</span>
-            </span>
+              <span>
+                {syncStatus === 'saving'
+                  ? '동기화 중...'
+                  : syncStatus === 'error'
+                    ? '재동기화'
+                    : '실시간 동기화'}
+              </span>
+            </button>
           )}
 
           <button
