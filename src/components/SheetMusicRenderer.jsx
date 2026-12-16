@@ -668,8 +668,9 @@ export default function SheetMusicRenderer({
           </g>
 
           {/* Arrangement / Song Form Guide Strip */}
-          {song.arrangement && (() => {
-            const arrLen = song.arrangement.length
+          {String(song.arrangement || '').trim() && (() => {
+            const arrText = String(song.arrangement || '').trim()
+            const arrLen = arrText.length
             const arrFontSize = arrLen > 52 ? 14.5 : arrLen > 38 ? 17 : 20
             return (
               <g>
@@ -694,7 +695,7 @@ export default function SheetMusicRenderer({
                   fill="#1C1917"
                   fontFamily="IBM Plex Mono, Noto Sans KR, sans-serif"
                 >
-                  {song.arrangement}
+                  {arrText}
                 </text>
               </g>
             )

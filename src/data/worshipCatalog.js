@@ -1651,7 +1651,7 @@ function buildContiSong(catalogId, overrides = {}) {
     sheetType: base.sheetType,
     sections: base.sections,
     imageUrl: overrides.imageUrl || null,
-    arrangement: overrides.arrangement || base.arrangement,
+    arrangement: overrides.arrangement || '',
     leaderNote: overrides.leaderNote || '',
     annotations: overrides.annotations || {
       shared: { strokes: [], stamps: [], texts: [] },
@@ -1792,7 +1792,7 @@ export function createBlankSong({
     imageUrl,
     fallbackImageUrl,
     sections,
-    arrangement: arrangement || 'Intro → Verse → Chorus → Bridge → Outro',
+    arrangement: arrangement || '',
     leaderNote: leaderNote || '',
     remaster:
       remaster ||

@@ -284,7 +284,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
       timeSignature: item.timeSignature,
       sheetType: 'vector',
       sections: item.sections,
-      arrangement: item.arrangement,
+      arrangement: '',
       leaderNote: '',
       annotations: {
         shared: { strokes: [], stamps: [], texts: [] },
@@ -380,7 +380,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
       timeSignature: '4/4',
       sheetType: 'chordchart',
       chordChartText: chartText,
-      arrangement: 'Intro → Verse → Chorus → Outro',
+      arrangement: '',
       leaderNote: '',
       annotations: {
         shared: { strokes: [], stamps: [], texts: [] },

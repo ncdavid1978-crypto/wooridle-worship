@@ -449,7 +449,7 @@ export function decodeCompactPayload(encoded) {
     if (s.catalogId && !s.sections) {
       const base = WORSHIP_CATALOG.find((c) => c.catalogId === s.catalogId)
       if (base) {
-        return { ...base, ...s, sections: base.sections, sheetType: 'vector' }
+        return { ...base, ...s, arrangement: s.arrangement || '', sections: base.sections, sheetType: 'vector' }
       }
     }
     return s
