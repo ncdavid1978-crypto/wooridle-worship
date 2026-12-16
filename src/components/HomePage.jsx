@@ -1,5 +1,6 @@
 import React from 'react'
 import {
+  Bell,
   BookOpen,
   ChevronRight,
   Cloud,
@@ -12,11 +13,14 @@ import {
   Plus,
   Presentation,
   Printer,
+  RefreshCw,
   Search,
   Share2,
   Sun,
   Trash2,
+  UserCheck,
   Users,
+  UserX,
 } from 'lucide-react'
 import { isSupabaseConfigured } from '../utils/authApi'
 import { InstallAppBanner } from './InstallAppGuide'
@@ -27,6 +31,8 @@ export default function HomePage({
   user,
   activeTeam,
   pendingCount,
+  pendingRequests = [],
+  approvalBusy = false,
   stageDark,
   pwa,
   onToggleStageDark,
@@ -38,6 +44,9 @@ export default function HomePage({
   onOpenPrint,
   onOpenTeam,
   onOpenInstallGuide,
+  onQuickMemberAction,
+  onApproveAllPending,
+  onRefreshTeams,
   onCreateConti,
   onDeleteConti,
   onSelectContiAndOpen,
@@ -167,6 +176,89 @@ export default function HomePage({
       <main className="home-main no-print">
         <div className="home-container">
           <InstallAppBanner pwa={pwa} onOpenGuide={onOpenInstallGuide} />
+
+          {/* 1-Tap Pending Team Join Approvals Card (Live Auto-Synced) */}
+          {pendingRequests.length > 0 && (
+            <section
+              id="home-pending-approvals"
+              className="home-approval-card"
+              aria-label="새 팀 가입 승인 요청"
+            >
+              <div className="home-approval-head">
+                <div className="home-approval-title">
+                  <span className="home-approval-bell">
+                    <Bell size={16} />
+                  </span>
+                  <div>
+                    <strong>새 찬양팀 가입 신청이 도착했습니다 ({pendingRequests.length}명)</strong>
+                    <span>바로 승인 버튼을 누르면 팀원이 즉시 콘티를 볼 수 있습니다.</span>
+                  </div>
+                </div>
+                <div className="home-approval-head-actions">
+                  {onRefreshTeams && (
+                    <button
+                      type="button"
+                      className="team-refresh-btn"
+                      disabled={approvalBusy}
+                      onClick={() => onRefreshTeams()}
+                      title="신청 목록 새로고침"
+                    >
+                      <RefreshCw size={13} />
+                      <span>새로고침</span>
+                    </button>
+                  )}
+                  {pendingRequests.length > 1 && onApproveAllPending && (
+                    <button
+                      id="btn-home-approve-all"
+                      type="button"
+                      className="btn-approve-now"
+                      disabled={approvalBusy}
+                      onClick={onApproveAllPending}
+                    >
+                      <UserCheck size={14} />
+                      <span>{approvalBusy ? '승인 중...' : `${pendingRequests.length}명 모두 승인`}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="home-approval-list">
+                {pendingRequests.map(({ teamId, teamName, member }) => (
+                  <div key={`${teamId}-${member.userId}`} className="approval-item-row">
+                    <div className="approval-item-info">
+                      <strong>
+                        {member.name}
+                        <span className="approval-inst-tag">{member.instrument || '팀원'}</span>
+                      </strong>
+                      <span>
+                        {teamName} · {member.email}
+                      </span>
+                    </div>
+                    <div className="approval-item-actions">
+                      <button
+                        type="button"
+                        className="btn-approve-now"
+                        disabled={approvalBusy}
+                        onClick={() => onQuickMemberAction?.(teamId, member.userId, 'approve', member.name)}
+                      >
+                        <UserCheck size={14} />
+                        <span>바로 승인</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-reject-now"
+                        disabled={approvalBusy}
+                        onClick={() => onQuickMemberAction?.(teamId, member.userId, 'remove', member.name)}
+                      >
+                        <UserX size={14} />
+                        <span>거절</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* App Welcome Header */}
           <section className="home-welcome-card" aria-label="우리들 워십 시작 화면">

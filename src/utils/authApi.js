@@ -980,6 +980,8 @@ export async function createTeam({ name, church }) {
     if (memErr) throw new Error(mapSupabaseError(memErr, '팀 리더 등록에 실패했습니다.'))
 
     const teams = await fetchSupabaseTeams(sbUser.id)
+    const cached = readCachedAuth()
+    if (cached.user) writeCachedAuth(cached.user, teams)
     const team = teams.find((t) => t.id === created.id) || teams[0]
     return { team, teams }
   }
@@ -991,6 +993,8 @@ export async function createTeam({ name, church }) {
   })
   if (!r.fallback) {
     if (!r.ok) throw new Error(r.data?.error || '팀 생성에 실패했습니다.')
+    const cached = readCachedAuth()
+    if (cached.user) writeCachedAuth(cached.user, r.data.teams || [])
     return r.data
   }
 
@@ -1010,7 +1014,9 @@ export async function createTeam({ name, church }) {
   }
   db.teams[teamId] = team
   writeLocalHybridDb(db)
-  return { team, teams: getLocalUserTeams(db, user.id) }
+  const nextTeams = getLocalUserTeams(db, user.id)
+  writeCachedAuth(cleanUser(user), nextTeams)
+  return { team, teams: nextTeams }
 }
 
 export async function joinTeamByCode({ inviteCode, instrument }) {
@@ -1026,6 +1032,8 @@ export async function joinTeamByCode({ inviteCode, instrument }) {
     if (error) throw new Error(mapSupabaseError(error, '팀 가입 신청에 실패했습니다.'))
 
     const teams = await fetchSupabaseTeams(sbUser.id)
+    const cached = readCachedAuth()
+    if (cached.user) writeCachedAuth(cached.user, teams)
     const team = teams.find((t) => t.id === data?.teamId) || {
       id: data?.teamId,
       name: data?.teamName || '찬양팀',
@@ -1040,6 +1048,8 @@ export async function joinTeamByCode({ inviteCode, instrument }) {
   })
   if (!r.fallback) {
     if (!r.ok) throw new Error(r.data?.error || '팀 가입 신청에 실패했습니다.')
+    const cached = readCachedAuth()
+    if (cached.user) writeCachedAuth(cached.user, r.data.teams || [])
     return r.data
   }
 
@@ -1061,7 +1071,9 @@ export async function joinTeamByCode({ inviteCode, instrument }) {
     })
     writeLocalHybridDb(db)
   }
-  return { team, status: existing?.status || 'pending', teams: getLocalUserTeams(db, user.id) }
+  const nextTeams = getLocalUserTeams(db, user.id)
+  writeCachedAuth(cleanUser(user), nextTeams)
+  return { team, status: existing?.status || 'pending', teams: nextTeams }
 }
 
 export async function manageTeamMember(teamId, memberUserId, action) {
@@ -1087,6 +1099,8 @@ export async function manageTeamMember(teamId, memberUserId, action) {
     }
 
     const teams = await fetchSupabaseTeams(sbUser.id)
+    const cached = readCachedAuth()
+    if (cached.user) writeCachedAuth(cached.user, teams)
     const team = teams.find((t) => t.id === teamId) || null
     return { team, teams }
   }
@@ -1101,6 +1115,8 @@ export async function manageTeamMember(teamId, memberUserId, action) {
   )
   if (!r.fallback) {
     if (!r.ok) throw new Error(r.data?.error || '멤버 상태 변경에 실패했습니다.')
+    const cached = readCachedAuth()
+    if (cached.user) writeCachedAuth(cached.user, r.data.teams || [])
     return r.data
   }
 
@@ -1117,7 +1133,113 @@ export async function manageTeamMember(teamId, memberUserId, action) {
     team.members = team.members.filter((m) => m.userId !== memberUserId)
   }
   writeLocalHybridDb(db)
-  return { team, teams: getLocalUserTeams(db, user.id) }
+  const nextTeams = getLocalUserTeams(db, user.id)
+  writeCachedAuth(cleanUser(user), nextTeams)
+  return { team, teams: nextTeams }
+}
+
+export async function refreshUserTeams(userId = '') {
+  if (isSupabaseConfigured && supabase) {
+    let uid = userId
+    if (!uid) {
+      const { data: sessData } = await supabase.auth.getSession()
+      uid = sessData?.session?.user?.id || ''
+    }
+    if (!uid) return null
+    const teams = await fetchSupabaseTeams(uid)
+    const cached = readCachedAuth()
+    if (cached.user && cached.user.id === uid) {
+      writeCachedAuth(cached.user, teams)
+    }
+    return teams
+  }
+
+  const token = getSavedToken()
+  if (token && !token.startsWith('loc-tok-')) {
+    const r = await tryApiJson('/api/auth/me', { headers: authHeaders() })
+    if (!r.fallback && r.ok && r.data?.user) {
+      const teams = r.data.teams || []
+      writeCachedAuth(r.data.user, teams)
+      return teams
+    }
+  }
+
+  const db = readLocalHybridDb()
+  const user = getLocalSessionUser(db)
+  if (!user) return null
+  const teams = getLocalUserTeams(db, user.id)
+  writeCachedAuth(cleanUser(user), teams)
+  return teams
+}
+
+export function subscribeTeamUpdates(userId, onTeamsUpdated) {
+  if (!userId || typeof onTeamsUpdated !== 'function') return () => {}
+  let disposed = false
+  let inFlight = false
+
+  const triggerRefresh = () => {
+    if (disposed || inFlight) return
+    inFlight = true
+    refreshUserTeams(userId)
+      .then((teams) => {
+        if (!disposed && Array.isArray(teams)) {
+          onTeamsUpdated(teams)
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        inFlight = false
+      })
+  }
+
+  // Immediate refresh when returning to the app/tab on iPad or Desktop
+  const onFocusOrVisible = () => {
+    if (document.visibilityState === 'visible') {
+      triggerRefresh()
+    }
+  }
+  window.addEventListener('focus', onFocusOrVisible)
+  document.addEventListener('visibilitychange', onFocusOrVisible)
+
+  // Foreground poll every 10 seconds so join requests appear automatically without manual page reload
+  const pollTimer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      triggerRefresh()
+    }
+  }, 10000)
+
+  // Supabase Realtime listener (instant <1s push when Replication is enabled on team_members)
+  let channel = null
+  if (isSupabaseConfigured && supabase && typeof supabase.channel === 'function') {
+    try {
+      channel = supabase
+        .channel(`team-members-live-${userId}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'team_members' },
+          () => {
+            triggerRefresh()
+          }
+        )
+        .subscribe()
+    } catch {
+      channel = null
+    }
+  }
+
+  return () => {
+    disposed = true
+    window.removeEventListener('focus', onFocusOrVisible)
+    document.removeEventListener('visibilitychange', onFocusOrVisible)
+    window.clearInterval(pollTimer)
+    if (channel && supabase && typeof supabase.removeChannel === 'function') {
+      try {
+        supabase.removeChannel(channel)
+      } catch {
+        // ignore
+      }
+    }
+  }
 }
 
 export function getRememberedSharePin(shareId) {

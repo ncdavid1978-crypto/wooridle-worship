@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Bell,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -21,6 +22,7 @@ import {
   Sparkles,
   Sun,
   Tablet,
+  UserCheck,
   Users,
   ZoomIn,
   ZoomOut,
@@ -43,8 +45,11 @@ import {
   clearCachedAuth,
   fetchCurrentAuth,
   isSupabaseConfigured,
+  manageTeamMember,
   readCachedAuth,
+  refreshUserTeams,
   subscribeAuthState,
+  subscribeTeamUpdates,
   writeCachedAuth,
 } from './utils/authApi'
 import { enterNativeFullscreen, exitNativeFullscreen } from './utils/fullscreen'
@@ -191,6 +196,28 @@ export default function App() {
     )
     return unsubscribe
   }, [])
+
+  const [approvalBusy, setApprovalBusy] = useState(false)
+
+  const handleRefreshTeams = useCallback(async () => {
+    if (!user?.id) return []
+    const latestTeams = await refreshUserTeams(user.id)
+    if (Array.isArray(latestTeams)) {
+      setTeams(latestTeams)
+      if (latestTeams[0]?.id) setActiveTeamId((prev) => prev || latestTeams[0].id)
+      return latestTeams
+    }
+    return []
+  }, [user?.id])
+
+  // Keep team membership & join requests live-synced (Realtime + focus/visibility + 10s poll)
+  useEffect(() => {
+    if (!user?.id) return
+    return subscribeTeamUpdates(user.id, (latestTeams) => {
+      setTeams(latestTeams)
+      if (latestTeams[0]?.id) setActiveTeamId((prev) => prev || latestTeams[0].id)
+    })
+  }, [user?.id])
 
   // Load user's cloud contis when signed in to Supabase
   useEffect(() => {
@@ -636,6 +663,7 @@ export default function App() {
           activeTeamId={activeTeamId}
           onSelectTeam={setActiveTeamId}
           onAuthChange={handleAuthChange}
+          onRefreshTeams={handleRefreshTeams}
           passwordRecoveryMode={passwordRecoveryMode}
           onPasswordRecoveryDone={() => setPasswordRecoveryMode(false)}
         />
@@ -644,7 +672,59 @@ export default function App() {
   }
 
   const activeTeam = teams.find((t) => t.id === activeTeamId) || teams[0] || null
-  const pendingCount = activeTeam?.members?.filter((m) => m.status === 'pending').length || 0
+  const pendingRequests = user
+    ? teams
+        .filter((t) => t.ownerId === user.id)
+        .flatMap((t) =>
+          (t.members || [])
+            .filter((m) => m.status === 'pending')
+            .map((member) => ({
+              teamId: t.id,
+              teamName: t.name,
+              member,
+            }))
+        )
+    : []
+  const pendingCount = pendingRequests.length
+
+  const handleQuickMemberAction = async (teamId, memberUserId, action, memberName = '') => {
+    if (approvalBusy) return
+    setApprovalBusy(true)
+    try {
+      const data = await manageTeamMember(teamId, memberUserId, action)
+      if (Array.isArray(data?.teams)) {
+        setTeams(data.teams)
+      }
+      setSharedNotice(
+        action === 'approve'
+          ? `${memberName || '팀원'}님의 찬양팀 가입을 승인했습니다!`
+          : `${memberName || '팀원'}님의 가입 신청을 거절했습니다.`
+      )
+    } catch (err) {
+      setSharedNotice(err.message || '팀원 상태 변경에 실패했습니다.')
+    } finally {
+      setApprovalBusy(false)
+    }
+  }
+
+  const handleApproveAllPending = async () => {
+    if (approvalBusy || pendingRequests.length === 0) return
+    setApprovalBusy(true)
+    try {
+      let latestTeams = teams
+      for (const req of pendingRequests) {
+        const data = await manageTeamMember(req.teamId, req.member.userId, 'approve')
+        if (Array.isArray(data?.teams)) latestTeams = data.teams
+      }
+      setTeams(latestTeams)
+      setSharedNotice(`대기 중인 팀원 ${pendingRequests.length}명을 모두 승인했습니다!`)
+    } catch (err) {
+      setSharedNotice(err.message || '일괄 승인 중 오류가 발생했습니다.')
+    } finally {
+      setApprovalBusy(false)
+    }
+  }
+
   const songHistory = activeSong ? historyMap[activeSong.id] : null
   const canUndo = Boolean(songHistory?.past?.length)
   const canRedo = Boolean(songHistory?.future?.length)
@@ -676,6 +756,7 @@ export default function App() {
         activeTeamId={activeTeamId}
         onSelectTeam={setActiveTeamId}
         onAuthChange={handleAuthChange}
+        onRefreshTeams={handleRefreshTeams}
         passwordRecoveryMode={passwordRecoveryMode}
         onPasswordRecoveryDone={() => setPasswordRecoveryMode(false)}
       />
@@ -713,6 +794,8 @@ export default function App() {
           user={user}
           activeTeam={activeTeam}
           pendingCount={pendingCount}
+          pendingRequests={pendingRequests}
+          approvalBusy={approvalBusy}
           stageDark={stageDark}
           pwa={pwa}
           onToggleStageDark={() => setStageDark((d) => !d)}
@@ -724,6 +807,9 @@ export default function App() {
           onOpenPrint={() => setPrintModalOpen(true)}
           onOpenTeam={() => setTeamModalOpen(true)}
           onOpenInstallGuide={() => setInstallGuideOpen(true)}
+          onQuickMemberAction={handleQuickMemberAction}
+          onApproveAllPending={handleApproveAllPending}
+          onRefreshTeams={handleRefreshTeams}
           onCreateConti={handleCreateConti}
           onDeleteConti={handleDeleteConti}
           onSelectContiAndOpen={handleSelectContiAndOpen}
@@ -914,6 +1000,62 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {pendingRequests.length > 0 && (
+        <div id="editor-pending-strip" className="editor-approval-strip no-print" role="status">
+          <div className="editor-approval-text">
+            <Bell size={14} />
+            <span>
+              <strong>
+                {pendingRequests[0].member.name} ({pendingRequests[0].member.instrument || '팀원'})
+              </strong>
+              {pendingRequests.length > 1
+                ? ` 외 ${pendingRequests.length - 1}명이 팀 가입을 신청했습니다.`
+                : `님이 "${pendingRequests[0].teamName}" 가입을 신청했습니다.`}
+            </span>
+          </div>
+          <div className="editor-approval-actions">
+            {pendingRequests.length === 1 ? (
+              <button
+                type="button"
+                className="btn-approve-now"
+                disabled={approvalBusy}
+                onClick={() =>
+                  handleQuickMemberAction(
+                    pendingRequests[0].teamId,
+                    pendingRequests[0].member.userId,
+                    'approve',
+                    pendingRequests[0].member.name
+                  )
+                }
+              >
+                <UserCheck size={13} />
+                <span>바로 승인</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn-approve-now"
+                disabled={approvalBusy}
+                onClick={handleApproveAllPending}
+              >
+                <UserCheck size={13} />
+                <span>{pendingRequests.length}명 모두 승인</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-secondary-sm"
+              onClick={() => {
+                setActiveTeamId(pendingRequests[0].teamId)
+                setTeamModalOpen(true)
+              }}
+            >
+              상세 보기
+            </button>
+          </div>
+        </div>
+      )}
 
       {sharedNotice && (
         <div className="shared-banner no-print">

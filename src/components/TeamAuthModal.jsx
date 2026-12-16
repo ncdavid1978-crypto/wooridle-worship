@@ -11,6 +11,7 @@ import {
   LogOut,
   Mail,
   Plus,
+  RefreshCw,
   Search,
   UserCheck,
   UserPlus,
@@ -52,6 +53,7 @@ export default function TeamAuthModal({
   activeTeamId,
   onSelectTeam,
   onAuthChange,
+  onRefreshTeams = null,
   passwordRecoveryMode = false,
   onPasswordRecoveryDone = null,
 }) {
@@ -65,6 +67,7 @@ export default function TeamAuthModal({
   const [hasSavedCreds, setHasSavedCreds] = useState(() => Boolean(readSavedCredentials()?.email))
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
+  const [refreshingTeams, setRefreshingTeams] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -94,7 +97,13 @@ export default function TeamAuthModal({
       setPassword((prev) => prev || saved.password || '')
       setRememberLogin(saved.autoLogin !== false)
     }
-  }, [isOpen, user])
+    if (user && typeof onRefreshTeams === 'function') {
+      setRefreshingTeams(true)
+      Promise.resolve(onRefreshTeams())
+        .catch(() => {})
+        .finally(() => setRefreshingTeams(false))
+    }
+  }, [isOpen, user?.id])
 
   if (!isOpen) return null
 
@@ -810,80 +819,179 @@ export default function TeamAuthModal({
               {error && <p className="error-text">{error}</p>}
 
               {/* Team Selector & Active Team Members */}
-              {teams.length > 0 && activeTeam && (
-                <div className="team-workspace-card">
-                  <div className="team-card-header">
-                    <div className="team-select-group">
-                      <Users size={16} />
-                      <select
-                        value={activeTeam.id}
-                        onChange={(e) => onSelectTeam(e.target.value)}
-                        aria-label="활성 찬양팀 선택"
-                      >
-                        {teams.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.church ? `[${t.church}] ` : ''}
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
+              {teams.length > 0 && activeTeam && (() => {
+                const pendingMembers = (activeTeam.members || []).filter((m) => m.status === 'pending')
+                const approvedMembers = (activeTeam.members || []).filter((m) => m.status !== 'pending')
+                const handleManualRefresh = async () => {
+                  if (!onRefreshTeams || refreshingTeams) return
+                  setRefreshingTeams(true)
+                  setError('')
+                  try {
+                    await onRefreshTeams()
+                    setNotice('최신 팀원 신청 목록을 불러왔습니다.')
+                  } catch {
+                    // ignore
+                  } finally {
+                    setRefreshingTeams(false)
+                  }
+                }
+                const handleApproveAllInTeam = async () => {
+                  if (!isOwnerOfActive || pendingMembers.length === 0 || busy) return
+                  setBusy(true)
+                  setError('')
+                  try {
+                    let latestTeams = teams
+                    for (const pm of pendingMembers) {
+                      const data = await manageTeamMember(activeTeam.id, pm.userId, 'approve')
+                      latestTeams = data.teams
+                    }
+                    onAuthChange(user, latestTeams)
+                    setNotice(`대기 중인 팀원 ${pendingMembers.length}명을 모두 승인했습니다!`)
+                  } catch (err) {
+                    setError(err.message)
+                  } finally {
+                    setBusy(false)
+                  }
+                }
+                return (
+                  <div className="team-workspace-card">
+                    <div className="team-card-header">
+                      <div className="team-select-group">
+                        <Users size={16} />
+                        <select
+                          value={activeTeam.id}
+                          onChange={(e) => onSelectTeam(e.target.value)}
+                          aria-label="활성 찬양팀 선택"
+                        >
+                          {teams.map((t) => {
+                            const tPending = (t.members || []).filter((m) => m.status === 'pending').length
+                            return (
+                              <option key={t.id} value={t.id}>
+                                {t.church ? `[${t.church}] ` : ''}
+                                {t.name}
+                                {tPending > 0 ? ` (대기 ${tPending})` : ''}
+                              </option>
+                            )
+                          })}
+                        </select>
+                      </div>
+                      <div className="team-header-right-tools">
+                        {onRefreshTeams && (
+                          <button
+                            id="btn-refresh-team-members"
+                            type="button"
+                            className="team-refresh-btn"
+                            disabled={refreshingTeams}
+                            onClick={handleManualRefresh}
+                            title="새 팀 가입 신청 확인 (새로고침)"
+                          >
+                            <RefreshCw size={13} className={refreshingTeams ? 'spin' : ''} />
+                            <span>{refreshingTeams ? '확인 중' : '새로고침'}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="invite-code-pill"
+                          onClick={() => copyInviteCode(activeTeam.inviteCode)}
+                          title="초대 코드 복사"
+                        >
+                          <KeyRound size={13} />
+                          <span>초대코드: {activeTeam.inviteCode}</span>
+                          {copiedCode === activeTeam.inviteCode ? <Check size={13} /> : <Copy size={13} />}
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      className="invite-code-pill"
-                      onClick={() => copyInviteCode(activeTeam.inviteCode)}
-                      title="초대 코드 복사"
-                    >
-                      <KeyRound size={13} />
-                      <span>초대코드: {activeTeam.inviteCode}</span>
-                      {copiedCode === activeTeam.inviteCode ? <Check size={13} /> : <Copy size={13} />}
-                    </button>
-                  </div>
 
-                  {/* Member List with Approve / Revoke */}
-                  <div className="member-list">
-                    {activeTeam.members.map((m) => (
-                      <div key={m.userId} className={`member-row status-${m.status}`}>
-                        <div className="member-info">
-                          <strong>
-                            {m.name}
-                            {m.role === 'leader' && <em className="role-tag leader">인도자</em>}
-                            {m.status === 'pending' && <em className="role-tag pending">승인 대기</em>}
-                          </strong>
-                          <span>
-                            {m.instrument || '팀원'} · {m.email}
-                          </span>
-                        </div>
-                        {isOwnerOfActive && m.role !== 'leader' && (
-                          <div className="member-actions">
-                            {m.status === 'pending' && (
-                              <button
-                                type="button"
-                                className="btn-approve-sm"
-                                disabled={busy}
-                                onClick={() => handleMemberAction(activeTeam.id, m.userId, 'approve')}
-                              >
-                                <UserCheck size={13} />
-                                <span>승인</span>
-                              </button>
-                            )}
+                    {/* Pinned Pending Approvals Section (always right on top!) */}
+                    {pendingMembers.length > 0 && (
+                      <div className="modal-pending-box">
+                        <div className="modal-pending-head">
+                          <strong>🔔 가입 승인 대기 ({pendingMembers.length}명)</strong>
+                          {isOwnerOfActive && pendingMembers.length > 1 && (
                             <button
                               type="button"
-                              className="btn-revoke-sm"
+                              className="btn-approve-all-sm"
                               disabled={busy}
-                              onClick={() => handleMemberAction(activeTeam.id, m.userId, 'remove')}
-                              title="제외하면 즉시 콘티 접근이 차단됩니다"
+                              onClick={handleApproveAllInTeam}
                             >
-                              <UserX size={13} />
-                              <span>제외</span>
+                              <UserCheck size={13} />
+                              <span>모두 승인</span>
                             </button>
-                          </div>
-                        )}
+                          )}
+                        </div>
+                        <div className="member-list">
+                          {pendingMembers.map((m) => (
+                            <div key={m.userId} className="member-row status-pending">
+                              <div className="member-info">
+                                <strong>
+                                  {m.name}
+                                  <em className="role-tag pending">승인 대기</em>
+                                </strong>
+                                <span>
+                                  {m.instrument || '팀원'} · {m.email}
+                                </span>
+                              </div>
+                              {isOwnerOfActive && (
+                                <div className="member-actions">
+                                  <button
+                                    type="button"
+                                    className="btn-approve-sm"
+                                    disabled={busy}
+                                    onClick={() => handleMemberAction(activeTeam.id, m.userId, 'approve')}
+                                  >
+                                    <UserCheck size={13} />
+                                    <span>바로 승인</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-revoke-sm"
+                                    disabled={busy}
+                                    onClick={() => handleMemberAction(activeTeam.id, m.userId, 'remove')}
+                                  >
+                                    <UserX size={13} />
+                                    <span>거절</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    ))}
+                    )}
+
+                    {/* Approved Roster */}
+                    <div className="member-list">
+                      {approvedMembers.map((m) => (
+                        <div key={m.userId} className={`member-row status-${m.status}`}>
+                          <div className="member-info">
+                            <strong>
+                              {m.name}
+                              {m.role === 'leader' && <em className="role-tag leader">인도자</em>}
+                            </strong>
+                            <span>
+                              {m.instrument || '팀원'} · {m.email}
+                            </span>
+                          </div>
+                          {isOwnerOfActive && m.role !== 'leader' && (
+                            <div className="member-actions">
+                              <button
+                                type="button"
+                                className="btn-revoke-sm"
+                                disabled={busy}
+                                onClick={() => handleMemberAction(activeTeam.id, m.userId, 'remove')}
+                                title="제외하면 즉시 콘티 접근이 차단됩니다"
+                              >
+                                <UserX size={13} />
+                                <span>제외</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                )
+              })()}
 
               {/* Create New Team or Join via Invite Code */}
               <div className="team-forms-grid">

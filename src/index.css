@@ -6911,6 +6911,233 @@ html:-webkit-full-screen #root {
 }
 
 /* ==========================================================================
+   Live 1-Tap Team Join Approval Card (Home / Editor / Team Modal)
+   ========================================================================== */
+.home-approval-card {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1.5px solid #f59e0b;
+  box-shadow: 0 6px 18px rgba(217, 119, 6, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.home-approval-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.home-approval-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.home-approval-bell {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #d97706;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.home-approval-title strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  color: #78350f;
+}
+
+.home-approval-title span {
+  display: block;
+  font-size: 12px;
+  color: #92400e;
+}
+
+.home-approval-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.home-approval-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.approval-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #fcd34d;
+}
+
+.approval-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.approval-item-info strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  color: #1c1917;
+}
+
+.approval-inst-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.approval-item-info > span {
+  font-size: 12px;
+  color: #57534e;
+}
+
+.approval-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-approve-now,
+.btn-approve-all-sm {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 13px;
+  border-radius: 9px;
+  border: none;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(15, 118, 110, 0.25);
+}
+
+.btn-approve-now:hover:not(:disabled),
+.btn-approve-all-sm:hover:not(:disabled) {
+  background: #0d9488;
+}
+
+.btn-reject-now {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid #fca5a5;
+  background: #ffffff;
+  color: #dc2626;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.btn-reject-now:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.editor-approval-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 14px;
+  background: linear-gradient(90deg, #fffbeb 0%, #fef3c7 100%);
+  border-bottom: 1.5px solid #f59e0b;
+  color: #78350f;
+  font-size: 12.5px;
+}
+
+.editor-approval-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.editor-approval-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.team-header-right-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.team-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.team-refresh-btn:hover:not(:disabled) {
+  color: var(--teal);
+  border-color: var(--teal-border);
+}
+
+.modal-pending-box {
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: #fffbeb;
+  border: 1.5px solid #f59e0b;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.modal-pending-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.modal-pending-head strong {
+  font-size: 12.5px;
+  color: #92400e;
+}
+
+/* ==========================================================================
    ISO 216 A4 Printing Engine (Default Print Format: 210mm × 297mm)
    ========================================================================== */
 .print-only-document {
