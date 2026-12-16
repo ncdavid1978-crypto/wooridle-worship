@@ -63,9 +63,12 @@ import {
   loadContisFromCloud,
   loadContisFromLocal,
   mergeRemoteAndLocalContis,
+  rememberContiTeamId,
+  reprobeTeamIdColumn,
   saveContisToCloud,
   saveContisToLocal,
   subscribeContisUpdates,
+  TEAM_SYNC_MIGRATION_SQL,
 } from './utils/storage'
 import { MUSICAL_KEYS } from './utils/transpose'
 
@@ -231,6 +234,7 @@ export default function App() {
 
   const [syncStatus, setSyncStatus] = useState('idle') // 'idle' | 'saving' | 'synced' | 'error'
   const [syncError, setSyncError] = useState('')
+  const [needsTeamColumnSql, setNeedsTeamColumnSql] = useState(false)
   const [cloudHydrated, setCloudHydrated] = useState(false)
   const contisRef = useRef(contis)
   const activeTeamIdRef = useRef(activeTeamId)
@@ -269,14 +273,22 @@ export default function App() {
   }, [])
 
   const flushContisToCloud = useCallback(
-    async (snapshotContis, targetUserId, targetVersion) => {
+    async (snapshotContis, targetUserId, targetVersion, { reprobeTeamColumn = false } = {}) => {
       if (!isSupabaseConfigured || !targetUserId) return { ok: false, skipped: true }
       inFlightSavesRef.current += 1
       setSyncStatus('saving')
       try {
-        const res = await saveContisToCloud(targetUserId, snapshotContis, activeTeamIdRef.current || null)
+        const res = await saveContisToCloud(
+          targetUserId,
+          snapshotContis,
+          activeTeamIdRef.current || null,
+          { reprobeTeamColumn }
+        )
         if (res?.rekeyedIds && Object.keys(res.rekeyedIds).length > 0) {
           applyRekeyedIds(res.rekeyedIds)
+        }
+        if (typeof res?.hasTeamIdColumn === 'boolean') {
+          setNeedsTeamColumnSql(!res.hasTeamIdColumn)
         }
         if (res?.ok) {
           syncedVersionRef.current = Math.max(syncedVersionRef.current, targetVersion)
@@ -308,7 +320,7 @@ export default function App() {
 
   // Compute next state OUTSIDE setContis so React StrictMode never double-triggers cloud writes
   const commitLocalContis = useCallback(
-    (updater, { immediate = false } = {}) => {
+    (updater, { immediate = false, reprobeTeamColumn = false } = {}) => {
       const nextVersion = dirtyVersionRef.current + 1
       dirtyVersionRef.current = nextVersion
       hasUnsavedChangesRef.current = true
@@ -327,12 +339,14 @@ export default function App() {
           saveTimerRef.current = null
         }
         if (immediate) {
-          flushContisToCloud(next, uid, nextVersion)
+          flushContisToCloud(next, uid, nextVersion, { reprobeTeamColumn })
         } else {
           setSyncStatus('saving')
           saveTimerRef.current = setTimeout(() => {
             saveTimerRef.current = null
-            flushContisToCloud(contisRef.current, userIdRef.current || uid, dirtyVersionRef.current)
+            flushContisToCloud(contisRef.current, userIdRef.current || uid, dirtyVersionRef.current, {
+              reprobeTeamColumn,
+            })
           }, 250)
         }
       }
@@ -341,20 +355,25 @@ export default function App() {
   )
 
   const applyRemoteContis = useCallback(
-    (incomingContis, source = 'cloud') => {
+    (incomingContis, source = 'cloud', pullStartedAt = 0) => {
       if (!Array.isArray(incomingContis)) return
+      // Drop any stale cloud fetch that started BEFORE our latest local edit!
+      if (source === 'cloud' && pullStartedAt && pullStartedAt < lastLocalEditAtRef.current) return
       // Never interrupt an active in-flight write or keystroke burst
-      const editedJustNow = Date.now() - lastLocalEditAtRef.current < 1200
+      const editedJustNow = Date.now() - lastLocalEditAtRef.current < 1500
       if (inFlightSavesRef.current > 0 || editedJustNow) return
 
       const uid = userIdRef.current
-      // If a previous save failed, merge remote updates instead of permanently locking out sync,
-      // and retry pushing our pending local edits cleanly!
+      const diag = getCloudSyncDiagnostics()
+      setNeedsTeamColumnSql(!diag.hasTeamIdColumn)
+
+      const merged = mergeRemoteAndLocalContis(contisRef.current, incomingContis, {
+        preferLocalDirty: hasUnsavedChangesRef.current && source === 'cloud',
+        userId: uid,
+        preserveLocalTeamId: !diag.hasTeamIdColumn,
+      })
+
       if (hasUnsavedChangesRef.current && source === 'cloud') {
-        const merged = mergeRemoteAndLocalContis(contisRef.current, incomingContis, {
-          preferLocalDirty: true,
-          userId: uid,
-        })
         if (JSON.stringify(contisRef.current) !== JSON.stringify(merged)) {
           contisRef.current = merged
           saveContisToLocal(merged)
@@ -367,19 +386,28 @@ export default function App() {
         return
       }
 
-      if (JSON.stringify(contisRef.current) === JSON.stringify(incomingContis)) return
+      if (JSON.stringify(contisRef.current) === JSON.stringify(merged)) return
 
-      contisRef.current = incomingContis
-      saveContisToLocal(incomingContis)
-      setContis(incomingContis)
-      setActiveContiId((prev) =>
-        incomingContis.some((c) => c.id === prev) ? prev : incomingContis[0]?.id || ''
-      )
+      contisRef.current = merged
+      saveContisToLocal(merged)
+      setContis(merged)
+      setActiveContiId((prev) => (merged.some((c) => c.id === prev) ? prev : merged[0]?.id || ''))
       setSyncError('')
       setSyncStatus('synced')
     },
     [flushContisToCloud]
   )
+
+  const handleCopyTeamSyncSql = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(TEAM_SYNC_MIGRATION_SQL)
+      setSharedNotice(
+        '찬양팀 공유 활성화 SQL을 복사했습니다! Supabase SQL Editor에 붙여넣고 [Run]을 누른 뒤 [적용 완료 · 다시 확인]을 눌러주세요.'
+      )
+    } catch {
+      setSharedNotice('클립보드 복사에 실패했습니다. supabase/schema.sql 내용을 실행해 주세요.')
+    }
+  }, [])
 
   const handleManualSyncAll = useCallback(async () => {
     if (!user?.id) return
@@ -388,30 +416,32 @@ export default function App() {
     try {
       await handleRefreshTeams()
       if (isSupabaseConfigured) {
+        reprobeTeamIdColumn()
         if (hasUnsavedChangesRef.current || dirtyVersionRef.current > syncedVersionRef.current) {
-          await flushContisToCloud(contisRef.current, user.id, dirtyVersionRef.current)
+          await flushContisToCloud(contisRef.current, user.id, dirtyVersionRef.current, {
+            reprobeTeamColumn: true,
+          })
         }
-        const cloudContis = await loadContisFromCloud(user.id)
+        const cloudContis = await loadContisFromCloud(user.id, { reprobe: true })
         const diag = getCloudSyncDiagnostics()
+        setNeedsTeamColumnSql(!diag.hasTeamIdColumn)
         if (cloudContis !== null) {
-          const nextList = hasUnsavedChangesRef.current
-            ? mergeRemoteAndLocalContis(contisRef.current, cloudContis, {
-                preferLocalDirty: true,
-                userId: user.id,
-              })
-            : cloudContis.length > 0
-              ? cloudContis
-              : contisRef.current
-          contisRef.current = nextList
-          saveContisToLocal(nextList)
-          setContis(nextList)
-          setActiveContiId((prev) =>
-            nextList.some((c) => c.id === prev) ? prev : nextList[0]?.id || ''
-          )
-          if (!diag.hasTeamIdColumn && teams.length > 0) {
-            setSharedNotice(
-              '내 계정 기기 간 동기화는 완료되었습니다! 팀원 계정 간 자동 공유까지 켜려면 Supabase SQL Editor에서 최신 schema.sql을 한 번 실행해 주세요.'
+          const nextList = mergeRemoteAndLocalContis(contisRef.current, cloudContis, {
+            preferLocalDirty: hasUnsavedChangesRef.current,
+            userId: user.id,
+            preserveLocalTeamId: !diag.hasTeamIdColumn,
+          })
+          if (nextList.length > 0) {
+            contisRef.current = nextList
+            saveContisToLocal(nextList)
+            setContis(nextList)
+            setActiveContiId((prev) =>
+              nextList.some((c) => c.id === prev) ? prev : nextList[0]?.id || ''
             )
+          }
+          // If team_id column just became available, immediately push any locally assigned teamIds to Supabase!
+          if (diag.hasTeamIdColumn && nextList.some((c) => c.teamId)) {
+            await flushContisToCloud(nextList, user.id, dirtyVersionRef.current)
           }
           if (!hasUnsavedChangesRef.current) {
             setSyncError('')
@@ -426,7 +456,7 @@ export default function App() {
       setSyncError(err?.message || '동기화 중 오류가 발생했습니다.')
       setSyncStatus('error')
     }
-  }, [user?.id, teams.length, handleRefreshTeams, flushContisToCloud])
+  }, [user?.id, handleRefreshTeams, flushContisToCloud])
 
   // Initial Cloud Conti Hydration — waits for verified Supabase JWT session (authReady) first!
   useEffect(() => {
@@ -436,6 +466,7 @@ export default function App() {
       if (!user?.id) {
         setSyncStatus('idle')
         setSyncError('')
+        setNeedsTeamColumnSql(false)
       }
       return
     }
@@ -443,8 +474,9 @@ export default function App() {
     loadContisFromCloud(user.id)
       .then((cloudContis) => {
         if (cancelled) return
+        const diag = getCloudSyncDiagnostics()
+        setNeedsTeamColumnSql(!diag.hasTeamIdColumn)
         if (cloudContis === null) {
-          const diag = getCloudSyncDiagnostics()
           if (diag.lastError) {
             setSyncError(diag.lastError)
             setSyncStatus('error')
@@ -454,12 +486,11 @@ export default function App() {
         cloudHydratedRef.current = true
         setCloudHydrated(true)
         if (cloudContis.length > 0) {
-          const nextList = hasUnsavedChangesRef.current
-            ? mergeRemoteAndLocalContis(contisRef.current, cloudContis, {
-                preferLocalDirty: true,
-                userId: user.id,
-              })
-            : cloudContis
+          const nextList = mergeRemoteAndLocalContis(contisRef.current, cloudContis, {
+            preferLocalDirty: hasUnsavedChangesRef.current,
+            userId: user.id,
+            preserveLocalTeamId: !diag.hasTeamIdColumn,
+          })
           contisRef.current = nextList
           saveContisToLocal(nextList)
           setContis(nextList)
@@ -516,10 +547,10 @@ export default function App() {
   // Live Conti Sync Subscription (Supabase Realtime + focus/visibility/online + 5s foreground poll + cross-tab storage)
   useEffect(() => {
     if (isSupabaseConfigured && !authReady) return
-    return subscribeContisUpdates(user?.id || '', (remoteContis, source) => {
+    return subscribeContisUpdates(user?.id || '', (remoteContis, source, pullStartedAt) => {
       if (source === 'cloud' && !cloudHydratedRef.current) return
       if (remoteContis.length > 0 || source === 'cloud') {
-        applyRemoteContis(remoteContis, source)
+        applyRemoteContis(remoteContis, source, pullStartedAt)
       }
     })
   }, [authReady, user?.id, applyRemoteContis])
@@ -716,6 +747,7 @@ export default function App() {
       if (!contiId) return
       const resolvedTeamId = nextTeamId || null
       const nowIso = new Date().toISOString()
+      rememberContiTeamId(contiId, resolvedTeamId)
       commitLocalContis(
         (prev) =>
           prev.map((c) =>
@@ -728,7 +760,7 @@ export default function App() {
                 }
               : c
           ),
-        { immediate: true }
+        { immediate: true, reprobeTeamColumn: Boolean(resolvedTeamId) }
       )
       const chosenTeam = teams.find((t) => t.id === resolvedTeamId)
       if (chosenTeam) {
@@ -1163,9 +1195,11 @@ export default function App() {
           approvalBusy={approvalBusy}
           syncStatus={syncStatus}
           syncError={syncError}
+          needsTeamColumnSql={needsTeamColumnSql}
           stageDark={stageDark}
           pwa={pwa}
           onManualSync={handleManualSyncAll}
+          onCopyTeamSyncSql={handleCopyTeamSyncSql}
           onToggleStageDark={() => setStageDark((d) => !d)}
           onOpenEditor={() => setActivePage('editor')}
           onOpenViewer={openPreviewViewer}
@@ -1432,6 +1466,29 @@ export default function App() {
           <button type="button" onClick={handleManualSyncAll}>
             지금 다시 동기화
           </button>
+        </div>
+      )}
+
+      {needsTeamColumnSql && isSupabaseConfigured && user && teams.length > 0 && (
+        <div id="editor-team-sql-banner" className="sql-upgrade-banner no-print" role="status">
+          <span>
+            찬양팀원 기기에도 콘티가 실시간 공유되려면 Supabase SQL을 한 번만 실행해 주세요.
+          </span>
+          <div className="sql-upgrade-actions">
+            <button type="button" className="primary" onClick={handleCopyTeamSyncSql}>
+              SQL 복사
+            </button>
+            <a
+              href="https://supabase.com/dashboard/project/yobeshbohoawjscibudu/sql/new"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Supabase SQL 열기
+            </a>
+            <button type="button" onClick={handleManualSyncAll}>
+              적용 완료 · 확인
+            </button>
+          </div>
         </div>
       )}
 

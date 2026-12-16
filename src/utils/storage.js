@@ -26,11 +26,69 @@ export function saveContisToLocal(contis) {
 }
 
 export const CONTIS_STORAGE_KEY = STORAGE_KEY
+const CONTI_TEAMS_LOCAL_KEY = 'wooridle_conti_teams_v1'
+
+export const TEAM_SYNC_MIGRATION_SQL = `alter table public.contis
+  add column if not exists team_id uuid references public.teams(id) on delete set null;
+
+create or replace function public.is_approved_team_member(p_team_id uuid)
+returns boolean language sql security definer set search_path = public as $$
+  select exists (
+    select 1 from public.team_members
+    where team_id = p_team_id and user_id = auth.uid() and status = 'approved'
+  );
+$$;
+
+drop policy if exists "Approved team members can view team contis" on public.contis;
+create policy "Approved team members can view team contis"
+  on public.contis for select
+  using (
+    auth.uid() = owner_id
+    or (team_id is not null and public.is_approved_team_member(team_id))
+  );
+
+drop policy if exists "Owners can update own shares" on public.shared_contis;
+create policy "Owners can update own shares"
+  on public.shared_contis for update
+  using (owner_id = auth.uid())
+  with check (owner_id = auth.uid());
+
+do $$
+begin
+  begin alter publication supabase_realtime add table public.contis; exception when others then null; end;
+  begin alter publication supabase_realtime add table public.team_members; exception when others then null; end;
+end $$;`
 
 const DEFAULT_SAMPLE_CONTI_IDS = new Set(['conti-sunday-main', 'conti-friday-prayer'])
 
 export function isDefaultSampleContiId(contiId) {
   return DEFAULT_SAMPLE_CONTI_IDS.has(String(contiId || ''))
+}
+
+function readLocalContiTeamMap() {
+  try {
+    const raw = localStorage.getItem(CONTI_TEAMS_LOCAL_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeLocalContiTeamMap(map) {
+  try {
+    localStorage.setItem(CONTI_TEAMS_LOCAL_KEY, JSON.stringify(map || {}))
+  } catch {
+    // ignore quota
+  }
+}
+
+export function rememberContiTeamId(contiId, teamId) {
+  if (!contiId) return
+  const map = readLocalContiTeamMap()
+  map[contiId] = teamId || null
+  writeLocalContiTeamMap(map)
 }
 
 // ==================== SUPABASE CLOUD CONTI SYNC ====================
@@ -44,6 +102,10 @@ export function getCloudSyncDiagnostics() {
     lastError: lastCloudSyncError,
     lastSyncedAt: lastCloudSyncAt,
   }
+}
+
+export function reprobeTeamIdColumn() {
+  contisHasTeamIdColumn = true
 }
 
 export function resetCloudSyncTestState() {
@@ -80,11 +142,17 @@ async function getActiveSupabaseUserId(expectedUserId = '') {
   }
 }
 
-function mapCloudContiRow(row) {
+function mapCloudContiRow(row, fallbackTeamMap = null) {
+  const resolvedTeamId =
+    row.team_id !== undefined
+      ? row.team_id || null
+      : fallbackTeamMap && Object.prototype.hasOwnProperty.call(fallbackTeamMap, row.id)
+        ? fallbackTeamMap[row.id]
+        : null
   return {
     id: row.id,
     ownerId: row.owner_id || null,
-    teamId: row.team_id || null,
+    teamId: resolvedTeamId,
     title: row.title,
     date: row.date || '',
     leader: row.leader || '',
@@ -105,29 +173,43 @@ function toTimestampMs(isoOrMs) {
 export function mergeRemoteAndLocalContis(
   localContis,
   remoteContis,
-  { preferLocalDirty = false, userId = '' } = {}
+  { preferLocalDirty = false, userId = '', preserveLocalTeamId = false } = {}
 ) {
   const localList = Array.isArray(localContis) ? localContis : []
   const remoteList = Array.isArray(remoteContis) ? remoteContis : []
+  const localById = new Map(localList.filter((l) => l?.id).map((l) => [l.id, l]))
 
-  if (!preferLocalDirty) {
-    return remoteList
-  }
-
+  // Start from remote list, never allowing an OLDER stale remote row to clobber a NEWER local owned edit,
+  // and preserving local teamId whenever the cloud table does not yet have a team_id column!
   const byId = new Map()
   for (const r of remoteList) {
-    if (r?.id) byId.set(r.id, r)
+    if (!r?.id) continue
+    const localMatch = localById.get(r.id)
+    const isLocalOwned =
+      localMatch && (!localMatch.ownerId || (userId && localMatch.ownerId === userId))
+    const localTs = localMatch ? toTimestampMs(localMatch.updatedAt) : 0
+    const remoteTs = toTimestampMs(r.updatedAt)
+
+    if (isLocalOwned && localTs > remoteTs) {
+      byId.set(r.id, localMatch)
+    } else if (preserveLocalTeamId && localMatch && localMatch.teamId !== undefined) {
+      byId.set(r.id, { ...r, teamId: localMatch.teamId })
+    } else {
+      byId.set(r.id, r)
+    }
   }
 
-  for (const l of localList) {
-    if (!l?.id) continue
-    const isOwned = !l.ownerId || (userId && l.ownerId === userId)
-    if (!isOwned) continue
-    const existing = byId.get(l.id)
-    if (!existing) {
-      byId.set(l.id, l)
-    } else if (toTimestampMs(l.updatedAt) >= toTimestampMs(existing.updatedAt)) {
-      byId.set(l.id, l)
+  if (preferLocalDirty) {
+    for (const l of localList) {
+      if (!l?.id) continue
+      const isOwned = !l.ownerId || (userId && l.ownerId === userId)
+      if (!isOwned) continue
+      const existing = byId.get(l.id)
+      if (!existing) {
+        byId.set(l.id, l)
+      } else if (toTimestampMs(l.updatedAt) >= toTimestampMs(existing.updatedAt)) {
+        byId.set(l.id, l)
+      }
     }
   }
 
@@ -136,11 +218,15 @@ export function mergeRemoteAndLocalContis(
   )
 }
 
-export async function loadContisFromCloud(userId) {
+export async function loadContisFromCloud(userId, { reprobe = false } = {}) {
   if (!isSupabaseConfigured || !supabase || !userId) return null
 
   const activeUid = await getActiveSupabaseUserId(userId)
   if (!activeUid) return null
+
+  if (reprobe) {
+    contisHasTeamIdColumn = true
+  }
 
   if (contisHasTeamIdColumn) {
     const { data, error } = await supabase
@@ -151,7 +237,18 @@ export async function loadContisFromCloud(userId) {
     if (!error && Array.isArray(data)) {
       lastCloudSyncError = ''
       lastCloudSyncAt = Date.now()
-      return data.map(mapCloudContiRow)
+      const mapped = data.map((row) => mapCloudContiRow(row))
+      // Keep local teamId cache aligned with authoritative cloud team_id values
+      const teamMap = readLocalContiTeamMap()
+      let changed = false
+      for (const c of mapped) {
+        if (teamMap[c.id] !== (c.teamId || null)) {
+          teamMap[c.id] = c.teamId || null
+          changed = true
+        }
+      }
+      if (changed) writeLocalContiTeamMap(teamMap)
+      return mapped
     }
 
     if (isMissingTeamIdColumnError(error)) {
@@ -174,7 +271,9 @@ export async function loadContisFromCloud(userId) {
   }
   lastCloudSyncError = ''
   lastCloudSyncAt = Date.now()
-  return data.map(mapCloudContiRow)
+  // Preserve user's locally selected teamId per conti while team_id column is not yet added in Supabase
+  const fallbackTeamMap = readLocalContiTeamMap()
+  return data.map((row) => mapCloudContiRow(row, fallbackTeamMap))
 }
 
 async function syncPublishedSharesForContis(userId, ownedContis) {
@@ -217,7 +316,12 @@ async function syncPublishedSharesForContis(userId, ownedContis) {
   }
 }
 
-export async function saveContisToCloud(userId, contis, activeTeamId = null) {
+export async function saveContisToCloud(
+  userId,
+  contis,
+  activeTeamId = null,
+  { reprobeTeamColumn = false } = {}
+) {
   if (!isSupabaseConfigured || !supabase || !userId || !Array.isArray(contis)) {
     return { ok: false, skipped: true }
   }
@@ -225,6 +329,10 @@ export async function saveContisToCloud(userId, contis, activeTeamId = null) {
   const activeUid = await getActiveSupabaseUserId(userId)
   if (!activeUid) {
     return { ok: false, noSession: true, error: '로그인 세션을 확인하는 중입니다.' }
+  }
+
+  if (reprobeTeamColumn) {
+    contisHasTeamIdColumn = true
   }
 
   // Only upsert contis owned by this user (avoid RLS errors on read-only team contis from other leaders)
@@ -254,6 +362,13 @@ export async function saveContisToCloud(userId, contis, activeTeamId = null) {
       updatedAt: c.updatedAt || nowIso,
     }
   })
+
+  // Persist local teamId assignments immediately so fallback polls never revert them
+  const localTeamMap = readLocalContiTeamMap()
+  for (const c of normalizedOwned) {
+    localTeamMap[c.id] = c.teamId || null
+  }
+  writeLocalContiTeamMap(localTeamMap)
 
   const toRow = (c, includeTeamId) => {
     const base = {
@@ -304,6 +419,7 @@ export async function saveContisToCloud(userId, contis, activeTeamId = null) {
         if (!retry.error) {
           normalizedOwned[i] = rekeyedItem
           rekeyedIds[originalId] = freshId
+          rememberContiTeamId(freshId, rekeyedItem.teamId)
           continue
         }
         failedError = retry.error
@@ -359,10 +475,11 @@ export function subscribeContisUpdates(userId, onRemoteContis, { pollIntervalMs 
   const triggerCloudPull = () => {
     if (disposed || inFlight || !isSupabaseConfigured || !supabase || !userId) return
     inFlight = true
+    const pullStartedAt = Date.now()
     loadContisFromCloud(userId)
       .then((cloudContis) => {
         if (!disposed && Array.isArray(cloudContis)) {
-          onRemoteContis(cloudContis, 'cloud')
+          onRemoteContis(cloudContis, 'cloud', pullStartedAt)
         }
       })
       .catch(() => {})

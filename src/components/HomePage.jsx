@@ -37,9 +37,11 @@ export default function HomePage({
   approvalBusy = false,
   syncStatus = 'idle',
   syncError = '',
+  needsTeamColumnSql = false,
   stageDark,
   pwa,
   onManualSync,
+  onCopyTeamSyncSql,
   onToggleStageDark,
   onOpenEditor,
   onOpenViewer,
@@ -203,6 +205,29 @@ export default function HomePage({
               <button type="button" onClick={() => onManualSync?.()}>
                 지금 다시 동기화
               </button>
+            </div>
+          )}
+
+          {needsTeamColumnSql && isSupabaseConfigured && user && teams.length > 0 && (
+            <div id="home-team-sql-banner" className="sql-upgrade-banner home-sql-banner" role="status">
+              <span>
+                찬양팀원 기기에도 콘티가 실시간 공유되려면 Supabase SQL을 한 번만 실행해 주세요.
+              </span>
+              <div className="sql-upgrade-actions">
+                <button type="button" className="primary" onClick={() => onCopyTeamSyncSql?.()}>
+                  SQL 복사
+                </button>
+                <a
+                  href="https://supabase.com/dashboard/project/yobeshbohoawjscibudu/sql/new"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Supabase SQL 열기
+                </a>
+                <button type="button" onClick={() => onManualSync?.()}>
+                  적용 완료 · 확인
+                </button>
+              </div>
             </div>
           )}
 
