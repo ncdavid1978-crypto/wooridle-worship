@@ -34,6 +34,7 @@ export default function HomePage({
   pendingRequests = [],
   approvalBusy = false,
   syncStatus = 'idle',
+  syncError = '',
   stageDark,
   pwa,
   onManualSync,
@@ -138,15 +139,19 @@ export default function HomePage({
               type="button"
               className={`home-cloud-chip is-${syncStatus}`}
               onClick={() => onManualSync?.()}
-              title="클라우드 실시간 동기화 상태 (누르면 즉시 최신 콘티·팀 정보 불러오기)"
+              title={
+                syncError
+                  ? `동기화 오류: ${syncError} (눌러서 다시 시도)`
+                  : '클라우드 실시간 동기화 상태 (누르면 즉시 최신 콘티·팀 정보 불러오기)'
+              }
             >
               <Cloud size={13} />
               <span>
                 {syncStatus === 'saving'
                   ? '동기화 중...'
                   : syncStatus === 'error'
-                    ? '재동기화'
-                    : '실시간 동기화'}
+                    ? '동기화 오류 · 재시도'
+                    : '동기화됨 ✓'}
               </span>
             </button>
           )}
@@ -189,6 +194,15 @@ export default function HomePage({
       {/* Main Scrollable App Entry Hub */}
       <main className="home-main no-print">
         <div className="home-container">
+          {syncStatus === 'error' && syncError && (
+            <div id="home-sync-error" className="sync-error-banner home-sync-error" role="alert">
+              <span>클라우드 동기화 오류: {syncError}</span>
+              <button type="button" onClick={() => onManualSync?.()}>
+                지금 다시 동기화
+              </button>
+            </div>
+          )}
+
           <InstallAppBanner pwa={pwa} onOpenGuide={onOpenInstallGuide} />
 
           {/* 1-Tap Pending Team Join Approvals Card (Live Auto-Synced) */}

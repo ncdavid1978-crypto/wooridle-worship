@@ -174,12 +174,14 @@ export default function ViewerPage({
 
     const onVisible = () => silentRefresh()
     window.addEventListener('focus', onVisible)
+    window.addEventListener('online', onVisible)
     document.addEventListener('visibilitychange', onVisible)
-    const timer = window.setInterval(silentRefresh, 10000)
+    const timer = window.setInterval(silentRefresh, 5000)
 
     return () => {
       disposed = true
       window.removeEventListener('focus', onVisible)
+      window.removeEventListener('online', onVisible)
       document.removeEventListener('visibilitychange', onVisible)
       window.clearInterval(timer)
     }

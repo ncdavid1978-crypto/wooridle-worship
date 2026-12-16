@@ -27,8 +27,58 @@ export function saveContisToLocal(contis) {
 
 export const CONTIS_STORAGE_KEY = STORAGE_KEY
 
+const DEFAULT_SAMPLE_CONTI_IDS = new Set(['conti-sunday-main', 'conti-friday-prayer'])
+
+export function isDefaultSampleContiId(contiId) {
+  return DEFAULT_SAMPLE_CONTI_IDS.has(String(contiId || ''))
+}
+
 // ==================== SUPABASE CLOUD CONTI SYNC ====================
 let contisHasTeamIdColumn = true
+let lastCloudSyncError = ''
+let lastCloudSyncAt = 0
+
+export function getCloudSyncDiagnostics() {
+  return {
+    hasTeamIdColumn: contisHasTeamIdColumn,
+    lastError: lastCloudSyncError,
+    lastSyncedAt: lastCloudSyncAt,
+  }
+}
+
+export function resetCloudSyncTestState() {
+  contisHasTeamIdColumn = true
+  lastCloudSyncError = ''
+  lastCloudSyncAt = 0
+}
+
+function isMissingTeamIdColumnError(error) {
+  const msg = String(error?.message || '')
+  return error?.code === '42703' || error?.code === 'PGRST204' || /team_id/i.test(msg)
+}
+
+function isRlsOrConflictError(error) {
+  const msg = String(error?.message || '')
+  return (
+    error?.code === '42501' ||
+    error?.code === '23505' ||
+    /row-level security|violates row-level|duplicate key|permission denied/i.test(msg)
+  )
+}
+
+async function getActiveSupabaseUserId(expectedUserId = '') {
+  if (!isSupabaseConfigured || !supabase) return null
+  try {
+    const { data, error } = await supabase.auth.getSession()
+    if (error) return null
+    const sessionUid = data?.session?.user?.id || null
+    if (!sessionUid) return null
+    if (expectedUserId && sessionUid !== expectedUserId) return sessionUid
+    return sessionUid
+  } catch {
+    return null
+  }
+}
 
 function mapCloudContiRow(row) {
   return {
@@ -45,8 +95,52 @@ function mapCloudContiRow(row) {
   }
 }
 
+function toTimestampMs(isoOrMs) {
+  if (!isoOrMs) return 0
+  if (typeof isoOrMs === 'number') return Number.isFinite(isoOrMs) ? isoOrMs : 0
+  const parsed = Date.parse(isoOrMs)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+export function mergeRemoteAndLocalContis(
+  localContis,
+  remoteContis,
+  { preferLocalDirty = false, userId = '' } = {}
+) {
+  const localList = Array.isArray(localContis) ? localContis : []
+  const remoteList = Array.isArray(remoteContis) ? remoteContis : []
+
+  if (!preferLocalDirty) {
+    return remoteList
+  }
+
+  const byId = new Map()
+  for (const r of remoteList) {
+    if (r?.id) byId.set(r.id, r)
+  }
+
+  for (const l of localList) {
+    if (!l?.id) continue
+    const isOwned = !l.ownerId || (userId && l.ownerId === userId)
+    if (!isOwned) continue
+    const existing = byId.get(l.id)
+    if (!existing) {
+      byId.set(l.id, l)
+    } else if (toTimestampMs(l.updatedAt) >= toTimestampMs(existing.updatedAt)) {
+      byId.set(l.id, l)
+    }
+  }
+
+  return Array.from(byId.values()).sort(
+    (a, b) => toTimestampMs(b.updatedAt) - toTimestampMs(a.updatedAt)
+  )
+}
+
 export async function loadContisFromCloud(userId) {
   if (!isSupabaseConfigured || !supabase || !userId) return null
+
+  const activeUid = await getActiveSupabaseUserId(userId)
+  if (!activeUid) return null
 
   if (contisHasTeamIdColumn) {
     const { data, error } = await supabase
@@ -55,13 +149,15 @@ export async function loadContisFromCloud(userId) {
       .order('updated_at', { ascending: false })
 
     if (!error && Array.isArray(data)) {
+      lastCloudSyncError = ''
+      lastCloudSyncAt = Date.now()
       return data.map(mapCloudContiRow)
     }
 
-    const msg = String(error?.message || '')
-    if (error?.code === '42703' || /team_id|column/i.test(msg)) {
+    if (isMissingTeamIdColumnError(error)) {
       contisHasTeamIdColumn = false
     } else {
+      lastCloudSyncError = error?.message || '클라우드 콘티를 불러오지 못했습니다.'
       return null
     }
   }
@@ -69,10 +165,15 @@ export async function loadContisFromCloud(userId) {
   const { data, error } = await supabase
     .from('contis')
     .select('id, owner_id, title, date, leader, theme, notes, songs, updated_at')
-    .eq('owner_id', userId)
+    .eq('owner_id', activeUid)
     .order('updated_at', { ascending: false })
 
-  if (error || !Array.isArray(data)) return null
+  if (error || !Array.isArray(data)) {
+    lastCloudSyncError = error?.message || '클라우드 콘티를 불러오지 못했습니다.'
+    return null
+  }
+  lastCloudSyncError = ''
+  lastCloudSyncAt = Date.now()
   return data.map(mapCloudContiRow)
 }
 
@@ -121,59 +222,136 @@ export async function saveContisToCloud(userId, contis, activeTeamId = null) {
     return { ok: false, skipped: true }
   }
 
-  // Only upsert contis owned by this user (avoid RLS errors on read-only team contis from other leaders)
-  const ownedContis = contis.filter((c) => !c.ownerId || c.ownerId === userId)
-  if (ownedContis.length === 0) {
-    return { ok: true, syncedAt: Date.now() }
+  const activeUid = await getActiveSupabaseUserId(userId)
+  if (!activeUid) {
+    return { ok: false, noSession: true, error: '로그인 세션을 확인하는 중입니다.' }
   }
 
+  // Only upsert contis owned by this user (avoid RLS errors on read-only team contis from other leaders)
+  const ownedContis = contis.filter((c) => !c.ownerId || c.ownerId === activeUid)
+  if (ownedContis.length === 0) {
+    lastCloudSyncError = ''
+    lastCloudSyncAt = Date.now()
+    return { ok: true, syncedAt: lastCloudSyncAt, rekeyedIds: {}, hasTeamIdColumn: contisHasTeamIdColumn }
+  }
+
+  const uidTag = activeUid.slice(0, 8)
   const nowIso = new Date().toISOString()
-  const buildRows = (includeTeamId) =>
-    ownedContis.map((c) => {
-      const base = {
-        id: c.id,
-        owner_id: userId,
-        title: c.title || '새 예배 찬양 콘티',
-        date: c.date || '',
-        leader: c.leader || '',
-        theme: c.theme || '',
-        notes: c.notes || '',
-        songs: c.songs || [],
-        updated_at: c.updatedAt || nowIso,
-      }
-      if (includeTeamId) {
-        base.team_id = c.teamId || activeTeamId || null
-      }
-      return base
-    })
+  const rekeyedIds = {}
 
-  let result = await supabase
-    .from('contis')
-    .upsert(buildRows(contisHasTeamIdColumn), { onConflict: 'id' })
+  // Namespace hardcoded default sample conti IDs per user so Account B never collides with Account A's primary key!
+  const normalizedOwned = ownedContis.map((c) => {
+    let targetId = c.id
+    if (isDefaultSampleContiId(targetId)) {
+      targetId = `${targetId}-${uidTag}`
+      rekeyedIds[c.id] = targetId
+    }
+    return {
+      ...c,
+      id: targetId,
+      ownerId: activeUid,
+      teamId: c.teamId || activeTeamId || null,
+      updatedAt: c.updatedAt || nowIso,
+    }
+  })
 
-  if (result.error && contisHasTeamIdColumn) {
-    const msg = String(result.error.message || '')
-    if (result.error.code === '42703' || /team_id|column/i.test(msg)) {
-      contisHasTeamIdColumn = false
-      result = await supabase.from('contis').upsert(buildRows(false), { onConflict: 'id' })
+  const toRow = (c, includeTeamId) => {
+    const base = {
+      id: c.id,
+      owner_id: activeUid,
+      title: c.title || '새 예배 찬양 콘티',
+      date: c.date || '',
+      leader: c.leader || '',
+      theme: c.theme || '',
+      notes: c.notes || '',
+      songs: c.songs || [],
+      updated_at: c.updatedAt || nowIso,
+    }
+    if (includeTeamId) {
+      base.team_id = c.teamId || activeTeamId || null
+    }
+    return base
+  }
+
+  const upsertRows = async (rows) =>
+    supabase.from('contis').upsert(rows, { onConflict: 'id' })
+
+  let result = await upsertRows(normalizedOwned.map((c) => toRow(c, contisHasTeamIdColumn)))
+
+  if (result.error && contisHasTeamIdColumn && isMissingTeamIdColumnError(result.error)) {
+    contisHasTeamIdColumn = false
+    result = await upsertRows(normalizedOwned.map((c) => toRow(c, false)))
+  }
+
+  // Resilient per-row recovery: if ANY single row hit an RLS/PK collision with another user,
+  // upsert rows one by one and automatically re-key any colliding row so other contis ALWAYS save!
+  if (result.error && isRlsOrConflictError(result.error)) {
+    let failedError = null
+    for (let i = 0; i < normalizedOwned.length; i += 1) {
+      const item = normalizedOwned[i]
+      const originalId = ownedContis[i].id
+      let single = await upsertRows([toRow(item, contisHasTeamIdColumn)])
+
+      if (single.error && contisHasTeamIdColumn && isMissingTeamIdColumnError(single.error)) {
+        contisHasTeamIdColumn = false
+        single = await upsertRows([toRow(item, false)])
+      }
+
+      if (single.error && isRlsOrConflictError(single.error)) {
+        const freshId = `${item.id.slice(0, 32)}-${uidTag}-${Date.now().toString(36)}`
+        const rekeyedItem = { ...item, id: freshId }
+        const retry = await upsertRows([toRow(rekeyedItem, contisHasTeamIdColumn)])
+        if (!retry.error) {
+          normalizedOwned[i] = rekeyedItem
+          rekeyedIds[originalId] = freshId
+          continue
+        }
+        failedError = retry.error
+      } else if (single.error) {
+        failedError = single.error
+      }
+    }
+
+    if (failedError) {
+      lastCloudSyncError = failedError.message || '클라우드 저장에 실패했습니다.'
+      return {
+        ok: false,
+        error: lastCloudSyncError,
+        rekeyedIds,
+        hasTeamIdColumn: contisHasTeamIdColumn,
+      }
+    }
+  } else if (result.error) {
+    lastCloudSyncError = result.error.message || '클라우드 저장에 실패했습니다.'
+    return {
+      ok: false,
+      error: lastCloudSyncError,
+      rekeyedIds,
+      hasTeamIdColumn: contisHasTeamIdColumn,
     }
   }
 
-  if (result.error) {
-    return { ok: false, error: result.error.message || '클라우드 저장에 실패했습니다.' }
-  }
+  lastCloudSyncError = ''
+  lastCloudSyncAt = Date.now()
 
   // Keep any active published shared viewer links automatically in sync with latest edits
-  syncPublishedSharesForContis(userId, ownedContis).catch(() => {})
-  return { ok: true, syncedAt: Date.now() }
+  syncPublishedSharesForContis(activeUid, normalizedOwned).catch(() => {})
+  return {
+    ok: true,
+    syncedAt: lastCloudSyncAt,
+    rekeyedIds,
+    hasTeamIdColumn: contisHasTeamIdColumn,
+  }
 }
 
 export async function deleteContiFromCloud(userId, contiId) {
   if (!isSupabaseConfigured || !supabase || !userId || !contiId) return
-  await supabase.from('contis').delete().eq('id', contiId).eq('owner_id', userId)
+  const activeUid = await getActiveSupabaseUserId(userId)
+  if (!activeUid) return
+  await supabase.from('contis').delete().eq('id', contiId).eq('owner_id', activeUid)
 }
 
-export function subscribeContisUpdates(userId, onRemoteContis) {
+export function subscribeContisUpdates(userId, onRemoteContis, { pollIntervalMs = 5000 } = {}) {
   if (typeof onRemoteContis !== 'function') return () => {}
   let disposed = false
   let inFlight = false
@@ -207,21 +385,22 @@ export function subscribeContisUpdates(userId, onRemoteContis) {
   }
   window.addEventListener('storage', onStorage)
 
-  // Immediate refresh when returning to the app/tab on iPad, Phone, or PC
+  // Immediate refresh when returning to the app/tab or regaining network on iPad, Phone, or PC
   const onFocusOrVisible = () => {
     if (document.visibilityState === 'visible') {
       triggerCloudPull()
     }
   }
   window.addEventListener('focus', onFocusOrVisible)
+  window.addEventListener('online', onFocusOrVisible)
   document.addEventListener('visibilitychange', onFocusOrVisible)
 
-  // Foreground sync poll every 8 seconds so edits appear automatically across all devices
+  // Foreground sync poll every 5 seconds so edits appear automatically across all devices
   const pollTimer = window.setInterval(() => {
     if (document.visibilityState === 'visible') {
       triggerCloudPull()
     }
-  }, 8000)
+  }, pollIntervalMs)
 
   // Supabase Realtime instant push on contis changes
   let channel = null
@@ -246,6 +425,7 @@ export function subscribeContisUpdates(userId, onRemoteContis) {
     disposed = true
     window.removeEventListener('storage', onStorage)
     window.removeEventListener('focus', onFocusOrVisible)
+    window.removeEventListener('online', onFocusOrVisible)
     document.removeEventListener('visibilitychange', onFocusOrVisible)
     window.clearInterval(pollTimer)
     if (channel && supabase && typeof supabase.removeChannel === 'function') {

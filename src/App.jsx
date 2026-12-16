@@ -4,6 +4,7 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Cloud,
   Columns2,
   Crop,
   Eye,
@@ -58,8 +59,10 @@ import {
   decodeCompactPayload,
   deleteContiFromCloud,
   fetchSharedConti,
+  getCloudSyncDiagnostics,
   loadContisFromCloud,
   loadContisFromLocal,
+  mergeRemoteAndLocalContis,
   saveContisToCloud,
   saveContisToLocal,
   subscribeContisUpdates,
@@ -164,6 +167,8 @@ export default function App() {
     if (!isActive) pencilShieldRef.current.lastUpAt = Date.now()
   }, [])
 
+  const [authReady, setAuthReady] = useState(() => !isSupabaseConfigured)
+
   // Load current signed-in leader/member session & teams + subscribe to Supabase Auth changes
   useEffect(() => {
     const reqVer = authVersionRef.current
@@ -181,6 +186,9 @@ export default function App() {
         }
       })
       .catch(() => {})
+      .finally(() => {
+        setAuthReady(true)
+      })
 
     const unsubscribe = subscribeAuthState(
       (nextUser, nextTeams) => {
@@ -189,6 +197,7 @@ export default function App() {
         setTeams(nextTeams || [])
         if (nextTeams?.[0]?.id) setActiveTeamId((prev) => prev || nextTeams[0].id)
         if (!nextUser) setActiveTeamId('')
+        setAuthReady(true)
       },
       () => {
         setPasswordRecoveryMode(true)
@@ -213,20 +222,26 @@ export default function App() {
 
   // Keep team membership & join requests live-synced (Realtime + focus/visibility + 10s poll)
   useEffect(() => {
-    if (!user?.id) return
+    if (!authReady || !user?.id) return
     return subscribeTeamUpdates(user.id, (latestTeams) => {
       setTeams(latestTeams)
       if (latestTeams[0]?.id) setActiveTeamId((prev) => prev || latestTeams[0].id)
     })
-  }, [user?.id])
+  }, [authReady, user?.id])
 
   const [syncStatus, setSyncStatus] = useState('idle') // 'idle' | 'saving' | 'synced' | 'error'
+  const [syncError, setSyncError] = useState('')
+  const [cloudHydrated, setCloudHydrated] = useState(false)
   const contisRef = useRef(contis)
   const activeTeamIdRef = useRef(activeTeamId)
+  const userIdRef = useRef(user?.id || '')
   const cloudHydratedRef = useRef(false)
+  const inFlightSavesRef = useRef(0)
+  const hasUnsavedChangesRef = useRef(false)
   const dirtyVersionRef = useRef(0)
   const syncedVersionRef = useRef(0)
   const lastLocalEditAtRef = useRef(0)
+  const lastRetryAtRef = useRef(0)
   const saveTimerRef = useRef(null)
 
   useEffect(() => {
@@ -237,145 +252,287 @@ export default function App() {
     activeTeamIdRef.current = activeTeamId
   }, [activeTeamId])
 
+  useEffect(() => {
+    userIdRef.current = user?.id || ''
+  }, [user?.id])
+
+  const applyRekeyedIds = useCallback((rekeyedIds) => {
+    if (!rekeyedIds || typeof rekeyedIds !== 'object') return
+    const entries = Object.entries(rekeyedIds)
+    if (entries.length === 0) return
+
+    const updated = contisRef.current.map((c) => (rekeyedIds[c.id] ? { ...c, id: rekeyedIds[c.id] } : c))
+    contisRef.current = updated
+    saveContisToLocal(updated)
+    setContis(updated)
+    setActiveContiId((prev) => (rekeyedIds[prev] ? rekeyedIds[prev] : prev))
+  }, [])
+
   const flushContisToCloud = useCallback(
     async (snapshotContis, targetUserId, targetVersion) => {
-      if (!isSupabaseConfigured || !targetUserId) return
+      if (!isSupabaseConfigured || !targetUserId) return { ok: false, skipped: true }
+      inFlightSavesRef.current += 1
       setSyncStatus('saving')
       try {
         const res = await saveContisToCloud(targetUserId, snapshotContis, activeTeamIdRef.current || null)
+        if (res?.rekeyedIds && Object.keys(res.rekeyedIds).length > 0) {
+          applyRekeyedIds(res.rekeyedIds)
+        }
         if (res?.ok) {
           syncedVersionRef.current = Math.max(syncedVersionRef.current, targetVersion)
+          if (syncedVersionRef.current >= dirtyVersionRef.current) {
+            hasUnsavedChangesRef.current = false
+          }
+          setSyncError('')
           setSyncStatus('synced')
+        } else if (res?.noSession) {
+          hasUnsavedChangesRef.current = true
+          setSyncStatus('saving')
         } else if (!res?.skipped) {
+          hasUnsavedChangesRef.current = true
+          setSyncError(res?.error || '클라우드 동기화에 실패했습니다.')
           setSyncStatus('error')
         }
-      } catch {
+        return res
+      } catch (err) {
+        hasUnsavedChangesRef.current = true
+        setSyncError(err?.message || '클라우드 동기화 중 오류가 발생했습니다.')
         setSyncStatus('error')
+        return { ok: false, error: err?.message || 'error' }
+      } finally {
+        inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1)
       }
     },
-    []
+    [applyRekeyedIds]
   )
 
+  // Compute next state OUTSIDE setContis so React StrictMode never double-triggers cloud writes
   const commitLocalContis = useCallback(
     (updater, { immediate = false } = {}) => {
       const nextVersion = dirtyVersionRef.current + 1
       dirtyVersionRef.current = nextVersion
+      hasUnsavedChangesRef.current = true
       lastLocalEditAtRef.current = Date.now()
 
-      setContis((prev) => {
-        const next = typeof updater === 'function' ? updater(prev) : updater
-        contisRef.current = next
-        saveContisToLocal(next)
-        if (isSupabaseConfigured && user?.id) {
-          if (saveTimerRef.current) {
-            clearTimeout(saveTimerRef.current)
-            saveTimerRef.current = null
-          }
-          if (immediate) {
-            flushContisToCloud(next, user.id, nextVersion)
-          } else {
-            setSyncStatus('saving')
-            saveTimerRef.current = setTimeout(() => {
-              saveTimerRef.current = null
-              flushContisToCloud(contisRef.current, user.id, dirtyVersionRef.current)
-            }, 250)
-          }
+      const prev = contisRef.current
+      const next = typeof updater === 'function' ? updater(prev) : updater
+      contisRef.current = next
+      saveContisToLocal(next)
+      setContis(next)
+
+      const uid = userIdRef.current
+      if (isSupabaseConfigured && uid) {
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current)
+          saveTimerRef.current = null
         }
-        return next
-      })
+        if (immediate) {
+          flushContisToCloud(next, uid, nextVersion)
+        } else {
+          setSyncStatus('saving')
+          saveTimerRef.current = setTimeout(() => {
+            saveTimerRef.current = null
+            flushContisToCloud(contisRef.current, userIdRef.current || uid, dirtyVersionRef.current)
+          }, 250)
+        }
+      }
     },
-    [user?.id, flushContisToCloud]
+    [flushContisToCloud]
   )
 
-  const applyRemoteContis = useCallback((incomingContis) => {
-    if (!Array.isArray(incomingContis)) return
-    // Never overwrite in-flight local edits (wait until local save finishes + brief settle window)
-    const hasPendingLocal = dirtyVersionRef.current > syncedVersionRef.current
-    const editedJustNow = Date.now() - lastLocalEditAtRef.current < 1500
-    if (hasPendingLocal || editedJustNow) return
+  const applyRemoteContis = useCallback(
+    (incomingContis, source = 'cloud') => {
+      if (!Array.isArray(incomingContis)) return
+      // Never interrupt an active in-flight write or keystroke burst
+      const editedJustNow = Date.now() - lastLocalEditAtRef.current < 1200
+      if (inFlightSavesRef.current > 0 || editedJustNow) return
 
-    const prevJson = JSON.stringify(contisRef.current)
-    const nextJson = JSON.stringify(incomingContis)
-    if (prevJson === nextJson) return
+      const uid = userIdRef.current
+      // If a previous save failed, merge remote updates instead of permanently locking out sync,
+      // and retry pushing our pending local edits cleanly!
+      if (hasUnsavedChangesRef.current && source === 'cloud') {
+        const merged = mergeRemoteAndLocalContis(contisRef.current, incomingContis, {
+          preferLocalDirty: true,
+          userId: uid,
+        })
+        if (JSON.stringify(contisRef.current) !== JSON.stringify(merged)) {
+          contisRef.current = merged
+          saveContisToLocal(merged)
+          setContis(merged)
+        }
+        if (uid && Date.now() - lastRetryAtRef.current > 4000) {
+          lastRetryAtRef.current = Date.now()
+          flushContisToCloud(contisRef.current, uid, dirtyVersionRef.current)
+        }
+        return
+      }
 
-    contisRef.current = incomingContis
-    saveContisToLocal(incomingContis)
-    setContis(incomingContis)
-    setSyncStatus('synced')
-  }, [])
+      if (JSON.stringify(contisRef.current) === JSON.stringify(incomingContis)) return
+
+      contisRef.current = incomingContis
+      saveContisToLocal(incomingContis)
+      setContis(incomingContis)
+      setActiveContiId((prev) =>
+        incomingContis.some((c) => c.id === prev) ? prev : incomingContis[0]?.id || ''
+      )
+      setSyncError('')
+      setSyncStatus('synced')
+    },
+    [flushContisToCloud]
+  )
 
   const handleManualSyncAll = useCallback(async () => {
     if (!user?.id) return
     setSyncStatus('saving')
+    setSyncError('')
     try {
       await handleRefreshTeams()
       if (isSupabaseConfigured) {
-        if (dirtyVersionRef.current > syncedVersionRef.current) {
+        if (hasUnsavedChangesRef.current || dirtyVersionRef.current > syncedVersionRef.current) {
           await flushContisToCloud(contisRef.current, user.id, dirtyVersionRef.current)
         }
         const cloudContis = await loadContisFromCloud(user.id)
-        if (cloudContis && cloudContis.length > 0) {
-          contisRef.current = cloudContis
-          saveContisToLocal(cloudContis)
-          setContis(cloudContis)
+        const diag = getCloudSyncDiagnostics()
+        if (cloudContis !== null) {
+          const nextList = hasUnsavedChangesRef.current
+            ? mergeRemoteAndLocalContis(contisRef.current, cloudContis, {
+                preferLocalDirty: true,
+                userId: user.id,
+              })
+            : cloudContis.length > 0
+              ? cloudContis
+              : contisRef.current
+          contisRef.current = nextList
+          saveContisToLocal(nextList)
+          setContis(nextList)
+          setActiveContiId((prev) =>
+            nextList.some((c) => c.id === prev) ? prev : nextList[0]?.id || ''
+          )
+          if (!diag.hasTeamIdColumn && teams.length > 0) {
+            setSharedNotice(
+              '내 계정 기기 간 동기화는 완료되었습니다! 팀원 계정 간 자동 공유까지 켜려면 Supabase SQL Editor에서 최신 schema.sql을 한 번 실행해 주세요.'
+            )
+          }
+          if (!hasUnsavedChangesRef.current) {
+            setSyncError('')
+            setSyncStatus('synced')
+          }
+        } else if (diag.lastError) {
+          setSyncError(diag.lastError)
+          setSyncStatus('error')
         }
-        setSyncStatus('synced')
       }
-    } catch {
+    } catch (err) {
+      setSyncError(err?.message || '동기화 중 오류가 발생했습니다.')
       setSyncStatus('error')
     }
-  }, [user?.id, handleRefreshTeams, flushContisToCloud])
+  }, [user?.id, teams.length, handleRefreshTeams, flushContisToCloud])
 
-  // Initial Cloud Conti Hydration (loads cloud FIRST so fresh devices never overwrite cloud with stale local mock contis!)
+  // Initial Cloud Conti Hydration — waits for verified Supabase JWT session (authReady) first!
   useEffect(() => {
     cloudHydratedRef.current = false
-    if (!isSupabaseConfigured || !user?.id) {
-      setSyncStatus('idle')
+    setCloudHydrated(false)
+    if (!isSupabaseConfigured || !authReady || !user?.id) {
+      if (!user?.id) {
+        setSyncStatus('idle')
+        setSyncError('')
+      }
       return
     }
     let cancelled = false
     loadContisFromCloud(user.id)
       .then((cloudContis) => {
         if (cancelled) return
+        if (cloudContis === null) {
+          const diag = getCloudSyncDiagnostics()
+          if (diag.lastError) {
+            setSyncError(diag.lastError)
+            setSyncStatus('error')
+          }
+          return
+        }
         cloudHydratedRef.current = true
-        if (cloudContis && cloudContis.length > 0) {
-          contisRef.current = cloudContis
-          saveContisToLocal(cloudContis)
-          setContis(cloudContis)
-          setActiveContiId((prev) => (cloudContis.some((c) => c.id === prev) ? prev : cloudContis[0].id))
+        setCloudHydrated(true)
+        if (cloudContis.length > 0) {
+          const nextList = hasUnsavedChangesRef.current
+            ? mergeRemoteAndLocalContis(contisRef.current, cloudContis, {
+                preferLocalDirty: true,
+                userId: user.id,
+              })
+            : cloudContis
+          contisRef.current = nextList
+          saveContisToLocal(nextList)
+          setContis(nextList)
+          setActiveContiId((prev) => (nextList.some((c) => c.id === prev) ? prev : nextList[0].id))
+          setSyncError('')
           setSyncStatus('synced')
+          if (hasUnsavedChangesRef.current) {
+            flushContisToCloud(nextList, user.id, dirtyVersionRef.current)
+          }
         } else if (contisRef.current.length > 0) {
-          // Brand-new cloud account: seed cloud once with initial contis
+          // Brand-new authenticated cloud account: seed cloud once with initial contis
           const v = dirtyVersionRef.current + 1
           dirtyVersionRef.current = v
+          hasUnsavedChangesRef.current = true
           flushContisToCloud(contisRef.current, user.id, v)
+        } else {
+          setSyncStatus('synced')
         }
       })
-      .catch(() => {
-        cloudHydratedRef.current = true
-      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [user?.id, flushContisToCloud])
+  }, [authReady, user?.id, flushContisToCloud])
 
-  // Live Conti Sync Subscription (Supabase Realtime + focus/visibility + 8s foreground poll + cross-tab storage)
+  // Backfill leader's teamId onto any owned contis missing teamId so approved team members see them right away
   useEffect(() => {
+    if (!isSupabaseConfigured || !authReady || !cloudHydrated || !user?.id) return
+    if (!getCloudSyncDiagnostics().hasTeamIdColumn) return
+    const ownedTeam =
+      teams.find((t) => t.id === activeTeamId && t.ownerId === user.id) ||
+      teams.find((t) => t.ownerId === user.id)
+    if (!ownedTeam?.id) return
+
+    const needsBackfill = contisRef.current.some(
+      (c) => (!c.ownerId || c.ownerId === user.id) && !c.teamId
+    )
+    if (!needsBackfill) return
+
+    const updated = contisRef.current.map((c) =>
+      !c.ownerId || c.ownerId === user.id
+        ? { ...c, ownerId: user.id, teamId: c.teamId || ownedTeam.id }
+        : c
+    )
+    const v = dirtyVersionRef.current + 1
+    dirtyVersionRef.current = v
+    hasUnsavedChangesRef.current = true
+    contisRef.current = updated
+    saveContisToLocal(updated)
+    setContis(updated)
+    flushContisToCloud(updated, user.id, v)
+  }, [authReady, cloudHydrated, user?.id, teams, activeTeamId, flushContisToCloud])
+
+  // Live Conti Sync Subscription (Supabase Realtime + focus/visibility/online + 5s foreground poll + cross-tab storage)
+  useEffect(() => {
+    if (isSupabaseConfigured && !authReady) return
     return subscribeContisUpdates(user?.id || '', (remoteContis, source) => {
       if (source === 'cloud' && !cloudHydratedRef.current) return
-      if (remoteContis.length > 0) {
-        applyRemoteContis(remoteContis)
+      if (remoteContis.length > 0 || source === 'cloud') {
+        applyRemoteContis(remoteContis, source)
       }
     })
-  }, [user?.id, applyRemoteContis])
+  }, [authReady, user?.id, applyRemoteContis])
 
   // Flush any pending debounced cloud save immediately when switching away or closing the iPad app
   useEffect(() => {
-    if (!isSupabaseConfigured || !user?.id) return
+    if (!isSupabaseConfigured || !authReady || !user?.id) return
     const flushPendingNow = () => {
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current)
         saveTimerRef.current = null
+        flushContisToCloud(contisRef.current, user.id, dirtyVersionRef.current)
+      } else if (hasUnsavedChangesRef.current && inFlightSavesRef.current === 0) {
         flushContisToCloud(contisRef.current, user.id, dirtyVersionRef.current)
       }
     }
@@ -388,7 +545,7 @@ export default function App() {
       window.removeEventListener('pagehide', flushPendingNow)
       document.removeEventListener('visibilitychange', onVisChange)
     }
-  }, [user?.id, flushContisToCloud])
+  }, [authReady, user?.id, flushContisToCloud])
 
   // Handle browser back/forward between ?view=<id> and Editor
   useEffect(() => {
@@ -457,6 +614,7 @@ export default function App() {
     authVersionRef.current += 1
     setUser(nextUser)
     setTeams(nextTeams || [])
+    setAuthReady(true)
     if (nextUser) {
       writeCachedAuth(nextUser, nextTeams || [])
     } else {
@@ -973,6 +1131,7 @@ export default function App() {
           pendingRequests={pendingRequests}
           approvalBusy={approvalBusy}
           syncStatus={syncStatus}
+          syncError={syncError}
           stageDark={stageDark}
           pwa={pwa}
           onManualSync={handleManualSyncAll}
@@ -1235,6 +1394,15 @@ export default function App() {
         </div>
       )}
 
+      {syncStatus === 'error' && syncError && (
+        <div id="editor-sync-error" className="sync-error-banner no-print" role="alert">
+          <span>클라우드 동기화 오류: {syncError}</span>
+          <button type="button" onClick={handleManualSyncAll}>
+            지금 다시 동기화
+          </button>
+        </div>
+      )}
+
       {sharedNotice && (
         <div className="shared-banner no-print">
           <span>{sharedNotice}</span>
@@ -1356,6 +1524,28 @@ export default function App() {
                     ))}
                   </select>
                 </label>
+                {isSupabaseConfigured && user && (
+                  <button
+                    id="btn-editor-live-sync"
+                    type="button"
+                    className={`home-cloud-chip editor-sync-chip is-${syncStatus}`}
+                    onClick={handleManualSyncAll}
+                    title={
+                      syncError
+                        ? `동기화 오류: ${syncError} (눌러서 다시 시도)`
+                        : '클라우드 실시간 동기화 (누르면 즉시 최신 콘티 불러오기 · 저장)'
+                    }
+                  >
+                    <Cloud size={12} />
+                    <span>
+                      {syncStatus === 'saving'
+                        ? '저장 중...'
+                        : syncStatus === 'error'
+                          ? '동기화 오류'
+                          : '동기화 ✓'}
+                    </span>
+                  </button>
+                )}
                 <button
                   id="btn-stage-viewer"
                   type="button"

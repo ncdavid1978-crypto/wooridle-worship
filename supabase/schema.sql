@@ -419,3 +419,25 @@ $$;
 
 grant execute on function public.find_masked_email_by_name(text) to anon, authenticated;
 
+-- 6. Enable Supabase Realtime instant push on contis, teams, team_members, and shared_contis
+do $$
+begin
+  begin
+    alter publication supabase_realtime add table public.contis;
+  exception when others then null;
+  end;
+  begin
+    alter publication supabase_realtime add table public.team_members;
+  exception when others then null;
+  end;
+  begin
+    alter publication supabase_realtime add table public.teams;
+  exception when others then null;
+  end;
+  begin
+    alter publication supabase_realtime add table public.shared_contis;
+  exception when others then null;
+  end;
+end $$;
+
+
