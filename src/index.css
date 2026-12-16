@@ -6548,6 +6548,369 @@ html:-webkit-full-screen #root {
 }
 
 /* ==========================================================================
+   Free Home-Screen PWA Install Banner & Guide Modal
+   ========================================================================== */
+.btn-home-install {
+  background: var(--teal-soft);
+  border-color: var(--teal-border);
+  color: var(--teal);
+  font-weight: 700;
+}
+
+.btn-home-install:hover {
+  background: #ccfbf1;
+}
+
+.pwa-install-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f0fdfa 0%, #fffbeb 100%);
+  border: 1.5px solid #99f6e4;
+  box-shadow: 0 4px 14px rgba(15, 118, 110, 0.08);
+}
+
+.pwa-install-banner.is-inapp {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #f59e0b;
+}
+
+.pwa-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.pwa-banner-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  flex-shrink: 0;
+  box-shadow: 0 3px 8px rgba(28, 25, 23, 0.16);
+}
+
+.pwa-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pwa-banner-copy strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #1c1917;
+  line-height: 1.3;
+}
+
+.pwa-banner-copy span {
+  font-size: 12px;
+  color: #57534e;
+  line-height: 1.4;
+}
+
+.pwa-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pwa-banner-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 13px;
+  border-radius: 9px;
+  border: none;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(15, 118, 110, 0.24);
+}
+
+.pwa-banner-cta:hover {
+  background: #0d9488;
+}
+
+.pwa-banner-sub {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pwa-banner-close {
+  border: none;
+  background: transparent;
+  color: #78716c;
+  padding: 4px;
+  border-radius: 7px;
+  display: inline-flex;
+}
+
+.pwa-banner-close:hover {
+  background: rgba(28, 25, 23, 0.06);
+  color: #1c1917;
+}
+
+.install-guide-modal {
+  width: min(620px, 95vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.install-modal-app-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+
+.install-modal-body {
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.install-notice-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.install-notice-box p {
+  margin: 3px 0 0;
+}
+
+.install-notice-box.is-success {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+
+.install-notice-box.is-warning {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.install-notice-box.is-info {
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  color: #115e59;
+  font-weight: 600;
+}
+
+.install-one-tap-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+  color: #ffffff;
+}
+
+.install-one-tap-card strong {
+  display: block;
+  font-size: 14px;
+}
+
+.install-one-tap-card p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.install-one-tap-card .btn-primary {
+  background: #ffffff;
+  color: #0f766e;
+  border-color: #ffffff;
+  flex-shrink: 0;
+}
+
+.install-device-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.install-device-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 8px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.install-device-tabs button.active {
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.install-steps-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.install-steps-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.install-steps-list .step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #0f766e;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.install-steps-list .step-content {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.install-steps-list strong {
+  font-size: 13px;
+  color: var(--ink-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.install-steps-list p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  line-height: 1.48;
+}
+
+.install-steps-list .inline-ico {
+  color: var(--teal);
+  flex-shrink: 0;
+}
+
+.install-team-share-card {
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.install-team-share-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.install-team-share-head strong {
+  font-size: 13px;
+  color: var(--ink-primary);
+}
+
+.install-team-share-head span {
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.install-url-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.install-url-row code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--teal);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.install-kakao-copy-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+@media (max-width: 680px) {
+  .pwa-install-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pwa-banner-actions {
+    justify-content: flex-end;
+  }
+
+  .install-device-tabs button {
+    font-size: 11.5px;
+    padding: 7px 4px;
+  }
+}
+
+/* ==========================================================================
    ISO 216 A4 Printing Engine (Default Print Format: 210mm × 297mm)
    ========================================================================== */
 .print-only-document {

@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronRight,
   Cloud,
+  Download,
   Eye,
   LogIn,
   Moon,
@@ -18,6 +19,7 @@ import {
   Users,
 } from 'lucide-react'
 import { isSupabaseConfigured } from '../utils/authApi'
+import { InstallAppBanner } from './InstallAppGuide'
 
 export default function HomePage({
   contis,
@@ -26,6 +28,7 @@ export default function HomePage({
   activeTeam,
   pendingCount,
   stageDark,
+  pwa,
   onToggleStageDark,
   onOpenEditor,
   onOpenViewer,
@@ -34,6 +37,7 @@ export default function HomePage({
   onOpenShare,
   onOpenPrint,
   onOpenTeam,
+  onOpenInstallGuide,
   onCreateConti,
   onDeleteConti,
   onSelectContiAndOpen,
@@ -125,6 +129,17 @@ export default function HomePage({
           )}
 
           <button
+            id="btn-home-install"
+            type="button"
+            className="btn-secondary-sm btn-home-install"
+            onClick={onOpenInstallGuide}
+            title="홈 화면에 무료 앱으로 설치하거나 찬양팀원에게 설치 방법 공유"
+          >
+            <Download size={14} />
+            <span>{pwa?.isStandalone ? '설치 안내' : '앱 설치'}</span>
+          </button>
+
+          <button
             type="button"
             className="icon-btn-subtle"
             onClick={onToggleStageDark}
@@ -151,6 +166,8 @@ export default function HomePage({
       {/* Main Scrollable App Entry Hub */}
       <main className="home-main no-print">
         <div className="home-container">
+          <InstallAppBanner pwa={pwa} onOpenGuide={onOpenInstallGuide} />
+
           {/* App Welcome Header */}
           <section className="home-welcome-card" aria-label="우리들 워십 시작 화면">
             <div className="home-welcome-text">

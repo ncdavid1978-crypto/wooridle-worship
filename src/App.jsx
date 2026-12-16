@@ -28,6 +28,7 @@ import {
 import AnnotationCanvas, { eraseNearNormalizedPoint } from './components/AnnotationCanvas'
 import ContiSidebar from './components/ContiSidebar'
 import HomePage from './components/HomePage'
+import { InstallAppModal, usePwaInstall } from './components/InstallAppGuide'
 import LyricsPptModal from './components/LyricsPptModal'
 import MobileBottomNav from './components/MobileBottomNav'
 import PencilToolbar, { WORSHIP_STAMPS } from './components/PencilToolbar'
@@ -135,7 +136,9 @@ export default function App() {
   const [lastPointerType, setLastPointerType] = useState('')
   const [historyMap, setHistoryMap] = useState({})
 
-  // Modals
+  // Modals & PWA Install Guide
+  const pwa = usePwaInstall()
+  const [installGuideOpen, setInstallGuideOpen] = useState(false)
   const [searchModalOpen, setSearchModalOpen] = useState(false)
   const [lyricsPptModalOpen, setLyricsPptModalOpen] = useState(false)
   const [shareModalOpen, setShareModalOpen] = useState(false)
@@ -691,6 +694,11 @@ export default function App() {
         conti={activeConti}
         onUpdateSong={handleUpdateSong}
       />
+      <InstallAppModal
+        isOpen={installGuideOpen}
+        onClose={() => setInstallGuideOpen(false)}
+        pwa={pwa}
+      />
       <PrintDocument conti={activeConti} activeSongId={activeSong?.id} printOptions={printOptions} />
     </>
   )
@@ -706,6 +714,7 @@ export default function App() {
           activeTeam={activeTeam}
           pendingCount={pendingCount}
           stageDark={stageDark}
+          pwa={pwa}
           onToggleStageDark={() => setStageDark((d) => !d)}
           onOpenEditor={() => setActivePage('editor')}
           onOpenViewer={openPreviewViewer}
@@ -714,6 +723,7 @@ export default function App() {
           onOpenShare={() => setShareModalOpen(true)}
           onOpenPrint={() => setPrintModalOpen(true)}
           onOpenTeam={() => setTeamModalOpen(true)}
+          onOpenInstallGuide={() => setInstallGuideOpen(true)}
           onCreateConti={handleCreateConti}
           onDeleteConti={handleDeleteConti}
           onSelectContiAndOpen={handleSelectContiAndOpen}
