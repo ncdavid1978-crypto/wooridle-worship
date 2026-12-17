@@ -2440,7 +2440,7 @@ button {
   }
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 1080px) {
   .mobile-menu-trigger {
     display: inline-flex;
   }
@@ -2475,6 +2475,13 @@ button {
 
   .stage-scroll-area {
     padding: 14px 14px 124px;
+  }
+}
+
+/* 13-inch iPad Portrait (1024x1366 & 1032x1376): larger comfortable A4 sheet */
+@media (min-width: 960px) and (max-width: 1080px) and (orientation: portrait) {
+  .sheets-viewport {
+    max-width: calc(880px * var(--sheet-zoom, 1));
   }
 }
 
@@ -4787,7 +4794,7 @@ html:-webkit-full-screen #root {
 /* Representative App Menu Launcher Grid */
 .home-launcher-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
 }
 
