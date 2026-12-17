@@ -44,7 +44,7 @@ import {
   formatPublishDateLabel,
   isWithinRecentDays,
 } from '../utils/worshipUpdates'
-import { buildYoutubeSearchUrl, buildYoutubeThumbnailUrl } from '../utils/youtube'
+import { buildYoutubeSearchUrl } from '../utils/youtube'
 import YoutubeReferenceBar from './YoutubeReferenceBar'
 
 const REC_SORT_OPTIONS = [
@@ -458,6 +458,67 @@ export default function RecommendedSongsModal({
     }
   }
 
+  const renderTitleOnlySongRow = (item, { showTeamTag = false, showDate = false, showNewBadge = false } = {}) => {
+    const isPlayingThis = Boolean(item.youtubeUrl && playingSong?.youtubeUrl === item.youtubeUrl)
+    const isAdded = justAddedId === item.id
+    const isNew = showNewBadge && isWithinRecentDays(item.publishedAt, 14)
+    const dateLabel = showDate ? formatPublishDateLabel(item.publishedAt || item.publishedDate) : ''
+
+    return (
+      <li
+        key={item.id}
+        className={`rec-title-row ${isPlayingThis ? 'is-playing' : ''} ${isAdded ? 'is-added' : ''}`}
+      >
+        <button
+          type="button"
+          className="rec-title-row-hit"
+          onClick={() => handlePlayInApp(item)}
+          title="누르면 앱 안에서 노래를 바로 들을 수 있습니다"
+        >
+          {item.key && <span className="rec-index-key">{item.key}</span>}
+          <span className="rec-title-row-main">
+            <strong>{item.title}</strong>
+            {showTeamTag && item.teamName && <span className="rec-video-team-tag">{item.teamName}</span>}
+            {isNew && <span className="rec-index-new-tag">NEW</span>}
+            {dateLabel && <span className="rec-title-row-date">{dateLabel}</span>}
+          </span>
+        </button>
+
+        <div className="rec-title-row-actions">
+          <button
+            type="button"
+            className={`rec-play-btn ${isPlayingThis ? 'playing' : ''}`}
+            onClick={() => handlePlayInApp(item)}
+            title="누르면 플레이어가 열려 바로 들을 수 있습니다"
+          >
+            {isPlayingThis ? <Headphones size={12} /> : <Play size={12} />}
+            <span>{isPlayingThis ? '재생 중' : '듣기'}</span>
+          </button>
+          <button
+            type="button"
+            className={`rec-act-add ${isAdded ? 'added' : ''}`}
+            onClick={() => handleAddSingleRec(item)}
+            title="곡 정보와 유튜브 레퍼런스를 함께 콘티에 담습니다"
+          >
+            {isAdded ? <Check size={12} /> : <Plus size={12} />}
+            <span>{isAdded ? '담김!' : '담기'}</span>
+          </button>
+          {onSearchSheetForSong && (
+            <button
+              type="button"
+              className="rec-act-btn"
+              onClick={() => onSearchSheetForSong(item.title, item.key)}
+              title="악보 검색창 열기"
+            >
+              <Search size={12} />
+              <span>악보</span>
+            </button>
+          )}
+        </div>
+      </li>
+    )
+  }
+
   return (
     <div
       className="modal-backdrop no-print"
@@ -686,77 +747,11 @@ export default function RecommendedSongsModal({
                       </span>
                     )}
                   </div>
-                  <div className="rec-video-grid">
-                    {selectedTeamLiveSongs.slice(0, 6).map((item) => {
-                      const isPlayingThis = playingSong?.youtubeUrl === item.youtubeUrl
-                      const isAdded = justAddedId === item.id
-                      const isNew = isWithinRecentDays(item.publishedAt, 14)
-                      const thumb = item.thumbnailUrl || buildYoutubeThumbnailUrl(item.youtubeUrl)
-                      return (
-                        <article
-                          key={item.id}
-                          className={`rec-video-card ${isPlayingThis ? 'is-playing' : ''}`}
-                        >
-                          <button
-                            type="button"
-                            className="rec-video-thumb-hit"
-                            onClick={() => handlePlayInApp(item)}
-                            title="앱 안에서 바로 듣기 (영상 / 소리만 전환 가능)"
-                          >
-                            <img src={thumb} alt={item.title} className="rec-video-thumb" loading="lazy" />
-                            <span className="rec-video-play-overlay">
-                              <Play size={18} />
-                            </span>
-                            {isNew && <span className="rec-new-badge">NEW</span>}
-                            {item.key && <span className="rec-thumb-key-badge">{item.key} Key</span>}
-                          </button>
-                          <div className="rec-video-body">
-                            <div className="rec-video-meta-row">
-                              <span className="rec-video-team-tag">{selectedTeam.name}</span>
-                              <span className="rec-video-date">
-                                {formatPublishDateLabel(item.publishedAt || item.publishedDate)}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              className="rec-video-title-btn"
-                              onClick={() => handlePlayInApp(item)}
-                            >
-                              {item.title}
-                            </button>
-                            <div className="rec-video-actions">
-                              <button
-                                type="button"
-                                className={`rec-play-btn ${isPlayingThis ? 'playing' : ''}`}
-                                onClick={() => handlePlayInApp(item)}
-                              >
-                                {isPlayingThis ? <Headphones size={12} /> : <Play size={12} />}
-                                <span>{isPlayingThis ? '재생 중' : '바로 듣기'}</span>
-                              </button>
-                              <button
-                                type="button"
-                                className={`rec-act-add ${isAdded ? 'added' : ''}`}
-                                onClick={() => handleAddSingleRec(item)}
-                              >
-                                {isAdded ? <Check size={12} /> : <Plus size={12} />}
-                                <span>{isAdded ? '담김!' : '콘티 담기'}</span>
-                              </button>
-                              {onSearchSheetForSong && (
-                                <button
-                                  type="button"
-                                  className="rec-act-btn"
-                                  onClick={() => onSearchSheetForSong(item.title, item.key)}
-                                >
-                                  <Search size={12} />
-                                  <span>악보</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </article>
-                      )
-                    })}
-                  </div>
+                  <ul className="rec-title-only-list">
+                    {selectedTeamLiveSongs.slice(0, 10).map((item) =>
+                      renderTitleOnlySongRow(item, { showDate: true, showNewBadge: true })
+                    )}
+                  </ul>
                 </section>
               )}
 
@@ -766,88 +761,12 @@ export default function RecommendedSongsModal({
                   <div className="rec-section-subhead-left">
                     <CirclePlay size={14} />
                     <strong>{selectedTeam.name} 대표 인기 찬양</strong>
-                    <span className="rec-subhead-count">{selectedTeam.songs.length}곡 · 눌러서 바로 듣기</span>
+                    <span className="rec-subhead-count">{selectedTeam.songs.length}곡 · 제목을 누르면 바로 들을 수 있습니다</span>
                   </div>
                 </div>
-                <div className="rec-video-grid">
-                  {selectedTeam.songs.map((item) => {
-                    const tempo = getTempoCategory(item.bpm)
-                    const isPlayingThis = playingSong?.youtubeUrl === item.youtubeUrl
-                    const isAdded = justAddedId === item.id
-                    return (
-                      <article
-                        key={item.id}
-                        className={`rec-video-card ${isPlayingThis ? 'is-playing' : ''}`}
-                      >
-                        <button
-                          type="button"
-                          className="rec-video-thumb-hit"
-                          onClick={() => handlePlayInApp(item)}
-                          title="누르면 앱 안에서 바로 재생됩니다 (영상 / 소리만 전환)"
-                        >
-                          <img
-                            src={item.thumbnailUrl}
-                            alt={item.title}
-                            className="rec-video-thumb"
-                            loading="lazy"
-                          />
-                          <span className="rec-video-play-overlay">
-                            <Play size={18} />
-                          </span>
-                          <span className="rec-thumb-key-badge">{item.key} Key</span>
-                        </button>
-                        <div className="rec-video-body">
-                          <div className="rec-video-meta-row">
-                            <span className={`library-tempo-tag is-${tempo.id}`}>{item.bpm} BPM</span>
-                            {(item.themes || []).slice(0, 2).map((t) => (
-                              <span key={t} className="rec-mini-theme-tag">
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                          <button
-                            type="button"
-                            className="rec-video-title-btn"
-                            onClick={() => handlePlayInApp(item)}
-                          >
-                            {item.title}
-                          </button>
-                          <p className="rec-video-lyric">&ldquo;{item.lyricHook}&rdquo;</p>
-                          <div className="rec-video-actions">
-                            <button
-                              type="button"
-                              className={`rec-play-btn ${isPlayingThis ? 'playing' : ''}`}
-                              onClick={() => handlePlayInApp(item)}
-                            >
-                              {isPlayingThis ? <Headphones size={12} /> : <Play size={12} />}
-                              <span>{isPlayingThis ? '재생 중' : '바로 듣기'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              className={`rec-act-add ${isAdded ? 'added' : ''}`}
-                              onClick={() => handleAddSingleRec(item)}
-                              title="곡 정보와 유튜브 레퍼런스를 함께 콘티에 담습니다"
-                            >
-                              {isAdded ? <Check size={12} /> : <Plus size={12} />}
-                              <span>{isAdded ? '담김!' : '콘티 담기'}</span>
-                            </button>
-                            {onSearchSheetForSong && (
-                              <button
-                                type="button"
-                                className="rec-act-btn"
-                                onClick={() => onSearchSheetForSong(item.title, item.key)}
-                                title="악보 검색창 열기"
-                              >
-                                <Search size={12} />
-                                <span>악보</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </article>
-                    )
-                  })}
-                </div>
+                <ul className="rec-title-only-list">
+                  {selectedTeam.songs.map((item) => renderTitleOnlySongRow(item))}
+                </ul>
               </section>
             </div>
           )}
@@ -1150,138 +1069,21 @@ export default function RecommendedSongsModal({
               )}
 
               {latestFeedItems.length > 0 ? (
-                <div className="rec-video-grid">
-                  {latestFeedItems.map((item) => {
-                    const isPlayingThis = playingSong?.youtubeUrl === item.youtubeUrl
-                    const isAdded = justAddedId === item.id
-                    const isNew = isWithinRecentDays(item.publishedAt, 14)
-                    const thumb = item.thumbnailUrl || buildYoutubeThumbnailUrl(item.youtubeUrl)
-                    return (
-                      <article
-                        key={item.id}
-                        className={`rec-video-card ${isPlayingThis ? 'is-playing' : ''}`}
-                      >
-                        <button
-                          type="button"
-                          className="rec-video-thumb-hit"
-                          onClick={() => handlePlayInApp(item)}
-                        >
-                          <img src={thumb} alt={item.title} className="rec-video-thumb" loading="lazy" />
-                          <span className="rec-video-play-overlay">
-                            <Play size={18} />
-                          </span>
-                          {isNew && <span className="rec-new-badge">NEW</span>}
-                          {item.key && <span className="rec-thumb-key-badge">{item.key} Key</span>}
-                        </button>
-                        <div className="rec-video-body">
-                          <div className="rec-video-meta-row">
-                            <span className="rec-video-team-tag">{item.teamName}</span>
-                            <span className="rec-video-date">
-                              {formatPublishDateLabel(item.publishedAt || item.publishedDate)}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            className="rec-video-title-btn"
-                            onClick={() => handlePlayInApp(item)}
-                          >
-                            {item.title}
-                          </button>
-                          <div className="rec-video-actions">
-                            <button
-                              type="button"
-                              className={`rec-play-btn ${isPlayingThis ? 'playing' : ''}`}
-                              onClick={() => handlePlayInApp(item)}
-                            >
-                              {isPlayingThis ? <Headphones size={12} /> : <Play size={12} />}
-                              <span>{isPlayingThis ? '재생 중' : '바로 듣기'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              className={`rec-act-add ${isAdded ? 'added' : ''}`}
-                              onClick={() => handleAddSingleRec(item)}
-                            >
-                              {isAdded ? <Check size={12} /> : <Plus size={12} />}
-                              <span>{isAdded ? '담김!' : '콘티 담기'}</span>
-                            </button>
-                            {onSearchSheetForSong && (
-                              <button
-                                type="button"
-                                className="rec-act-btn"
-                                onClick={() => onSearchSheetForSong(item.title, item.key)}
-                              >
-                                <Search size={12} />
-                                <span>악보</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </article>
-                    )
-                  })}
-                </div>
+                <ul className="rec-title-only-list">
+                  {latestFeedItems.map((item) =>
+                    renderTitleOnlySongRow(item, {
+                      showTeamTag: true,
+                      showDate: true,
+                      showNewBadge: true,
+                    })
+                  )}
+                </ul>
               ) : (
-                <div className="rec-video-grid">
-                  {fallbackCuratedShowcase.map((item) => {
-                    const isPlayingThis = playingSong?.youtubeUrl === item.youtubeUrl
-                    const isAdded = justAddedId === item.id
-                    return (
-                      <article
-                        key={item.id}
-                        className={`rec-video-card ${isPlayingThis ? 'is-playing' : ''}`}
-                      >
-                        <button
-                          type="button"
-                          className="rec-video-thumb-hit"
-                          onClick={() => handlePlayInApp(item)}
-                        >
-                          <img
-                            src={item.thumbnailUrl}
-                            alt={item.title}
-                            className="rec-video-thumb"
-                            loading="lazy"
-                          />
-                          <span className="rec-video-play-overlay">
-                            <Play size={18} />
-                          </span>
-                          <span className="rec-thumb-key-badge">{item.key} Key</span>
-                        </button>
-                        <div className="rec-video-body">
-                          <div className="rec-video-meta-row">
-                            <span className="rec-video-team-tag">{item.teamName}</span>
-                            <span className="rec-video-date">인기 추천</span>
-                          </div>
-                          <button
-                            type="button"
-                            className="rec-video-title-btn"
-                            onClick={() => handlePlayInApp(item)}
-                          >
-                            {item.title}
-                          </button>
-                          <p className="rec-video-lyric">&ldquo;{item.lyricHook}&rdquo;</p>
-                          <div className="rec-video-actions">
-                            <button
-                              type="button"
-                              className={`rec-play-btn ${isPlayingThis ? 'playing' : ''}`}
-                              onClick={() => handlePlayInApp(item)}
-                            >
-                              {isPlayingThis ? <Headphones size={12} /> : <Play size={12} />}
-                              <span>{isPlayingThis ? '재생 중' : '바로 듣기'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              className={`rec-act-add ${isAdded ? 'added' : ''}`}
-                              onClick={() => handleAddSingleRec(item)}
-                            >
-                              {isAdded ? <Check size={12} /> : <Plus size={12} />}
-                              <span>{isAdded ? '담김!' : '콘티 담기'}</span>
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    )
-                  })}
-                </div>
+                <ul className="rec-title-only-list">
+                  {fallbackCuratedShowcase.map((item) =>
+                    renderTitleOnlySongRow(item, { showTeamTag: true })
+                  )}
+                </ul>
               )}
             </div>
           )}
