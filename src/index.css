@@ -10750,14 +10750,31 @@ html:-webkit-full-screen #root {
 
 .rec-title-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   padding: 8px 11px;
   border-radius: 10px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   transition: border-color 0.13s ease, background 0.13s ease;
+}
+
+.rec-title-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.rec-inline-player-slot {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.rec-inline-player-slot .yt-ref-panel {
+  margin: 0;
+  border-radius: 10px;
 }
 
 .rec-title-row:hover {
@@ -10772,7 +10789,8 @@ html:-webkit-full-screen #root {
 
 .rec-title-row.is-playing {
   border-color: #dc2626;
-  background: rgba(220, 38, 38, 0.05);
+  background: var(--bg-surface);
+  box-shadow: 0 4px 16px rgba(220, 38, 38, 0.08);
 }
 
 .rec-title-row-hit {
@@ -11102,7 +11120,7 @@ html:-webkit-full-screen #root {
     grid-template-columns: 1fr;
   }
 
-  .rec-title-row {
+  .rec-title-row-top {
     flex-wrap: wrap;
     gap: 7px;
   }

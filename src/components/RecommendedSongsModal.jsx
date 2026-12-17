@@ -379,6 +379,10 @@ export default function RecommendedSongsModal({
 
   const handlePlayInApp = (item) => {
     if (!item?.youtubeUrl) return
+    if (playingSong?.youtubeUrl === item.youtubeUrl) {
+      setPlayingSong(null)
+      return
+    }
     setPlayingSong({
       id: item.id || `play-${item.videoId || Date.now()}`,
       title: item.title,
@@ -386,9 +390,11 @@ export default function RecommendedSongsModal({
       artist: item.artist || item.teamName || '',
       youtubeUrl: item.youtubeUrl,
     })
-    window.requestAnimationFrame(() => {
-      playerDockRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    })
+    if (activeTab === 'index' || activeTab === 'songs') {
+      window.requestAnimationFrame(() => {
+        playerDockRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      })
+    }
   }
 
   const buildDraftSongFromRec = (item) => {
@@ -469,52 +475,67 @@ export default function RecommendedSongsModal({
         key={item.id}
         className={`rec-title-row ${isPlayingThis ? 'is-playing' : ''} ${isAdded ? 'is-added' : ''}`}
       >
-        <button
-          type="button"
-          className="rec-title-row-hit"
-          onClick={() => handlePlayInApp(item)}
-          title="누르면 앱 안에서 노래를 바로 들을 수 있습니다"
-        >
-          {item.key && <span className="rec-index-key">{item.key}</span>}
-          <span className="rec-title-row-main">
-            <strong>{item.title}</strong>
-            {showTeamTag && item.teamName && <span className="rec-video-team-tag">{item.teamName}</span>}
-            {isNew && <span className="rec-index-new-tag">NEW</span>}
-            {dateLabel && <span className="rec-title-row-date">{dateLabel}</span>}
-          </span>
-        </button>
-
-        <div className="rec-title-row-actions">
+        <div className="rec-title-row-top">
           <button
             type="button"
-            className={`rec-play-btn ${isPlayingThis ? 'playing' : ''}`}
+            className="rec-title-row-hit"
             onClick={() => handlePlayInApp(item)}
-            title="누르면 플레이어가 열려 바로 들을 수 있습니다"
+            title={isPlayingThis ? '유튜브 플레이어 닫기' : '누르면 유튜브 화면이 열려 노래만 듣기 / 영상 보기로 들을 수 있습니다'}
           >
-            {isPlayingThis ? <Headphones size={12} /> : <Play size={12} />}
-            <span>{isPlayingThis ? '재생 중' : '듣기'}</span>
+            {item.key && <span className="rec-index-key">{item.key}</span>}
+            <span className="rec-title-row-main">
+              <strong>{item.title}</strong>
+              {showTeamTag && item.teamName && <span className="rec-video-team-tag">{item.teamName}</span>}
+              {isNew && <span className="rec-index-new-tag">NEW</span>}
+              {dateLabel && <span className="rec-title-row-date">{dateLabel}</span>}
+            </span>
           </button>
-          <button
-            type="button"
-            className={`rec-act-add ${isAdded ? 'added' : ''}`}
-            onClick={() => handleAddSingleRec(item)}
-            title="곡 정보와 유튜브 레퍼런스를 함께 콘티에 담습니다"
-          >
-            {isAdded ? <Check size={12} /> : <Plus size={12} />}
-            <span>{isAdded ? '담김!' : '담기'}</span>
-          </button>
-          {onSearchSheetForSong && (
+
+          <div className="rec-title-row-actions">
             <button
               type="button"
-              className="rec-act-btn"
-              onClick={() => onSearchSheetForSong(item.title, item.key)}
-              title="악보 검색창 열기"
+              className={`rec-play-btn ${isPlayingThis ? 'playing' : ''}`}
+              onClick={() => handlePlayInApp(item)}
+              title={isPlayingThis ? '플레이어 닫기' : '누르면 유튜브 화면이 열려 노래만 듣기 / 영상 보기를 선택할 수 있습니다'}
             >
-              <Search size={12} />
-              <span>악보</span>
+              {isPlayingThis ? <Headphones size={12} /> : <Play size={12} />}
+              <span>{isPlayingThis ? '닫기' : '듣기'}</span>
             </button>
-          )}
+            <button
+              type="button"
+              className={`rec-act-add ${isAdded ? 'added' : ''}`}
+              onClick={() => handleAddSingleRec(item)}
+              title="곡 정보와 유튜브 레퍼런스를 함께 콘티에 담습니다"
+            >
+              {isAdded ? <Check size={12} /> : <Plus size={12} />}
+              <span>{isAdded ? '담김!' : '담기'}</span>
+            </button>
+            {onSearchSheetForSong && (
+              <button
+                type="button"
+                className="rec-act-btn"
+                onClick={() => onSearchSheetForSong(item.title, item.key)}
+                title="악보 검색창 열기"
+              >
+                <Search size={12} />
+                <span>악보</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Inline YouTube Player opens right underneath the clicked song (영상 보기 / 노래만 듣기 선택) */}
+        {isPlayingThis && playingSong && (
+          <div className="rec-inline-player-slot">
+            <YoutubeReferenceBar
+              song={playingSong}
+              canEdit={false}
+              initialMode="video"
+              persistMode={false}
+              onClose={() => setPlayingSong(null)}
+            />
+          </div>
+        )}
       </li>
     )
   }
@@ -594,12 +615,14 @@ export default function RecommendedSongsModal({
             </div>
           )}
 
-          {/* In-App Sticky YouTube Player (Video + Audio-Only Mode!) */}
-          {playingSong && (
+          {/* Top Sticky YouTube Player for 2-Column Grid Tabs (곡목록만 보기 / 가사·주제별) */}
+          {playingSong && (activeTab === 'index' || activeTab === 'songs') && (
             <div id="rec-live-player-dock" ref={playerDockRef} className="rec-live-player-dock">
               <YoutubeReferenceBar
                 song={playingSong}
                 canEdit={false}
+                initialMode="video"
+                persistMode={false}
                 onClose={() => setPlayingSong(null)}
               />
             </div>

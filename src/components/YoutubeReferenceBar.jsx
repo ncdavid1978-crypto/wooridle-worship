@@ -39,13 +39,17 @@ function loadSavedMode() {
 export default function YoutubeReferenceBar({
   song,
   canEdit = false,
+  initialMode = null,
+  persistMode = true,
   onSaveYoutubeUrl,
   onClose,
 }) {
   const [draftUrl, setDraftUrl] = useState(song?.youtubeUrl || '')
   const [error, setError] = useState('')
   const [showEditor, setShowEditor] = useState(!song?.youtubeUrl)
-  const [playMode, setPlayMode] = useState(() => loadSavedMode()) // 'video' | 'audio'
+  const [playMode, setPlayMode] = useState(() =>
+    initialMode === 'audio' || initialMode === 'video' ? initialMode : loadSavedMode()
+  ) // 'video' | 'audio'
 
   // Live YouTube IFrame postMessage player state (for seamless Audio-Only bar)
   const iframeRef = useRef(null)
@@ -83,15 +87,19 @@ export default function YoutubeReferenceBar({
     }
   }, [song?.id, song?.youtubeUrl])
 
-  const changePlayMode = useCallback((nextMode) => {
-    setPlayMode(nextMode)
-    setIosTapHint(false)
-    try {
-      window.localStorage.setItem(YT_MODE_STORAGE_KEY, nextMode)
-    } catch {
-      // ignore storage quota issues
-    }
-  }, [])
+  const changePlayMode = useCallback(
+    (nextMode) => {
+      setPlayMode(nextMode)
+      setIosTapHint(false)
+      if (!persistMode) return
+      try {
+        window.localStorage.setItem(YT_MODE_STORAGE_KEY, nextMode)
+      } catch {
+        // ignore storage quota issues
+      }
+    },
+    [persistMode]
+  )
 
   const postYtCommand = useCallback((func, args = []) => {
     const win = iframeRef.current?.contentWindow
@@ -324,7 +332,7 @@ export default function YoutubeReferenceBar({
         <div className="yt-ref-title">
           <span className="yt-ref-badge">
             {playMode === 'audio' && embedUrl ? <Headphones size={13} /> : <CirclePlay size={14} />}
-            <span>{playMode === 'audio' && embedUrl ? '소리만 듣기' : '레퍼런스 음원'}</span>
+            <span>{playMode === 'audio' && embedUrl ? '노래만 듣기' : '영상 보기'}</span>
           </span>
           <strong>{song.title}</strong>
           {song.key && <em className="yt-ref-key">{song.key} Key</em>}
@@ -337,10 +345,10 @@ export default function YoutubeReferenceBar({
                 type="button"
                 className={`yt-mode-btn ${playMode === 'audio' ? 'active' : ''}`}
                 onClick={() => changePlayMode('audio')}
-                title="영상 화면을 숨기고 소리만 작게 듣기 (악보를 더 넓게 볼 수 있습니다)"
+                title="영상 화면을 숨기고 노래만 듣기"
               >
                 <Headphones size={12} />
-                <span>소리만</span>
+                <span>노래만 듣기</span>
               </button>
               <button
                 id="btn-yt-mode-video"
