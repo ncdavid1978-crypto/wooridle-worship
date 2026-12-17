@@ -869,7 +869,7 @@ export default function App() {
     setSearchModalOpen(true)
   }
 
-  const handleCreateContiWithSong = (song) => {
+  const handleCreateContiWithSong = (song, { keepLibraryOpen = false } = {}) => {
     const today = new Date().toISOString().slice(0, 10)
     const nowIso = new Date().toISOString()
     const newConti = {
@@ -888,8 +888,40 @@ export default function App() {
     archiveSongsToLibraryState([song], newConti)
     setActiveContiId(newConti.id)
     setActiveSongId(song.id)
-    setLibraryModalOpen(false)
-    setActivePage('editor')
+    if (!keepLibraryOpen) {
+      setLibraryModalOpen(false)
+      setActivePage('editor')
+    }
+    return newConti.id
+  }
+
+  const handleAddSongToTargetConti = (targetContiId, song) => {
+    if (!song) return null
+    if (!targetContiId || targetContiId === '__NEW__') {
+      return handleCreateContiWithSong(song, { keepLibraryOpen: true })
+    }
+    const targetConti = contis.find((c) => c.id === targetContiId)
+    if (!targetConti) {
+      return handleCreateContiWithSong(song, { keepLibraryOpen: true })
+    }
+    if (!isContiOwner(targetConti)) {
+      setSharedNotice('노래 추가는 해당 콘티를 만든 인도자만 할 수 있습니다.')
+      return null
+    }
+    const nowIso = new Date().toISOString()
+    commitLocalContis(
+      (prev) =>
+        prev.map((c) =>
+          c.id === targetContiId
+            ? { ...c, songs: [...(c.songs || []), song], updatedAt: nowIso }
+            : c
+        ),
+      { immediate: true }
+    )
+    archiveSongsToLibraryState([song], targetConti)
+    setActiveContiId(targetContiId)
+    setActiveSongId(song.id)
+    return targetContiId
   }
 
   const handleAddSong = (song) => {
@@ -1389,10 +1421,19 @@ export default function App() {
         onClose={() => setLibraryModalOpen(false)}
         librarySongs={teamLibrarySongs}
         teams={teams}
+        editableContis={contis.filter((c) => isContiOwner(c))}
         activeConti={activeConti}
         canAddToActiveConti={canEditActiveConti}
         onAddSongToConti={handleAddSong}
+        onAddSongToTargetConti={handleAddSongToTargetConti}
         onCreateContiWithSong={handleCreateContiWithSong}
+        onOpenTargetConti={(contiId) => {
+          if (contiId && contiId !== '__NEW__') {
+            setActiveContiId(contiId)
+          }
+          setLibraryModalOpen(false)
+          setActivePage('editor')
+        }}
         onRemoveArchivedSong={handleRemoveArchivedSong}
       />
       <ShareModal

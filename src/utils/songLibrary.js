@@ -8,6 +8,105 @@ const HANGUL_CHOSEONG = [
   'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
 ]
 
+const CHROMATIC_KEY_ORDER = ['C', 'DB', 'D', 'EB', 'E', 'F', 'F#', 'G', 'AB', 'A', 'BB', 'B']
+const FIFTHS_KEY_ORDER = ['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'DB', 'AB', 'EB', 'BB', 'F']
+const KEY_ALIASES = {
+  'C#': 'DB',
+  'D#': 'EB',
+  GB: 'F#',
+  'G#': 'AB',
+  'A#': 'BB',
+}
+
+export const LIBRARY_SORT_OPTIONS = [
+  { id: 'recent', label: '최근 사용순' },
+  { id: 'oldest', label: '오래 안 부른 순' },
+  { id: 'popular', label: '자주 부른 순' },
+  { id: 'title-asc', label: '노래 제목순 (ㄱ→ㅎ)' },
+  { id: 'title-desc', label: '노래 제목 역순 (ㅎ→ㄱ)' },
+  { id: 'key-asc', label: '코드(Key) 음계순 (C→B)' },
+  { id: 'key-fifth', label: '코드 5도권순 (C→G→D→A)' },
+  { id: 'bpm-desc', label: '빠른 찬양순 (BPM 높은 순)' },
+  { id: 'bpm-asc', label: '느린 경배순 (BPM 낮은 순)' },
+  { id: 'artist', label: '아티스트·팀별순' },
+]
+
+function normalizeKeyForSort(rawKey = '') {
+  const cleaned = String(rawKey || '')
+    .trim()
+    .toUpperCase()
+    .replace(/♯/g, '#')
+    .replace(/♭/g, 'B')
+    .replace(/M$/, '')
+  return KEY_ALIASES[cleaned] || cleaned
+}
+
+function getKeyOrderRank(rawKey, orderList) {
+  const norm = normalizeKeyForSort(rawKey)
+  const idx = orderList.indexOf(norm)
+  return idx === -1 ? 99 : idx
+}
+
+export function sortLibrarySongs(items = [], sortBy = 'recent', { favoriteKeys = null, pinFavorites = false } = {}) {
+  const list = Array.isArray(items) ? [...items] : []
+  const byTitleKo = (a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'ko')
+
+  return list.sort((a, b) => {
+    // Only pin favorites on top when explicitly requested (e.g., default 'recent' browse)
+    // so explicit sorts like Key order or Title order always stay strictly accurate.
+    if (pinFavorites && favoriteKeys && sortBy === 'recent') {
+      const favA = favoriteKeys.has(a.libraryKey) ? 1 : 0
+      const favB = favoriteKeys.has(b.libraryKey) ? 1 : 0
+      if (favA !== favB) return favB - favA
+    }
+
+    switch (sortBy) {
+      case 'oldest': {
+        const dA = String(a.lastUsedDate || a.archivedAt || '9999-99-99')
+        const dB = String(b.lastUsedDate || b.archivedAt || '9999-99-99')
+        const cmp = dA.localeCompare(dB)
+        return cmp !== 0 ? cmp : byTitleKo(a, b)
+      }
+      case 'popular': {
+        const cmp = (b.usageCount || 0) - (a.usageCount || 0)
+        return cmp !== 0 ? cmp : byTitleKo(a, b)
+      }
+      case 'title-asc':
+      case 'title':
+        return byTitleKo(a, b)
+      case 'title-desc':
+        return byTitleKo(b, a)
+      case 'key-asc': {
+        const cmp = getKeyOrderRank(a.key, CHROMATIC_KEY_ORDER) - getKeyOrderRank(b.key, CHROMATIC_KEY_ORDER)
+        return cmp !== 0 ? cmp : byTitleKo(a, b)
+      }
+      case 'key-fifth': {
+        const cmp = getKeyOrderRank(a.key, FIFTHS_KEY_ORDER) - getKeyOrderRank(b.key, FIFTHS_KEY_ORDER)
+        return cmp !== 0 ? cmp : byTitleKo(a, b)
+      }
+      case 'bpm-desc': {
+        const cmp = (Number(b.bpm) || 76) - (Number(a.bpm) || 76)
+        return cmp !== 0 ? cmp : byTitleKo(a, b)
+      }
+      case 'bpm-asc': {
+        const cmp = (Number(a.bpm) || 76) - (Number(b.bpm) || 76)
+        return cmp !== 0 ? cmp : byTitleKo(a, b)
+      }
+      case 'artist': {
+        const cmp = String(a.artist || 'ㅎ').localeCompare(String(b.artist || 'ㅎ'), 'ko')
+        return cmp !== 0 ? cmp : byTitleKo(a, b)
+      }
+      case 'recent':
+      default: {
+        const dCmp = String(b.lastUsedDate || b.archivedAt || '').localeCompare(
+          String(a.lastUsedDate || a.archivedAt || '')
+        )
+        return dCmp !== 0 ? dCmp : (b.usageCount || 0) - (a.usageCount || 0)
+      }
+    }
+  })
+}
+
 function emptyAnnotations() {
   return {
     shared: { strokes: [], stamps: [], texts: [] },

@@ -1,5 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowRight,
+  ArrowUpDown,
   Calendar,
   Check,
   ChevronLeft,
@@ -9,6 +11,7 @@ import {
   FileText,
   FolderHeart,
   Layers,
+  ListMusic,
   Maximize2,
   Music2,
   Plus,
@@ -26,8 +29,10 @@ import {
   formatLastUsedLabel,
   getKoreanInitialGroup,
   getTempoCategory,
+  LIBRARY_SORT_OPTIONS,
   loadFavoriteLibraryKeys,
   saveFavoriteLibraryKeys,
+  sortLibrarySongs,
 } from '../utils/songLibrary'
 import { MUSICAL_KEYS } from '../utils/transpose'
 import { buildYoutubeWatchUrl } from '../utils/youtube'
@@ -46,10 +51,13 @@ export default function TeamLibraryModal({
   onClose,
   librarySongs = [],
   teams = [],
+  editableContis = [],
   activeConti,
   canAddToActiveConti = true,
   onAddSongToConti,
+  onAddSongToTargetConti,
   onCreateContiWithSong,
+  onOpenTargetConti,
   onRemoveArchivedSong,
 }) {
   const [query, setQuery] = useState('')
@@ -57,9 +65,44 @@ export default function TeamLibraryModal({
   const [teamFilter, setTeamFilter] = useState('')
   const [keyFilter, setKeyFilter] = useState('')
   const [groupBy, setGroupBy] = useState('none') // 'none' | 'key' | 'tempo' | 'initial'
-  const [sortBy, setSortBy] = useState('recent') // 'recent' | 'popular' | 'title' | 'bpm-desc' | 'bpm-asc'
+  const [sortBy, setSortBy] = useState('recent')
   const [favoriteKeys, setFavoriteKeys] = useState(() => new Set(loadFavoriteLibraryKeys()))
   const [justAddedKey, setJustAddedKey] = useState('')
+  const [addedToast, setAddedToast] = useState('')
+  const [sessionAddedCount, setSessionAddedCount] = useState(0)
+
+  // Target Conti Selector state ('__NEW__' or an editable conti ID)
+  const defaultTargetId = useMemo(() => {
+    if (canAddToActiveConti && activeConti?.id) return activeConti.id
+    if (editableContis.length > 0) return editableContis[0].id
+    return '__NEW__'
+  }, [canAddToActiveConti, activeConti?.id, editableContis])
+
+  const [selectedTargetContiId, setSelectedTargetContiId] = useState(defaultTargetId)
+  const wasOpenRef = useRef(false)
+
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      setSelectedTargetContiId(defaultTargetId)
+      setAddedToast('')
+      setSessionAddedCount(0)
+    }
+    wasOpenRef.current = isOpen
+  }, [isOpen, defaultTargetId])
+
+  const effectiveTargetId = useMemo(() => {
+    if (selectedTargetContiId === '__NEW__') return '__NEW__'
+    if (editableContis.some((c) => c.id === selectedTargetContiId)) return selectedTargetContiId
+    return defaultTargetId
+  }, [selectedTargetContiId, editableContis, defaultTargetId])
+
+  const selectedTargetConti = useMemo(
+    () =>
+      effectiveTargetId === '__NEW__'
+        ? null
+        : editableContis.find((c) => c.id === effectiveTargetId) || null,
+    [effectiveTargetId, editableContis]
+  )
 
   // Large Sheet Preview Modal state
   const [previewKey, setPreviewKey] = useState('')
@@ -130,28 +173,9 @@ export default function TeamLibraryModal({
       return hay.includes(q)
     })
 
-    return [...list].sort((a, b) => {
-      // Pin favorites first in flat list mode
-      if (groupBy === 'none') {
-        const favA = favoriteKeys.has(a.libraryKey) ? 1 : 0
-        const favB = favoriteKeys.has(b.libraryKey) ? 1 : 0
-        if (favA !== favB) return favB - favA
-      }
-      if (sortBy === 'popular') {
-        return (b.usageCount || 0) - (a.usageCount || 0)
-      }
-      if (sortBy === 'title') {
-        return String(a.title || '').localeCompare(String(b.title || ''), 'ko')
-      }
-      if (sortBy === 'bpm-desc') {
-        return (Number(b.bpm) || 76) - (Number(a.bpm) || 76)
-      }
-      if (sortBy === 'bpm-asc') {
-        return (Number(a.bpm) || 76) - (Number(b.bpm) || 76)
-      }
-      return String(b.lastUsedDate || b.archivedAt || '').localeCompare(
-        String(a.lastUsedDate || a.archivedAt || '')
-      )
+    return sortLibrarySongs(list, sortBy, {
+      favoriteKeys,
+      pinFavorites: groupBy === 'none',
     })
   }, [librarySongs, query, quickFilter, teamFilter, keyFilter, groupBy, sortBy, favoriteKeys])
 
@@ -241,10 +265,26 @@ export default function TeamLibraryModal({
 
   if (!isOpen) return null
 
+  const addActionLabel = selectedTargetConti
+    ? `「${selectedTargetConti.title.slice(0, 11)}」에 추가`
+    : '새 콘티 만들어 추가'
+
   const handleReuse = (item, e) => {
     if (e) e.stopPropagation()
     const freshSong = cloneLibrarySongForConti(item)
-    if (canAddToActiveConti && activeConti) {
+    if (onAddSongToTargetConti) {
+      const resolvedId = onAddSongToTargetConti(effectiveTargetId, freshSong)
+      if (resolvedId) {
+        if (effectiveTargetId === '__NEW__') {
+          setSelectedTargetContiId(resolvedId)
+          setAddedToast(`새 콘티를 만들고 「${item.title}」 악보를 추가했습니다! 계속 곡을 더 넣을 수 있어요.`)
+        } else {
+          const targetName = selectedTargetConti?.title || '선택한 콘티'
+          setAddedToast(`「${targetName}」에 「${item.title}」 추가됨!`)
+        }
+        setSessionAddedCount((c) => c + 1)
+      }
+    } else if (canAddToActiveConti && activeConti) {
       onAddSongToConti?.(freshSong)
     } else {
       onCreateContiWithSong?.(freshSong)
@@ -373,11 +413,7 @@ export default function TeamLibraryModal({
             ) : (
               <>
                 <Plus size={13} />
-                <span>
-                  {canAddToActiveConti && activeConti
-                    ? `「${activeConti.title.slice(0, 10)}」에 추가`
-                    : '새 콘티에 넣기'}
-                </span>
+                <span>{addActionLabel}</span>
               </>
             )}
           </button>
@@ -416,7 +452,7 @@ export default function TeamLibraryModal({
               </h2>
             </div>
             <p className="modal-subtitle">
-              악보를 누르면 A4 크기로 바로 미리볼 수 있고, Key·템포·초성별로 정리해 1탭으로 콘티에 추가할 수 있습니다.
+              원하는 콘티를 선택하고, 제목·코드(음계/5도권)·템포·오래 안 부른 순으로 정렬해 바로 추가하세요.
             </p>
           </div>
           <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
@@ -425,6 +461,55 @@ export default function TeamLibraryModal({
         </header>
 
         <div className="modal-body team-library-body">
+          {/* Target Conti Picker Bar */}
+          <div id="library-target-conti-bar" className="library-target-conti-bar">
+            <div className="library-target-conti-left">
+              <span className="library-target-label">
+                <ListMusic size={14} />
+                <span>추가할 콘티</span>
+              </span>
+              <select
+                id="select-library-target-conti"
+                className="library-target-select"
+                value={effectiveTargetId}
+                onChange={(e) => setSelectedTargetContiId(e.target.value)}
+                aria-label="악보를 추가할 대상 콘티 선택"
+              >
+                {editableContis.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.date ? `${c.date} · ` : ''}
+                    {c.title} ({c.songs?.length || 0}곡)
+                  </option>
+                ))}
+                <option value="__NEW__">+ 새 콘티 새로 만들어서 추가</option>
+              </select>
+            </div>
+
+            <div className="library-target-conti-right">
+              {sessionAddedCount > 0 && (
+                <span className="library-session-count">+{sessionAddedCount}곡 추가됨</span>
+              )}
+              {selectedTargetConti && onOpenTargetConti && (
+                <button
+                  id="btn-library-open-target-conti"
+                  type="button"
+                  className="btn-library-open-conti"
+                  onClick={() => onOpenTargetConti(selectedTargetConti.id)}
+                >
+                  <span>이 콘티 열기</span>
+                  <ArrowRight size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {addedToast && (
+            <div className="library-added-toast" role="status">
+              <Check size={14} />
+              <span>{addedToast}</span>
+            </div>
+          )}
+
           {/* Quick Category Pills */}
           <div className="library-quick-pills" role="tablist" aria-label="빠른 분류">
             {QUICK_FILTERS.map((f) => (
@@ -444,7 +529,7 @@ export default function TeamLibraryModal({
             ))}
           </div>
 
-          {/* Search, Group & Sort Toolbar */}
+          {/* Search, Group & Rich Sort Toolbar */}
           <div className="library-toolbar">
             <div className="library-search-box">
               <Search size={15} />
@@ -511,18 +596,22 @@ export default function TeamLibraryModal({
                 <option value="initial">가나다 초성별</option>
               </select>
 
-              <select
-                className="library-select"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                aria-label="정렬 기준"
-              >
-                <option value="recent">최근 사용순</option>
-                <option value="popular">자주 부른 순</option>
-                <option value="title">가나다순</option>
-                <option value="bpm-desc">빠른 템포순</option>
-                <option value="bpm-asc">느린 템포순</option>
-              </select>
+              <label className="library-sort-wrap">
+                <ArrowUpDown size={12} />
+                <select
+                  id="select-library-sort"
+                  className="library-select library-sort-select"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  aria-label="정렬 기준"
+                >
+                  {LIBRARY_SORT_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
           </div>
 
@@ -724,10 +813,19 @@ export default function TeamLibraryModal({
                 </div>
 
                 <div className="library-preview-foot-right">
-                  <span className="library-preview-history">
-                    {formatLastUsedLabel(previewItem.lastUsedDate)}
-                    {previewItem.usageCount > 0 ? ` · 사용 ${previewItem.usageCount}회` : ''}
-                  </span>
+                  <select
+                    className="library-preview-conti-select"
+                    value={effectiveTargetId}
+                    onChange={(e) => setSelectedTargetContiId(e.target.value)}
+                    aria-label="미리보기에서 추가할 콘티 선택"
+                  >
+                    {editableContis.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title} ({c.songs?.length || 0}곡)
+                      </option>
+                    ))}
+                    <option value="__NEW__">+ 새 콘티에 추가</option>
+                  </select>
                   <button
                     id="btn-library-preview-add"
                     type="button"
@@ -742,11 +840,7 @@ export default function TeamLibraryModal({
                     ) : (
                       <>
                         <Plus size={14} />
-                        <span>
-                          {canAddToActiveConti && activeConti
-                            ? `「${activeConti.title.slice(0, 12)}」에 추가`
-                            : '새 콘티에 넣기'}
-                        </span>
+                        <span>{addActionLabel}</span>
                       </>
                     )}
                   </button>

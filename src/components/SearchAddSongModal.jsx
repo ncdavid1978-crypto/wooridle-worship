@@ -24,7 +24,12 @@ import {
 } from 'lucide-react'
 import SheetMusicRenderer from './SheetMusicRenderer'
 import { createBlankSong, WORSHIP_CATALOG } from '../data/worshipCatalog'
-import { cloneLibrarySongForConti, formatLastUsedLabel } from '../utils/songLibrary'
+import {
+  cloneLibrarySongForConti,
+  formatLastUsedLabel,
+  LIBRARY_SORT_OPTIONS,
+  sortLibrarySongs,
+} from '../utils/songLibrary'
 import { buildApiUrl } from '../utils/supabaseClient'
 import { MUSICAL_KEYS } from '../utils/transpose'
 import { normalizeYoutubeUrl } from '../utils/youtube'
@@ -107,6 +112,7 @@ export default function SearchAddSongModal({
   // Team Library Tab Filter State
   const [libraryFilter, setLibraryFilter] = useState('')
   const [libraryKeyFilter, setLibraryKeyFilter] = useState('')
+  const [librarySortBy, setLibrarySortBy] = useState('recent')
   const [libraryPreviewSong, setLibraryPreviewSong] = useState(null)
 
   // Live Image Search State
@@ -139,7 +145,7 @@ export default function SearchAddSongModal({
 
   const filteredLibrary = useMemo(() => {
     const q = libraryFilter.trim().toLowerCase()
-    return (librarySongs || []).filter((item) => {
+    const list = (librarySongs || []).filter((item) => {
       if (libraryKeyFilter && String(item.key || '').toUpperCase() !== libraryKeyFilter.toUpperCase()) {
         return false
       }
@@ -149,7 +155,8 @@ export default function SearchAddSongModal({
         .toLowerCase()
       return hay.includes(q)
     })
-  }, [librarySongs, libraryFilter, libraryKeyFilter])
+    return sortLibrarySongs(list, librarySortBy)
+  }, [librarySongs, libraryFilter, libraryKeyFilter, librarySortBy])
 
   const filteredCatalog = useMemo(() => {
     const q = catalogFilter.trim().toLowerCase()
@@ -529,6 +536,18 @@ export default function SearchAddSongModal({
                   {MUSICAL_KEYS.map((k) => (
                     <option key={k} value={k}>
                       {k} Key
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="library-select"
+                  value={librarySortBy}
+                  onChange={(e) => setLibrarySortBy(e.target.value)}
+                  aria-label="보관함 정렬 기준"
+                >
+                  {LIBRARY_SORT_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>
