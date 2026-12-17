@@ -55,10 +55,27 @@ export function buildYoutubeWatchUrl(input = '') {
   return `https://www.youtube.com/watch?v=${id}`
 }
 
-export function buildYoutubeEmbedUrl(input = '') {
+export function buildYoutubeEmbedUrl(input = '', { enableJsApi = false, origin = '' } = {}) {
   const id = extractYoutubeVideoId(input)
   if (!id) return ''
-  return `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1&playsinline=1`
+  let url = `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1&playsinline=1`
+  if (enableJsApi) {
+    url += '&enablejsapi=1'
+    if (origin) {
+      url += `&origin=${encodeURIComponent(origin)}`
+    }
+  }
+  return url
+}
+
+export function formatMediaTime(seconds = 0) {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0
+  const hrs = Math.floor(safe / 3600)
+  const mins = Math.floor((safe % 3600) / 60)
+  const secs = safe % 60
+  const mm = String(mins).padStart(2, '0')
+  const ss = String(secs).padStart(2, '0')
+  return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`
 }
 
 export function buildYoutubeThumbnailUrl(input = '') {
