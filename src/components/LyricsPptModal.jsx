@@ -86,7 +86,7 @@ export default function LyricsPptModal({
       fromCache.size > 0
         ? {
             type: 'success',
-            text: `우리 팀 악보 보관함에 저장되어 있던 ${fromCache.size}곡의 가사를 즉시 불러왔습니다!`,
+            text: `내 악보 보관함에 저장되어 있던 ${fromCache.size}곡의 가사를 즉시 불러왔습니다!`,
           }
         : null
     )
@@ -186,7 +186,7 @@ export default function LyricsPptModal({
       handleLyricsChange(song.id, text)
       setStatusNotice({
         type: 'success',
-        text: `"${song.title}" 가사 추출 완료! (우리 팀 보관함에도 자동 저장되어 다음엔 0초로 불러옵니다)`,
+        text: `"${song.title}" 가사 추출 완료! (내 악보 보관함에도 자동 저장되어 다음엔 0초로 불러옵니다)`,
       })
     } catch (err) {
       setStatusNotice({
@@ -408,7 +408,7 @@ export default function LyricsPptModal({
                               <strong>{song.title}</strong>
                               {song.key && <span className="lyrics-song-key">{song.key}</span>}
                               {isCached && (
-                                <span className="lyrics-cached-chip" title="우리 팀 악보 보관함에서 즉시 불러온 가사">
+                                <span className="lyrics-cached-chip" title="내 악보 보관함에서 즉시 불러온 가사">
                                   <BookMarked size={10} />
                                   <span>보관함</span>
                                 </span>

@@ -85,15 +85,15 @@ export default function HomePage({
     {
       id: 'menu-search',
       title: '악보 검색 · 추가',
-      description: '팀 보관함 · 웹 검색 · 사진/파일 추가',
+      description: '내 보관함 · 웹 검색 · 사진/파일 추가',
       icon: Search,
       tone: 'amber',
       onClick: onOpenSearch,
     },
     {
       id: 'menu-library',
-      title: '우리 팀 악보 보관함',
-      description: '저장된 악보 재사용 · 코드/제목 정렬 · 크게 보기',
+      title: '내 악보 보관함',
+      description: '저장된 악보 정리 · 코드/제목 정렬 · 보관함 공유',
       icon: FolderHeart,
       tone: 'teal',
       badge: libraryCount > 0 ? libraryCount : null,

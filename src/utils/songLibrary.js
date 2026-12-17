@@ -380,7 +380,7 @@ export function cloneLibrarySongForConti(librarySong) {
     id: `song-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     catalogId: librarySong.catalogId || undefined,
     title: librarySong.title || '새 찬양곡',
-    subtitle: librarySong.subtitle || librarySong.artist || '팀 보관함 악보',
+    subtitle: librarySong.subtitle || librarySong.artist || '내 보관함 악보',
     artist: librarySong.artist || '찬양팀 악보',
     originalKey: librarySong.originalKey || librarySong.key || 'G',
     key: librarySong.key || librarySong.originalKey || 'G',
@@ -399,6 +399,116 @@ export function cloneLibrarySongForConti(librarySong) {
       librarySong.remaster ||
       (librarySong.sheetType === 'image' ? { mode: 'clean', autoCrop: true, strength: 0 } : null),
     annotations: emptyAnnotations(),
+  }
+}
+
+export function buildLibrarySharePayload(songs = [], { title = '', ownerName = '' } = {}) {
+  const cleanList = (Array.isArray(songs) ? songs : [])
+    .filter((s) => s && s.title)
+    .slice(0, 120)
+    .map((s) => ({
+      id: s.libraryKey || buildSongLibraryKey(s),
+      libraryKey: s.libraryKey || buildSongLibraryKey(s),
+      catalogId: s.catalogId || null,
+      title: s.title,
+      subtitle: s.subtitle || '',
+      artist: s.artist || '찬양팀 악보',
+      originalKey: s.originalKey || s.key || 'G',
+      key: s.key || s.originalKey || 'G',
+      bpm: Number(s.bpm) || 76,
+      timeSignature: s.timeSignature || '4/4',
+      sheetType: s.sheetType || 'image',
+      imageUrl: s.imageUrl || null,
+      fallbackImageUrl: s.fallbackImageUrl || null,
+      sections: s.sections || null,
+      chordChartText: s.chordChartText || '',
+      lyricsText: typeof s.lyricsText === 'string' ? s.lyricsText : '',
+      arrangement: s.arrangement || '',
+      leaderNote: s.leaderNote || '',
+      youtubeUrl: s.youtubeUrl || '',
+      remaster: s.remaster || null,
+      lastUsedDate: s.lastUsedDate || new Date().toISOString().slice(0, 10),
+      annotations: emptyAnnotations(),
+    }))
+
+  const safeOwner = String(ownerName || '').trim()
+  const safeTitle =
+    String(title || '').trim() || (safeOwner ? `${safeOwner}님의 악보 보관함` : '내 악보 보관함')
+
+  return {
+    kind: 'library',
+    id: `lib-${Date.now().toString(36)}`,
+    title: safeTitle,
+    leader: safeOwner || '워십북 사용자',
+    ownerName: safeOwner || '워십북 사용자',
+    date: new Date().toISOString().slice(0, 10),
+    sharedAt: new Date().toISOString(),
+    songs: cleanList,
+  }
+}
+
+export function buildKakaoLibraryText(
+  libraryPayload,
+  shareUrl,
+  { accessMode = 'public', pin = '', teamName = '', expiresInDays = 30 } = {}
+) {
+  const songs = Array.isArray(libraryPayload?.songs) ? libraryPayload.songs : []
+  const lines = [
+    `[워십북 · Worship-Book] ${libraryPayload?.title || '악보 보관함 공유'}`,
+    `공유자: ${libraryPayload?.ownerName || libraryPayload?.leader || '워십북 사용자'}  |  총 ${songs.length}곡`,
+    '──────────────────',
+  ]
+
+  songs.slice(0, 20).forEach((song, idx) => {
+    const keyTag = song.key ? `[${song.key}]` : ''
+    const bpmTag = song.bpm ? ` (${song.bpm} BPM)` : ''
+    lines.push(`${idx + 1}. ${song.title} ${keyTag}${bpmTag}`)
+  })
+  if (songs.length > 20) {
+    lines.push(`... 외 ${songs.length - 20}곡 더 포함`)
+  }
+
+  if (shareUrl) {
+    lines.push('──────────────────')
+    lines.push(`📂 내 악보 보관함으로 바로 가져오기:\n${shareUrl}`)
+    if (accessMode === 'pin' && pin) {
+      lines.push(`🔐 열람 비밀번호(PIN): ${pin}`)
+    } else if (accessMode === 'team') {
+      lines.push(`👥 열람 권한: ${teamName || '승인된 찬양팀'} 멤버 전용`)
+    }
+    if (expiresInDays > 0) {
+      lines.push(`⏰ 링크 유효기간: ${expiresInDays}일간 열람 가능`)
+    }
+  }
+  return lines.join('\n')
+}
+
+export function downloadLibraryJson(songs = [], { title = '', ownerName = '' } = {}) {
+  const payload = buildLibrarySharePayload(songs, { title, ownerName })
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  const safeName = (payload.title || 'my-library').replace(/[^\w가-힣-]+/g, '_')
+  a.href = url
+  a.download = `${safeName}_${payload.date}.worshipbook-library.json`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export function parseImportedLibraryPayload(parsed) {
+  if (!parsed || typeof parsed !== 'object') return null
+  const rawSongs = Array.isArray(parsed.songs)
+    ? parsed.songs
+    : Array.isArray(parsed)
+      ? parsed
+      : null
+  if (!rawSongs || rawSongs.length === 0) return null
+  const validSongs = rawSongs.filter((s) => s && typeof s.title === 'string' && s.title.trim())
+  if (validSongs.length === 0) return null
+  return {
+    title: String(parsed.title || '공유받은 악보 보관함').trim(),
+    ownerName: String(parsed.ownerName || parsed.leader || '공유자').trim(),
+    songs: validSongs,
   }
 }
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import QRCode from 'qrcode'
 import {
   ArrowRight,
   ArrowUpDown,
@@ -7,17 +8,29 @@ import {
   ChevronLeft,
   ChevronRight,
   CirclePlay,
+  Copy,
+  Download,
   ExternalLink,
+  Eye,
   FileText,
   FolderHeart,
+  Globe,
+  KeyRound,
   Layers,
+  Link2,
   ListMusic,
+  Loader2,
+  Lock,
   Maximize2,
+  MessageSquareText,
   Music2,
   Plus,
   Search,
+  Share2,
   Star,
   Trash2,
+  Upload,
+  Users,
   X,
   ZoomIn,
   ZoomOut,
@@ -25,15 +38,20 @@ import {
 import SheetMusicRenderer from './SheetMusicRenderer'
 import YoutubeReferenceBar from './YoutubeReferenceBar'
 import {
+  buildKakaoLibraryText,
+  buildLibrarySharePayload,
   cloneLibrarySongForConti,
+  downloadLibraryJson,
   formatLastUsedLabel,
   getKoreanInitialGroup,
   getTempoCategory,
   LIBRARY_SORT_OPTIONS,
   loadFavoriteLibraryKeys,
+  parseImportedLibraryPayload,
   saveFavoriteLibraryKeys,
   sortLibrarySongs,
 } from '../utils/songLibrary'
+import { publishSharedLibrary } from '../utils/storage'
 import { MUSICAL_KEYS } from '../utils/transpose'
 import { buildYoutubeWatchUrl } from '../utils/youtube'
 
@@ -50,6 +68,7 @@ export default function TeamLibraryModal({
   isOpen,
   onClose,
   librarySongs = [],
+  user = null,
   teams = [],
   editableContis = [],
   activeConti,
@@ -59,6 +78,8 @@ export default function TeamLibraryModal({
   onCreateContiWithSong,
   onOpenTargetConti,
   onRemoveArchivedSong,
+  onImportSongsToMyLibrary,
+  onOpenSharedLibraryPreview,
 }) {
   const [query, setQuery] = useState('')
   const [quickFilter, setQuickFilter] = useState('all') // 'all' | 'favorite' | 'fast' | 'slow' | 'lyrics' | 'youtube'
@@ -70,6 +91,20 @@ export default function TeamLibraryModal({
   const [justAddedKey, setJustAddedKey] = useState('')
   const [addedToast, setAddedToast] = useState('')
   const [sessionAddedCount, setSessionAddedCount] = useState(0)
+
+  // My Library Share Panel state
+  const [sharePanelOpen, setSharePanelOpen] = useState(false)
+  const [shareTitle, setShareTitle] = useState('')
+  const [shareScope, setShareScope] = useState('all') // 'all' | 'filtered' | 'favorite'
+  const [shareAccessMode, setShareAccessMode] = useState('public') // 'public' | 'pin' | 'team'
+  const [sharePin, setSharePin] = useState('1225')
+  const [shareTeamId, setShareTeamId] = useState('')
+  const [shareExpiresDays, setShareExpiresDays] = useState(30)
+  const [sharePublishing, setSharePublishing] = useState(false)
+  const [shareError, setShareError] = useState('')
+  const [shareResult, setShareResult] = useState(null) // { id, url, qrDataUrl, payload, accessMode, pin, teamName, expiresInDays }
+  const [shareCopied, setShareCopied] = useState('') // 'url' | 'kakao' | ''
+  const importFileInputRef = useRef(null)
 
   // Target Conti Selector state ('__NEW__' or an editable conti ID)
   const defaultTargetId = useMemo(() => {
@@ -86,9 +121,14 @@ export default function TeamLibraryModal({
       setSelectedTargetContiId(defaultTargetId)
       setAddedToast('')
       setSessionAddedCount(0)
+      setSharePanelOpen(false)
+      setShareError('')
+      setShareResult(null)
+      setShareTitle(user?.name ? `${user.name}님의 악보 보관함` : '내 악보 보관함')
+      setShareTeamId(teams[0]?.id || '')
     }
     wasOpenRef.current = isOpen
-  }, [isOpen, defaultTargetId])
+  }, [isOpen, defaultTargetId, user?.name, teams])
 
   const effectiveTargetId = useMemo(() => {
     if (selectedTargetContiId === '__NEW__') return '__NEW__'
@@ -178,6 +218,14 @@ export default function TeamLibraryModal({
       pinFavorites: groupBy === 'none',
     })
   }, [librarySongs, query, quickFilter, teamFilter, keyFilter, groupBy, sortBy, favoriteKeys])
+
+  const songsToShare = useMemo(() => {
+    if (shareScope === 'filtered') return filtered
+    if (shareScope === 'favorite') {
+      return librarySongs.filter((item) => favoriteKeys.has(item.libraryKey))
+    }
+    return librarySongs
+  }, [shareScope, filtered, librarySongs, favoriteKeys])
 
   const groupedSections = useMemo(() => {
     if (groupBy === 'none') {
@@ -293,6 +341,102 @@ export default function TeamLibraryModal({
     setTimeout(() => setJustAddedKey(''), 1500)
   }
 
+  const handlePublishMyLibrary = async () => {
+    if (songsToShare.length === 0) {
+      setShareError('선택한 범위에 공유할 악보가 없습니다.')
+      return
+    }
+    const effectiveMode =
+      shareAccessMode === 'team' && !shareTeamId ? 'public' : shareAccessMode
+    if (effectiveMode === 'pin' && String(sharePin || '').trim().length < 4) {
+      setShareError('비밀번호(PIN)는 4자리 이상으로 입력해 주세요.')
+      return
+    }
+
+    setSharePublishing(true)
+    setShareError('')
+    try {
+      const payload = buildLibrarySharePayload(songsToShare, {
+        title: shareTitle,
+        ownerName: user?.name || '워십북 사용자',
+      })
+      const published = await publishSharedLibrary(payload, {
+        accessMode: effectiveMode,
+        pin: effectiveMode === 'pin' ? sharePin : '',
+        teamId: effectiveMode === 'team' ? shareTeamId : null,
+        expiresInDays: shareExpiresDays,
+      })
+      const qrDataUrl = await QRCode.toDataURL(published.url, {
+        width: 196,
+        margin: 1,
+        color: { dark: '#1C1917', light: '#FFFFFF' },
+      })
+      const selectedTeam = teams.find((t) => t.id === shareTeamId)
+      setShareResult({
+        id: published.id,
+        url: published.url,
+        qrDataUrl,
+        payload,
+        accessMode: effectiveMode,
+        pin: effectiveMode === 'pin' ? sharePin : '',
+        teamName: published.teamName || selectedTeam?.name || '',
+        expiresInDays: shareExpiresDays,
+      })
+    } catch (err) {
+      setShareError(err?.message || '보관함 공유 링크 생성에 실패했습니다.')
+    } finally {
+      setSharePublishing(false)
+    }
+  }
+
+  const handleCopyShareText = async (text, type) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setShareCopied(type)
+      setTimeout(() => setShareCopied(''), 2000)
+    } catch {
+      setShareError('복사에 실패했습니다. 링크를 직접 선택해 복사해 주세요.')
+    }
+  }
+
+  const handleDownloadJson = () => {
+    if (songsToShare.length === 0) {
+      setShareError('내보낼 악보가 없습니다.')
+      return
+    }
+    downloadLibraryJson(songsToShare, {
+      title: shareTitle || '내 악보 보관함',
+      ownerName: user?.name || '워십북 사용자',
+    })
+    setAddedToast(`내 악보 보관함 ${songsToShare.length}곡을 파일(.json)로 저장했습니다!`)
+  }
+
+  const handleImportFileChange = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'))
+        const normalized = parseImportedLibraryPayload(parsed)
+        if (!normalized) {
+          setAddedToast('올바른 워십북 악보 보관함(.json) 파일이 아닙니다.')
+          return
+        }
+        const count = onImportSongsToMyLibrary?.(normalized.songs, {
+          sourceTitle: normalized.title,
+        })
+        setAddedToast(
+          `「${normalized.title}」에서 ${count || normalized.songs.length}곡을 내 악보 보관함으로 가져왔습니다!`
+        )
+      } catch {
+        setAddedToast('보관함 JSON 파일을 읽는 데 실패했습니다.')
+      }
+    }
+    reader.readAsText(file)
+    e.target.value = ''
+  }
+
   const renderCard = (item) => {
     const ytWatch = buildYoutubeWatchUrl(item.youtubeUrl)
     const isJustAdded = justAddedKey === item.libraryKey
@@ -349,7 +493,7 @@ export default function TeamLibraryModal({
               </div>
             </div>
             <div className="library-card-meta">
-              <span>{item.artist || '찬양팀 악보'}</span>
+              <span>{item.artist || '내 악보'}</span>
               <span>· {item.bpm || 76} BPM</span>
               <span className={`library-tempo-tag is-${tempo.id}`}>{tempo.shortLabel}</span>
               {item.teamName && <span className="library-team-tag">{item.teamName}</span>}
@@ -448,19 +592,336 @@ export default function TeamLibraryModal({
             <div className="modal-title-status-row">
               <h2 id="team-library-title">
                 <FolderHeart size={19} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-                우리 팀 악보 보관함 ({librarySongs.length}곡)
+                내 악보 보관함 ({librarySongs.length}곡)
               </h2>
             </div>
             <p className="modal-subtitle">
-              원하는 콘티를 선택하고, 제목·코드(음계/5도권)·템포·오래 안 부른 순으로 정렬해 바로 추가하세요.
+              내가 모은 악보를 코드·제목·템포별로 정리해 콘티에 바로 넣고, 링크·QR·파일로 다른 분께 공유할 수 있습니다.
             </p>
           </div>
-          <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
-            <X size={20} />
-          </button>
+          <div className="library-header-actions">
+            <button
+              id="btn-open-library-share"
+              type="button"
+              className={`btn-library-share-toggle ${sharePanelOpen ? 'active' : ''}`}
+              onClick={() => {
+                setSharePanelOpen((v) => !v)
+                setShareError('')
+              }}
+              title="내 악보 보관함을 링크·QR·카카오톡·파일로 공유합니다"
+            >
+              <Share2 size={14} />
+              <span>{sharePanelOpen ? '공유 닫기' : '내 보관함 공유'}</span>
+            </button>
+            {onImportSongsToMyLibrary && (
+              <>
+                <input
+                  ref={importFileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  style={{ display: 'none' }}
+                  onChange={handleImportFileChange}
+                />
+                <button
+                  id="btn-import-library-file"
+                  type="button"
+                  className="btn-secondary-sm"
+                  onClick={() => importFileInputRef.current?.click()}
+                  title="공유받은 보관함 파일(.json)을 내 악보 보관함으로 가져옵니다"
+                >
+                  <Upload size={13} />
+                  <span>파일 가져오기</span>
+                </button>
+              </>
+            )}
+            <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
+              <X size={20} />
+            </button>
+          </div>
         </header>
 
         <div className="modal-body team-library-body">
+          {/* Expandable My Library Share Panel */}
+          {sharePanelOpen && (
+            <section id="library-share-panel" className="library-share-panel" aria-label="내 악보 보관함 공유">
+              <div className="library-share-head">
+                <div>
+                  <h3>
+                    <Share2 size={15} />
+                    <span>내 악보 보관함 공유하기</span>
+                  </h3>
+                  <p>
+                    공유 링크를 받은 사람은 내 악보를 크게 보고, 버튼 한 번으로 자기 악보 보관함에 저장할 수 있습니다.
+                  </p>
+                </div>
+                <button
+                  id="btn-download-library-json"
+                  type="button"
+                  className="btn-secondary-sm"
+                  disabled={songsToShare.length === 0}
+                  onClick={handleDownloadJson}
+                  title="보관함을 JSON 파일로 저장해 카톡·이메일로 직접 보낼 수 있습니다"
+                >
+                  <Download size={13} />
+                  <span>파일 백업 (.json)</span>
+                </button>
+              </div>
+
+              <div className="library-share-controls">
+                <div className="library-share-field">
+                  <label htmlFor="input-library-share-title">공유 보관함 이름</label>
+                  <input
+                    id="input-library-share-title"
+                    type="text"
+                    value={shareTitle}
+                    onChange={(e) => {
+                      setShareTitle(e.target.value)
+                      setShareResult(null)
+                    }}
+                    placeholder="예: 김은혜 인도자 주일 찬양 보관함"
+                  />
+                </div>
+
+                <div className="library-share-field">
+                  <label>공유할 악보 범위</label>
+                  <div className="library-share-pills" role="group">
+                    <button
+                      type="button"
+                      className={`library-share-pill ${shareScope === 'all' ? 'active' : ''}`}
+                      onClick={() => {
+                        setShareScope('all')
+                        setShareResult(null)
+                      }}
+                    >
+                      전체 보관함 ({librarySongs.length}곡)
+                    </button>
+                    <button
+                      type="button"
+                      className={`library-share-pill ${shareScope === 'filtered' ? 'active' : ''}`}
+                      onClick={() => {
+                        setShareScope('filtered')
+                        setShareResult(null)
+                      }}
+                    >
+                      현재 필터 결과 ({filtered.length}곡)
+                    </button>
+                    <button
+                      type="button"
+                      className={`library-share-pill ${shareScope === 'favorite' ? 'active' : ''}`}
+                      onClick={() => {
+                        setShareScope('favorite')
+                        setShareResult(null)
+                      }}
+                    >
+                      ★ 즐겨찾기만 ({quickCounts.favorite}곡)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="library-share-row">
+                  <div className="library-share-field">
+                    <label>열람 권한</label>
+                    <div className="library-share-pills" role="group">
+                      <button
+                        id="library-share-mode-public"
+                        type="button"
+                        className={`library-share-pill ${shareAccessMode === 'public' ? 'active' : ''}`}
+                        onClick={() => {
+                          setShareAccessMode('public')
+                          setShareResult(null)
+                        }}
+                      >
+                        <Globe size={12} />
+                        <span>링크로 바로 열람</span>
+                      </button>
+                      <button
+                        id="library-share-mode-pin"
+                        type="button"
+                        className={`library-share-pill ${shareAccessMode === 'pin' ? 'active' : ''}`}
+                        onClick={() => {
+                          setShareAccessMode('pin')
+                          setShareResult(null)
+                        }}
+                      >
+                        <KeyRound size={12} />
+                        <span>PIN 비밀번호</span>
+                      </button>
+                      {teams.length > 0 && (
+                        <button
+                          id="library-share-mode-team"
+                          type="button"
+                          className={`library-share-pill ${shareAccessMode === 'team' ? 'active' : ''}`}
+                          onClick={() => {
+                            setShareAccessMode('team')
+                            setShareResult(null)
+                          }}
+                        >
+                          <Users size={12} />
+                          <span>찬양팀 전용</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {shareAccessMode === 'pin' && (
+                    <div className="library-share-field is-compact">
+                      <label htmlFor="input-library-share-pin">
+                        <Lock size={11} /> PIN (4~6자리)
+                      </label>
+                      <input
+                        id="input-library-share-pin"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={sharePin}
+                        onChange={(e) => {
+                          setSharePin(e.target.value.replace(/\s+/g, ''))
+                          setShareResult(null)
+                        }}
+                        placeholder="1225"
+                      />
+                    </div>
+                  )}
+
+                  {shareAccessMode === 'team' && teams.length > 0 && (
+                    <div className="library-share-field is-compact">
+                      <label htmlFor="select-library-share-team">공유할 찬양팀</label>
+                      <select
+                        id="select-library-share-team"
+                        className="library-select"
+                        value={shareTeamId}
+                        onChange={(e) => {
+                          setShareTeamId(e.target.value)
+                          setShareResult(null)
+                        }}
+                      >
+                        {teams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="library-share-field is-compact">
+                    <label htmlFor="select-library-share-expiry">유효기간</label>
+                    <select
+                      id="select-library-share-expiry"
+                      className="library-select"
+                      value={shareExpiresDays}
+                      onChange={(e) => {
+                        setShareExpiresDays(Number(e.target.value))
+                        setShareResult(null)
+                      }}
+                    >
+                      <option value={7}>7일</option>
+                      <option value={30}>30일</option>
+                      <option value={0}>무제한</option>
+                    </select>
+                  </div>
+
+                  <div className="library-share-submit-wrap">
+                    <button
+                      id="btn-publish-library-share"
+                      type="button"
+                      className="btn-primary-sm"
+                      disabled={sharePublishing || songsToShare.length === 0}
+                      onClick={handlePublishMyLibrary}
+                    >
+                      {sharePublishing ? (
+                        <>
+                          <Loader2 size={13} className="spin-icon" />
+                          <span>링크 생성 중...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Link2 size={13} />
+                          <span>{songsToShare.length}곡 공유 링크 만들기</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {shareError && (
+                <div className="library-share-error" role="alert">
+                  {shareError}
+                </div>
+              )}
+
+              {shareResult && (
+                <div id="library-share-result" className="library-share-result">
+                  <div className="library-share-qr">
+                    <img src={shareResult.qrDataUrl} alt="내 악보 보관함 공유 QR 코드" />
+                    <span>QR 스캔으로 바로 받기</span>
+                  </div>
+                  <div className="library-share-result-info">
+                    <div className="library-share-result-badge">
+                      <Check size={13} />
+                      <span>
+                        공유 링크 발급 완료 ({shareResult.payload.songs.length}곡
+                        {shareResult.accessMode === 'pin' ? ` · PIN ${shareResult.pin}` : ''}
+                        {shareResult.accessMode === 'team' ? ` · ${shareResult.teamName} 전용` : ''})
+                      </span>
+                    </div>
+                    <div className="library-share-url-row">
+                      <input
+                        id="input-library-share-url"
+                        type="text"
+                        readOnly
+                        value={shareResult.url}
+                        onFocus={(e) => e.target.select()}
+                      />
+                      <button
+                        id="btn-copy-library-share-url"
+                        type="button"
+                        className="btn-primary-sm"
+                        onClick={() => handleCopyShareText(shareResult.url, 'url')}
+                      >
+                        {shareCopied === 'url' ? <Check size={13} /> : <Copy size={13} />}
+                        <span>{shareCopied === 'url' ? '복사됨!' : '링크 복사'}</span>
+                      </button>
+                    </div>
+                    <div className="library-share-result-actions">
+                      <button
+                        id="btn-copy-library-kakao"
+                        type="button"
+                        className="btn-secondary-sm"
+                        onClick={() =>
+                          handleCopyShareText(
+                            buildKakaoLibraryText(shareResult.payload, shareResult.url, {
+                              accessMode: shareResult.accessMode,
+                              pin: shareResult.pin,
+                              teamName: shareResult.teamName,
+                              expiresInDays: shareResult.expiresInDays,
+                            }),
+                            'kakao'
+                          )
+                        }
+                      >
+                        {shareCopied === 'kakao' ? <Check size={13} /> : <MessageSquareText size={13} />}
+                        <span>{shareCopied === 'kakao' ? '카톡 문구 복사됨!' : '카카오톡 안내문 복사'}</span>
+                      </button>
+                      {onOpenSharedLibraryPreview && (
+                        <button
+                          id="btn-preview-shared-library"
+                          type="button"
+                          className="btn-secondary-sm"
+                          onClick={() => onOpenSharedLibraryPreview(shareResult.id)}
+                        >
+                          <Eye size={13} />
+                          <span>받는 사람 화면 미리보기</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Target Conti Picker Bar */}
           <div id="library-target-conti-bar" className="library-target-conti-bar">
             <div className="library-target-conti-left">
@@ -621,7 +1082,7 @@ export default function TeamLibraryModal({
               <Music2 size={28} />
               <strong>조건에 맞는 보관 악보가 없습니다</strong>
               <p>
-                필터를 초기화하거나 콘티에 악보를 추가하면 자동으로 이 보관함에 정리되어 다음 예배 때도 바로 꺼내 쓸 수 있습니다.
+                필터를 초기화하거나 콘티에 악보를 추가하면 자동으로 내 악보 보관함에 정리되어 다음 예배 때도 바로 꺼내 쓸 수 있습니다.
               </p>
               {(quickFilter !== 'all' || keyFilter || teamFilter || query) && (
                 <button
@@ -770,7 +1231,7 @@ export default function TeamLibraryModal({
                       song={previewItem}
                       songIndex={previewIndex}
                       totalSongs={filtered.length}
-                      contiTitle="우리 팀 악보 보관함"
+                      contiTitle="내 악보 보관함"
                       contiDate={previewItem.lastUsedDate || ''}
                     />
                   </div>

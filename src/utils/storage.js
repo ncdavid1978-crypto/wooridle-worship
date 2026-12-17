@@ -1023,6 +1023,27 @@ export async function publishSharedConti(
   }
 }
 
+export async function publishSharedLibrary(
+  libraryPayload,
+  { accessMode = 'public', pin = '', teamId = null, expiresInDays = 30 } = {}
+) {
+  if (!libraryPayload || !Array.isArray(libraryPayload.songs) || libraryPayload.songs.length === 0) {
+    throw new Error('공유할 악보가 없습니다. 보관함에 악보를 먼저 추가해 주세요.')
+  }
+  const result = await publishSharedConti(libraryPayload, {
+    includePersonal: false,
+    accessMode,
+    pin,
+    teamId,
+    expiresInDays,
+  })
+  const libraryUrl = `${window.location.origin}${window.location.pathname}?library=${encodeURIComponent(result.id)}`
+  return {
+    ...result,
+    url: libraryUrl,
+  }
+}
+
 export async function fetchSharedConti(shareId) {
   if (isSupabaseConfigured && supabase && !shareId.startsWith('loc-')) {
     const { data, error } = await supabase.rpc('get_shared_conti', {

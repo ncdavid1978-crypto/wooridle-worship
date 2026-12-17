@@ -468,7 +468,7 @@ export default function SearchAddSongModal({
               </span>
             </div>
             <p className="modal-subtitle">
-              우리 팀 보관함에서 이전 악보를 1초 만에 다시 넣거나, 웹 검색·사진 업로드로 새 악보를 추가하세요.
+              내 악보 보관함에서 이전 악보를 1초 만에 다시 넣거나, 웹 검색·사진 업로드로 새 악보를 추가하세요.
             </p>
           </div>
           <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
@@ -487,7 +487,7 @@ export default function SearchAddSongModal({
             onClick={() => setActiveTab('library')}
           >
             <FolderHeart size={15} />
-            <span>우리 팀 보관함 ({librarySongs.length})</span>
+            <span>내 보관함 ({librarySongs.length})</span>
           </button>
           <button
             id="tab-live-image-search"
@@ -1244,7 +1244,7 @@ export default function SearchAddSongModal({
                       song={libraryPreviewSong}
                       songIndex={0}
                       totalSongs={1}
-                      contiTitle="우리 팀 악보 보관함"
+                      contiTitle="내 악보 보관함"
                       contiDate={libraryPreviewSong.lastUsedDate || ''}
                     />
                   </div>

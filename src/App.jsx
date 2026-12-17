@@ -40,6 +40,7 @@ import { PrintDocument, PrintSettingsModal } from './components/PrintView'
 import RecommendedSongsModal from './components/RecommendedSongsModal'
 import SearchAddSongModal from './components/SearchAddSongModal'
 import ShareModal from './components/ShareModal'
+import SharedLibraryModal from './components/SharedLibraryModal'
 import SheetMusicRenderer from './components/SheetMusicRenderer'
 import SongFormEditor from './components/SongFormEditor'
 import TeamAuthModal from './components/TeamAuthModal'
@@ -117,6 +118,15 @@ function readInitialViewParam() {
   }
 }
 
+function readInitialLibraryParam() {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('library') || null
+  } catch {
+    return null
+  }
+}
+
 export default function App() {
   const [contis, setContis] = useState(() => hydratePersonalAnnotationsOnContis(loadContisFromLocal()))
   const [activeContiId, setActiveContiId] = useState(() => loadContisFromLocal()[0]?.id || '')
@@ -145,6 +155,7 @@ export default function App() {
   // App Page Mode: Main Home Menu vs Editor Studio vs Dedicated Finished Conti Viewer (?view=<id> or Preview)
   const [activePage, setActivePage] = useState('home')
   const [viewerShareId, setViewerShareId] = useState(() => readInitialViewParam())
+  const [sharedLibraryId, setSharedLibraryId] = useState(() => readInitialLibraryParam())
   const [isPreviewViewer, setIsPreviewViewer] = useState(false)
 
   // Viewport & Display Optimization Modes
@@ -901,6 +912,34 @@ export default function App() {
     })
   }, [])
 
+  const handleImportSongsToMyLibrary = useCallback((songsToImport = [], { sourceTitle = '' } = {}) => {
+    const valid = Array.isArray(songsToImport) ? songsToImport.filter((s) => s && s.title) : []
+    if (valid.length === 0) return 0
+    setSavedLibrary((prev) => {
+      const next = archiveSongsIntoLibrary(prev, valid, {
+        teamId: null,
+        lastUsedDate: new Date().toISOString().slice(0, 10),
+        sourceContiTitle: sourceTitle || '공유받은 악보 보관함',
+      })
+      saveSavedLibrarySongs(next)
+      return next
+    })
+    return valid.length
+  }, [])
+
+  const handleCloseSharedLibrary = useCallback(() => {
+    setSharedLibraryId(null)
+    try {
+      const url = new URL(window.location.href)
+      if (url.searchParams.has('library')) {
+        url.searchParams.delete('library')
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash)
+      }
+    } catch {
+      // ignore history errors
+    }
+  }, [])
+
   const handleCreateConti = () => {
     const today = new Date().toISOString().slice(0, 10)
     const nowIso = new Date().toISOString()
@@ -1533,6 +1572,7 @@ export default function App() {
         isOpen={libraryModalOpen}
         onClose={() => setLibraryModalOpen(false)}
         librarySongs={teamLibrarySongs}
+        user={user}
         teams={teams}
         editableContis={contis.filter((c) => isContiOwner(c))}
         activeConti={activeConti}
@@ -1548,6 +1588,27 @@ export default function App() {
           setActivePage('editor')
         }}
         onRemoveArchivedSong={handleRemoveArchivedSong}
+        onImportSongsToMyLibrary={handleImportSongsToMyLibrary}
+        onOpenSharedLibraryPreview={(shareId) => {
+          setLibraryModalOpen(false)
+          setSharedLibraryId(shareId)
+        }}
+      />
+      <SharedLibraryModal
+        shareId={sharedLibraryId}
+        onClose={handleCloseSharedLibrary}
+        user={user}
+        onOpenAuthModal={() => setTeamModalOpen(true)}
+        onImportSongsToMyLibrary={handleImportSongsToMyLibrary}
+        onCreateContiFromSharedSongs={(songsToAdd, title) => {
+          const newId = handleAddSongsToTargetConti('__NEW__', songsToAdd, {
+            newContiTitle: title || '공유받은 악보 콘티',
+          })
+          if (newId) {
+            setActiveContiId(newId)
+            setActivePage('editor')
+          }
+        }}
       />
       <RecommendedSongsModal
         isOpen={recommendedModalOpen}

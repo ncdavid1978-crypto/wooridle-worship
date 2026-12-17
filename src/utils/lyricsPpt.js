@@ -184,7 +184,7 @@ export function extractBuiltInLyricsFromSong(song) {
 export function buildLyricsSearchUrl(title = '', artist = '') {
   const cleanTitle = String(title || '').trim()
   const cleanArtist = String(artist || '')
-    .replace(/찬양팀 악보|웹 악보 이미지|팀 보관함 악보/g, '')
+    .replace(/찬양팀 악보|웹 악보 이미지|팀 보관함 악보|내 보관함 악보/g, '')
     .trim()
   const query = [cleanTitle, cleanArtist, '찬양 가사'].filter(Boolean).join(' ')
   return `https://search.naver.com/search.naver?query=${encodeURIComponent(query || '찬양 가사')}`
