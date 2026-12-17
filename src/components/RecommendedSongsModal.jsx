@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Headphones,
   Layers,
+  List,
   ListMusic,
   Music2,
   Play,
@@ -30,6 +31,7 @@ import {
   RECOMMENDED_WORSHIP_SONGS,
   WORSHIP_THEMES,
 } from '../data/recommendedWorshipSongs'
+import { FULL_WORSHIP_SONG_INDEX } from '../data/worshipSongIndex'
 import { createBlankSong } from '../data/worshipCatalog'
 import {
   getKoreanInitialGroup,
@@ -55,12 +57,18 @@ const REC_SORT_OPTIONS = [
 ]
 
 const KEY_RIBBON_ORDER = ['C', 'D', 'Eb', 'E', 'F', 'G', 'A', 'Bb', 'B', 'Db', 'Ab', 'F#']
+const INDEX_KEY_RIBBON = ['A', 'Bb', 'B', 'C', 'D', 'Eb', 'E', 'F', 'G', 'Ab', 'minor']
+const INDEX_INITIAL_ORDER = ['ㄱ', 'ㄴ', 'ㄷ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅅ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ', 'A-Z']
 
 function normalizeSongTitleKey(title = '') {
   return String(title || '')
     .toLowerCase()
     .replace(/\([^)]*\)/g, '')
     .replace(/[^a-z0-9가-힣]/g, '')
+}
+
+function isMinorKey(k = '') {
+  return /m$/i.test(String(k || '').trim())
 }
 
 export default function RecommendedSongsModal({
@@ -77,11 +85,18 @@ export default function RecommendedSongsModal({
   liveError = '',
   onRefreshLiveUpdates,
 }) {
-  const [activeTab, setActiveTab] = useState('teams') // 'teams' | 'latest' | 'songs' | 'sets'
+  const [activeTab, setActiveTab] = useState('teams') // 'teams' | 'index' | 'latest' | 'songs' | 'sets'
   const [selectedTeamId, setSelectedTeamId] = useState(POPULAR_WORSHIP_TEAMS[0].id)
   const [latestTeamFilter, setLatestTeamFilter] = useState('all')
   const [playingSong, setPlayingSong] = useState(null)
 
+  // Dedicated Song Title Index ("곡목록만 보기") state
+  const [indexViewMode, setIndexViewMode] = useState('initial') // 'initial' | 'key' | 'latest'
+  const [indexQuery, setIndexQuery] = useState('')
+  const [indexKeyFilter, setIndexKeyFilter] = useState('')
+  const [indexInitialFilter, setIndexInitialFilter] = useState('')
+
+  // Detailed Directory ("가사·주제별 상세") state
   const [query, setQuery] = useState('')
   const [selectedKey, setSelectedKey] = useState('')
   const [selectedTheme, setSelectedTheme] = useState('')
@@ -136,6 +151,136 @@ export default function RecommendedSongsModal({
     }
     return map
   }, [])
+
+  // Merge FULL_WORSHIP_SONG_INDEX + live auto-updated YouTube releases so the Song Index stays auto-updated!
+  const fullSongIndex = useMemo(() => {
+    const byNorm = new Map()
+    for (const s of FULL_WORSHIP_SONG_INDEX) {
+      byNorm.set(normalizeSongTitleKey(s.title), s)
+    }
+    const liveList = Array.isArray(liveUpdates?.latestSongs) ? liveUpdates.latestSongs : []
+    for (const live of liveList) {
+      const norm = normalizeSongTitleKey(live.title)
+      if (!norm) continue
+      if (!byNorm.has(norm)) {
+        byNorm.set(norm, {
+          id: `idx-live-${live.id}`,
+          title: live.title,
+          key: live.key || '',
+          alias: live.publishedDate || '',
+          artist: live.teamName || '',
+          bpm: 76,
+          youtubeUrl: live.youtubeUrl || '',
+          isLatest: true,
+          isLiveUpdate: true,
+          publishedAt: live.publishedAt || '',
+        })
+      } else {
+        const existing = byNorm.get(norm)
+        if (!existing.youtubeUrl && live.youtubeUrl) {
+          byNorm.set(norm, { ...existing, youtubeUrl: live.youtubeUrl, isLatest: true })
+        }
+      }
+    }
+    return Array.from(byNorm.values()).sort((a, b) => a.title.localeCompare(b.title, 'ko'))
+  }, [liveUpdates])
+
+  const indexKeyCounts = useMemo(() => {
+    const map = { minor: 0 }
+    for (const item of fullSongIndex) {
+      if (isMinorKey(item.key)) {
+        map.minor += 1
+      } else if (item.key) {
+        map[item.key] = (map[item.key] || 0) + 1
+      }
+    }
+    return map
+  }, [fullSongIndex])
+
+  const indexInitialCounts = useMemo(() => {
+    const map = {}
+    for (const item of fullSongIndex) {
+      const g = getKoreanInitialGroup(item.title)
+      map[g] = (map[g] || 0) + 1
+    }
+    return map
+  }, [fullSongIndex])
+
+  const indexLatestCount = useMemo(
+    () => fullSongIndex.filter((s) => s.isLatest).length,
+    [fullSongIndex]
+  )
+
+  const filteredIndexSongs = useMemo(() => {
+    const q = indexQuery.trim().toLowerCase()
+    return fullSongIndex.filter((item) => {
+      if (indexViewMode === 'latest' && !item.isLatest) return false
+      if (indexKeyFilter) {
+        if (indexKeyFilter === 'minor') {
+          if (!isMinorKey(item.key)) return false
+        } else if (String(item.key || '').toUpperCase() !== indexKeyFilter.toUpperCase()) {
+          return false
+        }
+      }
+      if (indexInitialFilter) {
+        if (getKoreanInitialGroup(item.title) !== indexInitialFilter) return false
+      }
+      if (!q) return true
+      const hay = [item.title, item.alias, item.artist, item.key].join(' ').toLowerCase()
+      return hay.includes(q)
+    })
+  }, [fullSongIndex, indexViewMode, indexKeyFilter, indexInitialFilter, indexQuery])
+
+  const groupedIndexSections = useMemo(() => {
+    const buckets = new Map()
+    if (indexViewMode === 'key') {
+      for (const item of filteredIndexSongs) {
+        const k = item.key ? (isMinorKey(item.key) ? '단조 (Minor)' : `${item.key} Key`) : '키 미지정'
+        if (!buckets.has(k)) buckets.set(k, { id: k, title: k, items: [] })
+        buckets.get(k).items.push(item)
+      }
+      const keyOrder = ['A Key', 'Bb Key', 'B Key', 'C Key', 'Db Key', 'D Key', 'Eb Key', 'E Key', 'F Key', 'F# Key', 'G Key', 'Ab Key', '단조 (Minor)', '키 미지정']
+      return Array.from(buckets.values()).sort((a, b) => {
+        const ia = keyOrder.indexOf(a.id)
+        const ib = keyOrder.indexOf(b.id)
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+      })
+    }
+
+    if (indexViewMode === 'latest') {
+      const liveItems = filteredIndexSongs.filter((s) => s.isLiveUpdate)
+      const curatedLatest = filteredIndexSongs.filter((s) => !s.isLiveUpdate)
+      const sections = []
+      if (liveItems.length > 0) {
+        sections.push({
+          id: 'live-latest',
+          title: '실시간 유튜브 자동 업데이트 신곡',
+          items: liveItems,
+        })
+      }
+      if (curatedLatest.length > 0) {
+        sections.push({
+          id: 'curated-latest',
+          title: '2023~2026 최신 인기 찬양 곡목록',
+          items: curatedLatest,
+        })
+      }
+      return sections
+    }
+
+    // Default: 가나다 초성별 (ㄱ. ㄴ. ㄷ. ... A-Z)
+    for (const item of filteredIndexSongs) {
+      const g = getKoreanInitialGroup(item.title)
+      const label = g === 'A-Z' ? 'A ~ Z' : `${g}.`
+      if (!buckets.has(g)) buckets.set(g, { id: g, title: label, items: [] })
+      buckets.get(g).items.push(item)
+    }
+    return Array.from(buckets.values()).sort((a, b) => {
+      const ia = INDEX_INITIAL_ORDER.indexOf(a.id)
+      const ib = INDEX_INITIAL_ORDER.indexOf(b.id)
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+    })
+  }, [filteredIndexSongs, indexViewMode])
 
   const selectedTeam = useMemo(() => getPopularTeamById(selectedTeamId), [selectedTeamId])
 
@@ -252,7 +397,9 @@ export default function RecommendedSongsModal({
     const artist = item.artist || item.teamName || ''
     const hook = item.lyricHook
       ? `[${item.themes?.[0] || 'Verse'}]\n${item.lyricHook}\n\n`
-      : ''
+      : item.alias
+        ? `[메모]\n${item.alias}\n\n`
+        : ''
     return createBlankSong({
       title: item.title,
       key: safeKey,
@@ -263,9 +410,11 @@ export default function RecommendedSongsModal({
       chordChartText: `${hook}(※ 스튜디오에서 [악보 추가]로 악보 이미지를 연결하거나 코드를 입력해 주세요)`,
       leaderNote: item.themes?.length
         ? item.themes.join(' · ')
-        : item.publishedDate
-          ? `${artist} (${item.publishedDate} 공개)`
-          : artist,
+        : item.alias
+          ? item.alias
+          : item.publishedDate
+            ? `${artist} (${item.publishedDate} 공개)`
+            : artist,
     })
   }
 
@@ -309,8 +458,6 @@ export default function RecommendedSongsModal({
     }
   }
 
-  const totalCatalogCount = RECOMMENDED_WORSHIP_SONGS.length + getAllPopularTeamSongs().length
-
   return (
     <div
       className="modal-backdrop no-print"
@@ -325,11 +472,11 @@ export default function RecommendedSongsModal({
             <div className="modal-title-status-row">
               <h2 id="recommended-songs-title">
                 <BookOpen size={19} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-                추천 찬양 선곡집 ({totalCatalogCount}+곡)
+                추천 찬양 선곡집 ({fullSongIndex.length}곡)
               </h2>
             </div>
             <p className="modal-subtitle">
-              인기 예배팀 대표 찬양과 실시간 최신 신곡을 앱 안에서 바로 듣고(영상·소리만), 코드·가사별로 콘티에 담아보세요.
+              인기 예배팀 대표 찬양 바로 듣기, 가나다·코드별 전체 곡목록만 보기, 실시간 최신 신곡까지 한곳에서 선곡하세요.
             </p>
           </div>
           <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
@@ -411,6 +558,17 @@ export default function RecommendedSongsModal({
               <span>인기 예배팀별 ({POPULAR_WORSHIP_TEAMS.length}팀)</span>
             </button>
             <button
+              id="tab-rec-index"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'index'}
+              className={`rec-mode-tab ${activeTab === 'index' ? 'active' : ''}`}
+              onClick={() => setActiveTab('index')}
+            >
+              <List size={14} />
+              <span>곡목록만 보기 ({fullSongIndex.length}곡)</span>
+            </button>
+            <button
               id="tab-rec-latest"
               type="button"
               role="tab"
@@ -431,7 +589,7 @@ export default function RecommendedSongsModal({
               onClick={() => setActiveTab('songs')}
             >
               <Music2 size={14} />
-              <span>코드별 · 가사별 ({RECOMMENDED_WORSHIP_SONGS.length}곡)</span>
+              <span>가사·주제별 ({RECOMMENDED_WORSHIP_SONGS.length}곡)</span>
             </button>
             <button
               id="tab-rec-sets"
@@ -442,7 +600,7 @@ export default function RecommendedSongsModal({
               onClick={() => setActiveTab('sets')}
             >
               <Sparkles size={14} />
-              <span>추천 4곡 세트 ({RECOMMENDED_CONTI_SETS.length}종)</span>
+              <span>4곡 세트 ({RECOMMENDED_CONTI_SETS.length}종)</span>
             </button>
           </div>
 
@@ -511,7 +669,7 @@ export default function RecommendedSongsModal({
                 </div>
               </div>
 
-              {/* Per-Team Live Auto-Updated Uploads (when available from YouTube RSS) */}
+              {/* Per-Team Live Auto-Updated Uploads */}
               {selectedTeamLiveSongs.length > 0 && (
                 <section className="rec-team-section">
                   <div className="rec-section-subhead">
@@ -695,7 +853,240 @@ export default function RecommendedSongsModal({
           )}
 
           {/* ============================================================
-              TAB 2: LIVE AUTO-UPDATING NEW RELEASES FEED
+              TAB 2: COMPACT SONG TITLE INDEX ONLY ("곡목록만 보기")
+              ============================================================ */}
+          {activeTab === 'index' && (
+            <div id="rec-index-panel" className="rec-index-panel">
+              {/* View Mode Switch + Search Bar */}
+              <div className="rec-index-top-bar">
+                <div className="rec-index-mode-group" role="group" aria-label="곡목록 분류 기준">
+                  <button
+                    id="btn-index-mode-initial"
+                    type="button"
+                    className={`rec-index-mode-btn ${indexViewMode === 'initial' ? 'active' : ''}`}
+                    onClick={() => setIndexViewMode('initial')}
+                  >
+                    가나다순 (ㄱ~ㅎ)
+                  </button>
+                  <button
+                    id="btn-index-mode-key"
+                    type="button"
+                    className={`rec-index-mode-btn ${indexViewMode === 'key' ? 'active' : ''}`}
+                    onClick={() => {
+                      setIndexViewMode('key')
+                      setIndexInitialFilter('')
+                    }}
+                  >
+                    코드(Key)별
+                  </button>
+                  <button
+                    id="btn-index-mode-latest"
+                    type="button"
+                    className={`rec-index-mode-btn ${indexViewMode === 'latest' ? 'active' : ''}`}
+                    onClick={() => {
+                      setIndexViewMode('latest')
+                      setIndexInitialFilter('')
+                    }}
+                  >
+                    최신 찬양만 ({indexLatestCount})
+                  </button>
+                </div>
+
+                <div className="library-search-box rec-index-search">
+                  <Search size={14} />
+                  <input
+                    id="input-rec-index-search"
+                    type="text"
+                    value={indexQuery}
+                    onChange={(e) => setIndexQuery(e.target.value)}
+                    placeholder="제목, 첫소절, 찬송가 번호(예: 찬 252), 팀명 빠른 찾기..."
+                  />
+                  {indexQuery && (
+                    <button
+                      type="button"
+                      className="icon-btn-subtle"
+                      onClick={() => setIndexQuery('')}
+                      aria-label="검색어 지우기"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 1-Tap Key Ribbon for Index */}
+              <div className="rec-key-ribbon" role="group" aria-label="곡목록 코드 필터">
+                <button
+                  type="button"
+                  className={`rec-key-pill ${indexKeyFilter === '' ? 'active' : ''}`}
+                  onClick={() => setIndexKeyFilter('')}
+                >
+                  전체 Key <em>{fullSongIndex.length}</em>
+                </button>
+                {INDEX_KEY_RIBBON.map((k) => (
+                  <button
+                    key={k}
+                    id={`rec-index-key-${k}`}
+                    type="button"
+                    className={`rec-key-pill ${indexKeyFilter === k ? 'active' : ''}`}
+                    onClick={() => setIndexKeyFilter((prev) => (prev === k ? '' : k))}
+                  >
+                    <strong>{k === 'minor' ? '단조' : k}</strong>
+                    <em>{indexKeyCounts[k] || 0}</em>
+                  </button>
+                ))}
+              </div>
+
+              {/* 1-Tap Korean Choseong Jump Ribbon (when in 가나다순 mode) */}
+              {indexViewMode === 'initial' && (
+                <div className="rec-initial-ribbon" role="group" aria-label="초성별 빠른 선택">
+                  <button
+                    type="button"
+                    className={`rec-initial-pill ${indexInitialFilter === '' ? 'active' : ''}`}
+                    onClick={() => setIndexInitialFilter('')}
+                  >
+                    전체
+                  </button>
+                  {INDEX_INITIAL_ORDER.filter((g) => (indexInitialCounts[g] || 0) > 0).map((g) => (
+                    <button
+                      key={g}
+                      id={`rec-initial-${g}`}
+                      type="button"
+                      className={`rec-initial-pill ${indexInitialFilter === g ? 'active' : ''}`}
+                      onClick={() => setIndexInitialFilter((prev) => (prev === g ? '' : g))}
+                    >
+                      <strong>{g}</strong>
+                      <em>{indexInitialCounts[g]}</em>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Compact Summary Line */}
+              <div className="rec-index-meta-bar">
+                <span>
+                  표시 중 <strong>{filteredIndexSongs.length}곡</strong> · 클래식 예배 찬양 + 2023~2026 최신 인기 찬양
+                </span>
+                {(indexQuery || indexKeyFilter || indexInitialFilter) && (
+                  <button
+                    type="button"
+                    className="rec-index-reset-btn"
+                    onClick={() => {
+                      setIndexQuery('')
+                      setIndexKeyFilter('')
+                      setIndexInitialFilter('')
+                    }}
+                  >
+                    필터 초기화
+                  </button>
+                )}
+              </div>
+
+              {/* Pure Compact Song Title List (3-Column Songbook Index!) */}
+              {filteredIndexSongs.length === 0 ? (
+                <div className="library-empty">
+                  <List size={26} />
+                  <strong>검색 조건에 맞는 찬양 제목이 없습니다</strong>
+                  <button
+                    type="button"
+                    className="btn-secondary-sm"
+                    onClick={() => {
+                      setIndexQuery('')
+                      setIndexKeyFilter('')
+                      setIndexInitialFilter('')
+                    }}
+                  >
+                    전체 곡목록 보기
+                  </button>
+                </div>
+              ) : (
+                <div className="rec-index-sections">
+                  {groupedIndexSections.map((sec) => (
+                    <section key={sec.id} className="rec-index-section">
+                      <div className="rec-index-section-head">
+                        <strong>{sec.title}</strong>
+                        <span>{sec.items.length}곡</span>
+                      </div>
+                      <ul className="rec-index-grid">
+                        {sec.items.map((item) => {
+                          const isAdded = justAddedId === item.id
+                          const isPlayingThis =
+                            item.youtubeUrl && playingSong?.youtubeUrl === item.youtubeUrl
+                          return (
+                            <li
+                              key={item.id}
+                              className={`rec-index-item ${isAdded ? 'is-added' : ''} ${isPlayingThis ? 'is-playing' : ''}`}
+                            >
+                              <button
+                                type="button"
+                                className="rec-index-title-hit"
+                                onClick={() => handleAddSingleRec(item)}
+                                title="누르면 선택한 콘티에 이 곡을 바로 담습니다"
+                              >
+                                {item.key && <span className="rec-index-key">{item.key}</span>}
+                                <span className="rec-index-text">
+                                  <strong>{item.title}</strong>
+                                  {item.alias && <em>({item.alias})</em>}
+                                </span>
+                                {item.isLatest && <span className="rec-index-new-tag">최신</span>}
+                              </button>
+                              <div className="rec-index-mini-actions">
+                                <button
+                                  type="button"
+                                  className={`rec-idx-icon-btn is-add ${isAdded ? 'added' : ''}`}
+                                  onClick={() => handleAddSingleRec(item)}
+                                  title="콘티에 담기"
+                                  aria-label={`${item.title} 콘티에 담기`}
+                                >
+                                  {isAdded ? <Check size={12} /> : <Plus size={12} />}
+                                </button>
+                                {onSearchSheetForSong && (
+                                  <button
+                                    type="button"
+                                    className="rec-idx-icon-btn"
+                                    onClick={() => onSearchSheetForSong(item.title, item.key)}
+                                    title="악보 검색"
+                                    aria-label={`${item.title} 악보 검색`}
+                                  >
+                                    <Search size={11} />
+                                  </button>
+                                )}
+                                {item.youtubeUrl ? (
+                                  <button
+                                    type="button"
+                                    className={`rec-idx-icon-btn is-yt ${isPlayingThis ? 'playing' : ''}`}
+                                    onClick={() => handlePlayInApp(item)}
+                                    title="앱 안에서 바로 듣기"
+                                    aria-label={`${item.title} 바로 듣기`}
+                                  >
+                                    <Play size={11} />
+                                  </button>
+                                ) : (
+                                  <a
+                                    href={buildYoutubeSearchUrl(item.title, item.key, item.artist)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="rec-idx-icon-btn is-yt"
+                                    title="유튜브에서 듣기"
+                                    aria-label={`${item.title} 유튜브에서 듣기`}
+                                  >
+                                    <CirclePlay size={11} />
+                                  </a>
+                                )}
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </section>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ============================================================
+              TAB 3: LIVE AUTO-UPDATING NEW RELEASES FEED
               ============================================================ */}
           {activeTab === 'latest' && (
             <div className="rec-latest-panel">
@@ -830,7 +1221,6 @@ export default function RecommendedSongsModal({
                   })}
                 </div>
               ) : (
-                /* Graceful fallback when offline or on static preview without serverless endpoint */
                 <div className="rec-video-grid">
                   {fallbackCuratedShowcase.map((item) => {
                     const isPlayingThis = playingSong?.youtubeUrl === item.youtubeUrl
@@ -897,11 +1287,10 @@ export default function RecommendedSongsModal({
           )}
 
           {/* ============================================================
-              TAB 3: CODE / LYRICS THEME DIRECTORY (101 SONGS)
+              TAB 4: CODE / LYRICS THEME DIRECTORY (101 SONGS)
               ============================================================ */}
           {activeTab === 'songs' && (
             <>
-              {/* 1-Tap Musical Key Ribbon */}
               <div className="rec-key-ribbon" role="group" aria-label="코드(Key)별 빠른 선택">
                 <button
                   type="button"
@@ -924,7 +1313,6 @@ export default function RecommendedSongsModal({
                 ))}
               </div>
 
-              {/* 1-Tap Lyrics Theme Chips */}
               <div className="rec-theme-ribbon" role="group" aria-label="가사 주제별 필터">
                 <button
                   type="button"
@@ -945,7 +1333,6 @@ export default function RecommendedSongsModal({
                 ))}
               </div>
 
-              {/* Search, Tempo, Group & Sort Controls */}
               <div className="library-toolbar">
                 <div className="library-search-box">
                   <Search size={15} />
@@ -1013,7 +1400,6 @@ export default function RecommendedSongsModal({
                 </div>
               </div>
 
-              {/* Songbook Directory Results */}
               {filteredSongs.length === 0 ? (
                 <div className="library-empty">
                   <Music2 size={26} />
@@ -1141,7 +1527,7 @@ export default function RecommendedSongsModal({
           )}
 
           {/* ============================================================
-              TAB 4: CURATED 4-SONG WORSHIP CONTI SETS
+              TAB 5: CURATED 4-SONG WORSHIP CONTI SETS
               ============================================================ */}
           {activeTab === 'sets' && (
             <div className="rec-sets-grid">

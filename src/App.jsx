@@ -47,8 +47,7 @@ import TeamAuthModal from './components/TeamAuthModal'
 import TeamLibraryModal from './components/TeamLibraryModal'
 import ViewerPage from './components/ViewerPage'
 import YoutubeReferenceBar from './components/YoutubeReferenceBar'
-import { getAllPopularTeamSongs } from './data/popularWorshipTeams'
-import { RECOMMENDED_WORSHIP_SONGS } from './data/recommendedWorshipSongs'
+import { FULL_WORSHIP_SONG_INDEX } from './data/worshipSongIndex'
 import {
   countRecentLiveReleases,
   fetchWorshipUpdates,
@@ -225,10 +224,7 @@ export default function App() {
     () => countRecentLiveReleases(liveWorshipUpdates, 14),
     [liveWorshipUpdates]
   )
-  const totalRecommendedSongCount = useMemo(
-    () => RECOMMENDED_WORSHIP_SONGS.length + getAllPopularTeamSongs().length,
-    []
-  )
+  const totalRecommendedSongCount = FULL_WORSHIP_SONG_INDEX.length
 
   // Modals & PWA Install Guide
   const pwa = usePwaInstall()

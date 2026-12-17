@@ -10441,8 +10441,306 @@ html:-webkit-full-screen #root {
   color: var(--ink-muted);
 }
 
+/* ==========================================================================
+   Compact Song Title Index Only Tab ("곡목록만 보기")
+   ========================================================================== */
+.rec-index-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rec-index-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rec-index-mode-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+}
+
+.rec-index-mode-btn {
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.rec-index-mode-btn.active {
+  background: var(--bg-surface);
+  color: var(--teal);
+  box-shadow: var(--shadow-sm);
+}
+
+.rec-index-search {
+  flex: 1;
+  min-width: 220px;
+}
+
+.rec-initial-ribbon {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rec-initial-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  transition: all 0.12s ease;
+}
+
+.rec-initial-pill em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+
+.rec-initial-pill:hover {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.rec-initial-pill.active {
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
+  color: var(--bg-surface);
+}
+
+.rec-initial-pill.active em {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.rec-index-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.rec-index-meta-bar strong {
+  color: var(--teal);
+}
+
+.rec-index-reset-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rec-index-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rec-index-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rec-index-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  border-left: 3px solid var(--teal);
+}
+
+.rec-index-section-head strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.rec-index-section-head span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.rec-index-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.rec-index-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  min-width: 0;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.rec-index-item:hover {
+  border-color: var(--teal);
+  background: var(--bg-surface);
+}
+
+.rec-index-item.is-added {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.rec-index-item.is-playing {
+  border-color: #dc2626;
+  background: rgba(220, 38, 38, 0.05);
+}
+
+.rec-index-title-hit {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rec-index-key {
+  min-width: 26px;
+  text-align: center;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.rec-index-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.rec-index-text strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+}
+
+.rec-index-text em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 3;
+}
+
+.rec-index-new-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+  font-size: 9.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.rec-index-mini-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.rec-idx-icon-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  padding: 0;
+}
+
+.rec-idx-icon-btn:hover {
+  border-color: var(--ink-primary);
+  color: var(--ink-primary);
+}
+
+.rec-idx-icon-btn.is-add {
+  border-color: var(--teal);
+  color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.rec-idx-icon-btn.is-add:hover,
+.rec-idx-icon-btn.is-add.added {
+  background: var(--teal);
+  color: #ffffff;
+}
+
+.rec-idx-icon-btn.is-yt:hover,
+.rec-idx-icon-btn.is-yt.playing {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+}
+
 @media (max-width: 980px) {
-  .rec-video-grid {
+  .rec-video-grid,
+  .rec-index-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -10451,7 +10749,8 @@ html:-webkit-full-screen #root {
   .rec-song-grid,
   .rec-sets-grid,
   .rec-video-grid,
-  .shared-library-grid {
+  .shared-library-grid,
+  .rec-index-grid {
     grid-template-columns: 1fr;
   }
 

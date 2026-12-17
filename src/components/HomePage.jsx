@@ -102,7 +102,7 @@ export default function HomePage({
     {
       id: 'menu-recommended',
       title: '추천 찬양 선곡집',
-      description: '인기 예배팀 바로 듣기 · 실시간 신곡 · 코드/가사별',
+      description: '인기 예배팀 바로 듣기 · 곡목록만 보기(400+곡) · 신곡',
       icon: BookOpen,
       tone: 'ink',
       badge: newReleaseCount > 0 ? `NEW ${newReleaseCount}` : recommendedCount > 0 ? recommendedCount : null,
