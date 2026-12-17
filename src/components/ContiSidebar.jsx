@@ -85,17 +85,19 @@ export default function ContiSidebar({
 
         {/* Worship Service Metadata Card */}
         <div className="service-meta-card">
-          {!editingMeta ? (
+          {!editingMeta || isReadOnlyTeamConti ? (
             <>
               <div className="service-meta-head">
                 <h2>{activeConti.title}</h2>
-                <button
-                  type="button"
-                  className="text-link-btn"
-                  onClick={() => setEditingMeta(true)}
-                >
-                  편집
-                </button>
+                {!isReadOnlyTeamConti && (
+                  <button
+                    type="button"
+                    className="text-link-btn"
+                    onClick={() => setEditingMeta(true)}
+                  >
+                    편집
+                  </button>
+                )}
               </div>
               <div className="service-meta-chips">
                 <span>
@@ -206,17 +208,27 @@ export default function ContiSidebar({
         </div>
       </div>
 
-      {/* Add Song via Search Engine Primary CTA */}
+      {/* Add Song via Search Engine Primary CTA (Creator Only) */}
       <div className="sidebar-add-wrap">
-        <button
-          id="btn-add-song-search"
-          type="button"
-          className="btn-search-add"
-          onClick={onOpenSearchModal}
-        >
-          <Search size={16} />
-          <span>검색엔진으로 노래 · 악보 추가</span>
-        </button>
+        {isReadOnlyTeamConti ? (
+          <div id="sidebar-readonly-notice" className="sidebar-readonly-notice">
+            <Users size={14} />
+            <span>
+              곡 추가·삭제는 콘티를 만든 인도자만 가능합니다. 악보에 <strong>팀 공유</strong> 또는{' '}
+              <strong>나만 보기</strong> 노트를 자유롭게 남겨 보세요!
+            </span>
+          </div>
+        ) : (
+          <button
+            id="btn-add-song-search"
+            type="button"
+            className="btn-search-add"
+            onClick={onOpenSearchModal}
+          >
+            <Search size={16} />
+            <span>검색엔진으로 노래 · 악보 추가</span>
+          </button>
+        )}
       </div>
 
       {/* Setlist Song Items */}
@@ -230,9 +242,11 @@ export default function ContiSidebar({
           <div className="empty-song-box">
             <Music2 size={24} />
             <p>등록된 찬양이 없습니다.</p>
-            <button type="button" className="btn-secondary-sm" onClick={onOpenSearchModal}>
-              검색으로 악보 추가하기
-            </button>
+            {!isReadOnlyTeamConti && (
+              <button type="button" className="btn-secondary-sm" onClick={onOpenSearchModal}>
+                검색으로 악보 추가하기
+              </button>
+            )}
           </div>
         ) : (
           activeConti.songs.map((song, idx) => {
@@ -266,7 +280,7 @@ export default function ContiSidebar({
                     <div className="song-card-title">{song.title}</div>
                     <div className="song-card-sub">
                       <span>{song.bpm || 76} BPM</span>
-                      {sharedCount > 0 && <span className="mark-count-dot">필기 {sharedCount}</span>}
+                      {sharedCount > 0 && <span className="mark-count-dot">공유 노트 {sharedCount}</span>}
                     </div>
                     {song.arrangement && (
                       <div className="song-card-form-preview" title={song.arrangement}>
@@ -274,22 +288,28 @@ export default function ContiSidebar({
                       </div>
                     )}
                   </div>
-                  <select
-                    className="song-key-select"
-                    value={song.key}
-                    aria-label={`${song.title} 키 변경`}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => onUpdateSong(song.id, { key: e.target.value })}
-                  >
-                    {MUSICAL_KEYS.map((k) => (
-                      <option key={k} value={k}>
-                        {k}
-                      </option>
-                    ))}
-                  </select>
+                  {isReadOnlyTeamConti ? (
+                    <span className="song-key-readonly" aria-label={`키 ${song.key}`}>
+                      {song.key}
+                    </span>
+                  ) : (
+                    <select
+                      className="song-key-select"
+                      value={song.key}
+                      aria-label={`${song.title} 키 변경`}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => onUpdateSong(song.id, { key: e.target.value })}
+                    >
+                      {MUSICAL_KEYS.map((k) => (
+                        <option key={k} value={k}>
+                          {k}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
-                {isActive && (
+                {isActive && !isReadOnlyTeamConti && (
                   <div className="song-card-expanded" onClick={(e) => e.stopPropagation()}>
                     <div className="song-note-input-wrap">
                       <FileText size={13} />
@@ -341,6 +361,14 @@ export default function ContiSidebar({
                           <Trash2 size={14} />
                         </button>
                       </div>
+                    </div>
+                  </div>
+                )}
+                {isActive && isReadOnlyTeamConti && song.leaderNote && (
+                  <div className="song-card-expanded readonly">
+                    <div className="song-note-readonly">
+                      <FileText size={12} />
+                      <span>{song.leaderNote}</span>
                     </div>
                   </div>
                 )}

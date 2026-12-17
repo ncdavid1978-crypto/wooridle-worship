@@ -419,7 +419,186 @@ $$;
 
 grant execute on function public.find_masked_email_by_name(text) to anon, authenticated;
 
--- 6. Enable Supabase Realtime instant push on contis, teams, team_members, and shared_contis
+-- 6. Secure RPCs: Allow approved team members to share sheet annotations ONLY (cannot add/delete/reorder songs)
+create or replace function public.save_shared_song_annotations(
+  p_conti_id text,
+  p_song_id text,
+  p_shared_annotations jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_conti public.contis%rowtype;
+  v_now timestamptz := now();
+  v_clean_shared jsonb := coalesce(p_shared_annotations, '{"strokes":[],"stamps":[],"texts":[]}'::jsonb);
+  v_updated_songs jsonb;
+  v_found boolean := false;
+begin
+  if v_uid is null then
+    raise exception '공유 노트를 저장하려면 먼저 로그인해 주세요.';
+  end if;
+
+  select * into v_conti from public.contis where id = p_conti_id;
+  if v_conti.id is null then
+    raise exception '대상 콘티를 찾을 수 없습니다.';
+  end if;
+
+  if v_conti.owner_id <> v_uid then
+    if v_conti.team_id is null or not public.is_approved_team_member(v_conti.team_id) then
+      raise exception '승인된 찬양팀 멤버만 이 콘티에 공유 노트를 남길 수 있습니다.';
+    end if;
+  end if;
+
+  select exists (
+    select 1 from jsonb_array_elements(coalesce(v_conti.songs, '[]'::jsonb)) as elem
+    where elem->>'id' = p_song_id
+  ) into v_found;
+
+  if not v_found then
+    raise exception '대상 악보를 찾을 수 없습니다.';
+  end if;
+
+  select coalesce(
+    jsonb_agg(
+      case
+        when elem->>'id' = p_song_id then
+          jsonb_set(
+            elem,
+            '{annotations}',
+            jsonb_build_object(
+              'shared', v_clean_shared,
+              'personal', '{"strokes":[],"stamps":[],"texts":[]}'::jsonb
+            ),
+            true
+          )
+        else elem
+      end
+      order by ord
+    ),
+    '[]'::jsonb
+  )
+  into v_updated_songs
+  from jsonb_array_elements(coalesce(v_conti.songs, '[]'::jsonb)) with ordinality as t(elem, ord);
+
+  update public.contis
+    set songs = v_updated_songs,
+        updated_at = v_now
+    where id = p_conti_id;
+
+  -- Also keep any published shared viewer links for this conti live-synced
+  update public.shared_contis
+    set conti = jsonb_set(conti, '{songs}', v_updated_songs, true)
+    where conti->>'id' = p_conti_id;
+
+  return jsonb_build_object('ok', true, 'updatedAt', v_now);
+end;
+$$;
+
+create or replace function public.save_shared_link_annotations(
+  p_share_id text,
+  p_song_id text,
+  p_shared_annotations jsonb,
+  p_pin text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_rec public.shared_contis%rowtype;
+  v_authorized boolean := false;
+  v_clean_shared jsonb := coalesce(p_shared_annotations, '{"strokes":[],"stamps":[],"texts":[]}'::jsonb);
+  v_updated_songs jsonb;
+  v_updated_conti jsonb;
+  v_conti_id text;
+  v_now timestamptz := now();
+begin
+  select * into v_rec from public.shared_contis where id = p_share_id;
+  if v_rec.id is null then
+    raise exception '공유된 콘티를 찾을 수 없습니다.';
+  end if;
+
+  if v_rec.expires_at is not null and v_rec.expires_at < v_now then
+    raise exception '공유 링크 유효기간이 만료되었습니다.';
+  end if;
+
+  if v_rec.access_mode = 'public' then
+    v_authorized := true;
+  else
+    if v_uid is not null then
+      if v_rec.owner_id is not null and v_rec.owner_id = v_uid then
+        v_authorized := true;
+      elsif v_rec.team_id is not null and public.is_approved_team_member(v_rec.team_id) then
+        v_authorized := true;
+      end if;
+    end if;
+    if not v_authorized and v_rec.access_mode in ('pin', 'hybrid') and v_rec.pin is not null then
+      if trim(coalesce(p_pin, '')) = trim(v_rec.pin) then
+        v_authorized := true;
+      end if;
+    end if;
+  end if;
+
+  if not v_authorized then
+    raise exception '이 공유 악보에 노트를 공유할 권한이 없습니다.';
+  end if;
+
+  select coalesce(
+    jsonb_agg(
+      case
+        when elem->>'id' = p_song_id then
+          jsonb_set(
+            elem,
+            '{annotations}',
+            jsonb_build_object(
+              'shared', v_clean_shared,
+              'personal', '{"strokes":[],"stamps":[],"texts":[]}'::jsonb
+            ),
+            true
+          )
+        else elem
+      end
+      order by ord
+    ),
+    '[]'::jsonb
+  )
+  into v_updated_songs
+  from jsonb_array_elements(coalesce(v_rec.conti->'songs', '[]'::jsonb)) with ordinality as t(elem, ord);
+
+  v_updated_conti := jsonb_set(v_rec.conti, '{songs}', v_updated_songs, true);
+
+  update public.shared_contis
+    set conti = v_updated_conti
+    where id = p_share_id;
+
+  -- Propagate back to master conti row if present so Editor Studio & all team members see it
+  v_conti_id := v_rec.conti->>'id';
+  if v_conti_id is not null then
+    update public.contis
+      set songs = v_updated_songs,
+          updated_at = v_now
+      where id = v_conti_id
+        and (
+          owner_id = v_uid
+          or (team_id is not null and v_uid is not null and public.is_approved_team_member(team_id))
+          or (v_rec.owner_id is not null and owner_id = v_rec.owner_id)
+        );
+  end if;
+
+  return jsonb_build_object('ok', true, 'updatedAt', v_now, 'conti', v_updated_conti);
+end;
+$$;
+
+grant execute on function public.save_shared_song_annotations(text, text, jsonb) to authenticated;
+grant execute on function public.save_shared_link_annotations(text, text, jsonb, text) to anon, authenticated;
+
+-- 7. Enable Supabase Realtime instant push on contis, teams, team_members, and shared_contis
 do $$
 begin
   begin
@@ -439,5 +618,6 @@ begin
   exception when others then null;
   end;
 end $$;
+
 
 

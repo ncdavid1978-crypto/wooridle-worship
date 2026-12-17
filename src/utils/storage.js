@@ -27,6 +27,7 @@ export function saveContisToLocal(contis) {
 
 export const CONTIS_STORAGE_KEY = STORAGE_KEY
 const CONTI_TEAMS_LOCAL_KEY = 'wooridle_conti_teams_v1'
+const PERSONAL_NOTES_LOCAL_KEY = 'wooridle_personal_notes_v1'
 
 export const TEAM_SYNC_MIGRATION_SQL = `alter table public.contis
   add column if not exists team_id uuid references public.teams(id) on delete set null;
@@ -53,6 +54,124 @@ create policy "Owners can update own shares"
   using (owner_id = auth.uid())
   with check (owner_id = auth.uid());
 
+create or replace function public.save_shared_song_annotations(
+  p_conti_id text,
+  p_song_id text,
+  p_shared_annotations jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_conti public.contis%rowtype;
+  v_now timestamptz := now();
+  v_clean_shared jsonb := coalesce(p_shared_annotations, '{"strokes":[],"stamps":[],"texts":[]}'::jsonb);
+  v_updated_songs jsonb;
+  v_found boolean := false;
+begin
+  if v_uid is null then
+    raise exception '공유 노트를 저장하려면 먼저 로그인해 주세요.';
+  end if;
+  select * into v_conti from public.contis where id = p_conti_id;
+  if v_conti.id is null then
+    raise exception '대상 콘티를 찾을 수 없습니다.';
+  end if;
+  if v_conti.owner_id <> v_uid then
+    if v_conti.team_id is null or not public.is_approved_team_member(v_conti.team_id) then
+      raise exception '승인된 찬양팀 멤버만 이 콘티에 공유 노트를 남길 수 있습니다.';
+    end if;
+  end if;
+  select exists (
+    select 1 from jsonb_array_elements(coalesce(v_conti.songs, '[]'::jsonb)) as elem
+    where elem->>'id' = p_song_id
+  ) into v_found;
+  if not v_found then
+    raise exception '대상 악보를 찾을 수 없습니다.';
+  end if;
+  select coalesce(
+    jsonb_agg(
+      case
+        when elem->>'id' = p_song_id then
+          jsonb_set(elem, '{annotations}', jsonb_build_object('shared', v_clean_shared, 'personal', '{"strokes":[],"stamps":[],"texts":[]}'::jsonb), true)
+        else elem
+      end order by ord
+    ), '[]'::jsonb
+  ) into v_updated_songs
+  from jsonb_array_elements(coalesce(v_conti.songs, '[]'::jsonb)) with ordinality as t(elem, ord);
+  update public.contis set songs = v_updated_songs, updated_at = v_now where id = p_conti_id;
+  update public.shared_contis set conti = jsonb_set(conti, '{songs}', v_updated_songs, true) where conti->>'id' = p_conti_id;
+  return jsonb_build_object('ok', true, 'updatedAt', v_now);
+end;
+$$;
+
+create or replace function public.save_shared_link_annotations(
+  p_share_id text,
+  p_song_id text,
+  p_shared_annotations jsonb,
+  p_pin text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_rec public.shared_contis%rowtype;
+  v_authorized boolean := false;
+  v_clean_shared jsonb := coalesce(p_shared_annotations, '{"strokes":[],"stamps":[],"texts":[]}'::jsonb);
+  v_updated_songs jsonb;
+  v_updated_conti jsonb;
+  v_conti_id text;
+  v_now timestamptz := now();
+begin
+  select * into v_rec from public.shared_contis where id = p_share_id;
+  if v_rec.id is null then raise exception '공유된 콘티를 찾을 수 없습니다.'; end if;
+  if v_rec.expires_at is not null and v_rec.expires_at < v_now then raise exception '공유 링크 유효기간이 만료되었습니다.'; end if;
+  if v_rec.access_mode = 'public' then
+    v_authorized := true;
+  else
+    if v_uid is not null then
+      if v_rec.owner_id is not null and v_rec.owner_id = v_uid then v_authorized := true;
+      elsif v_rec.team_id is not null and public.is_approved_team_member(v_rec.team_id) then v_authorized := true;
+      end if;
+    end if;
+    if not v_authorized and v_rec.access_mode in ('pin', 'hybrid') and v_rec.pin is not null then
+      if trim(coalesce(p_pin, '')) = trim(v_rec.pin) then v_authorized := true; end if;
+    end if;
+  end if;
+  if not v_authorized then raise exception '이 공유 악보에 노트를 공유할 권한이 없습니다.'; end if;
+  select coalesce(
+    jsonb_agg(
+      case
+        when elem->>'id' = p_song_id then
+          jsonb_set(elem, '{annotations}', jsonb_build_object('shared', v_clean_shared, 'personal', '{"strokes":[],"stamps":[],"texts":[]}'::jsonb), true)
+        else elem
+      end order by ord
+    ), '[]'::jsonb
+  ) into v_updated_songs
+  from jsonb_array_elements(coalesce(v_rec.conti->'songs', '[]'::jsonb)) with ordinality as t(elem, ord);
+  v_updated_conti := jsonb_set(v_rec.conti, '{songs}', v_updated_songs, true);
+  update public.shared_contis set conti = v_updated_conti where id = p_share_id;
+  v_conti_id := v_rec.conti->>'id';
+  if v_conti_id is not null then
+    update public.contis set songs = v_updated_songs, updated_at = v_now
+    where id = v_conti_id and (
+      owner_id = v_uid
+      or (team_id is not null and v_uid is not null and public.is_approved_team_member(team_id))
+      or (v_rec.owner_id is not null and owner_id = v_rec.owner_id)
+    );
+  end if;
+  return jsonb_build_object('ok', true, 'updatedAt', v_now, 'conti', v_updated_conti);
+end;
+$$;
+
+grant execute on function public.save_shared_song_annotations(text, text, jsonb) to authenticated;
+grant execute on function public.save_shared_link_annotations(text, text, jsonb, text) to anon, authenticated;
+
 do $$
 begin
   begin alter publication supabase_realtime add table public.contis; exception when others then null; end;
@@ -63,6 +182,92 @@ const DEFAULT_SAMPLE_CONTI_IDS = new Set(['conti-sunday-main', 'conti-friday-pra
 
 export function isDefaultSampleContiId(contiId) {
   return DEFAULT_SAMPLE_CONTI_IDS.has(String(contiId || ''))
+}
+
+function emptyAnnotationLayer() {
+  return { strokes: [], stamps: [], texts: [] }
+}
+
+function readLocalPersonalNotesMap() {
+  try {
+    const raw = localStorage.getItem(PERSONAL_NOTES_LOCAL_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeLocalPersonalNotesMap(map) {
+  try {
+    localStorage.setItem(PERSONAL_NOTES_LOCAL_KEY, JSON.stringify(map || {}))
+  } catch {
+    // ignore quota
+  }
+}
+
+export function savePersonalAnnotationsForSong(contiId, songId, personalLayer) {
+  if (!contiId || !songId) return
+  const map = readLocalPersonalNotesMap()
+  const key = `${contiId}::${songId}`
+  const clean = {
+    strokes: Array.isArray(personalLayer?.strokes) ? personalLayer.strokes : [],
+    stamps: Array.isArray(personalLayer?.stamps) ? personalLayer.stamps : [],
+    texts: Array.isArray(personalLayer?.texts) ? personalLayer.texts : [],
+  }
+  const hasAny = clean.strokes.length > 0 || clean.stamps.length > 0 || clean.texts.length > 0
+  if (hasAny) {
+    map[key] = clean
+  } else {
+    delete map[key]
+  }
+  writeLocalPersonalNotesMap(map)
+}
+
+export function hydratePersonalAnnotationsOnContis(contis) {
+  if (!Array.isArray(contis)) return []
+  const map = readLocalPersonalNotesMap()
+  return contis.map((c) => {
+    if (!c || !Array.isArray(c.songs)) return c
+    let changed = false
+    const songs = c.songs.map((s) => {
+      if (!s?.id) return s
+      const savedPersonal = map[`${c.id}::${s.id}`]
+      const currentPersonal = s.annotations?.personal
+      if (savedPersonal) {
+        changed = true
+        return {
+          ...s,
+          annotations: {
+            shared: s.annotations?.shared || emptyAnnotationLayer(),
+            personal: savedPersonal,
+          },
+        }
+      }
+      if (
+        currentPersonal &&
+        ((currentPersonal.strokes?.length || 0) > 0 ||
+          (currentPersonal.stamps?.length || 0) > 0 ||
+          (currentPersonal.texts?.length || 0) > 0)
+      ) {
+        return s
+      }
+      return s
+    })
+    return changed ? { ...c, songs } : c
+  })
+}
+
+function stripPersonalAnnotationsFromSongs(songs) {
+  if (!Array.isArray(songs)) return []
+  return songs.map((song) => ({
+    ...song,
+    annotations: {
+      shared: song.annotations?.shared || emptyAnnotationLayer(),
+      personal: emptyAnnotationLayer(),
+    },
+  }))
 }
 
 function readLocalContiTeamMap() {
@@ -93,12 +298,14 @@ export function rememberContiTeamId(contiId, teamId) {
 
 // ==================== SUPABASE CLOUD CONTI SYNC ====================
 let contisHasTeamIdColumn = true
+let teamNotesRpcReady = true
 let lastCloudSyncError = ''
 let lastCloudSyncAt = 0
 
 export function getCloudSyncDiagnostics() {
   return {
     hasTeamIdColumn: contisHasTeamIdColumn,
+    hasTeamNotesRpc: teamNotesRpcReady,
     lastError: lastCloudSyncError,
     lastSyncedAt: lastCloudSyncAt,
   }
@@ -106,10 +313,12 @@ export function getCloudSyncDiagnostics() {
 
 export function reprobeTeamIdColumn() {
   contisHasTeamIdColumn = true
+  teamNotesRpcReady = true
 }
 
 export function resetCloudSyncTestState() {
   contisHasTeamIdColumn = true
+  teamNotesRpcReady = true
   lastCloudSyncError = ''
   lastCloudSyncAt = 0
 }
@@ -179,18 +388,16 @@ export function mergeRemoteAndLocalContis(
   const remoteList = Array.isArray(remoteContis) ? remoteContis : []
   const localById = new Map(localList.filter((l) => l?.id).map((l) => [l.id, l]))
 
-  // Start from remote list, never allowing an OLDER stale remote row to clobber a NEWER local owned edit,
+  // Start from remote list, never allowing an OLDER stale remote row to clobber a NEWER local edit or shared note,
   // and preserving local teamId whenever the cloud table does not yet have a team_id column!
   const byId = new Map()
   for (const r of remoteList) {
     if (!r?.id) continue
     const localMatch = localById.get(r.id)
-    const isLocalOwned =
-      localMatch && (!localMatch.ownerId || (userId && localMatch.ownerId === userId))
     const localTs = localMatch ? toTimestampMs(localMatch.updatedAt) : 0
     const remoteTs = toTimestampMs(r.updatedAt)
 
-    if (isLocalOwned && localTs > remoteTs) {
+    if (localMatch && localTs > remoteTs) {
       byId.set(r.id, localMatch)
     } else if (preserveLocalTeamId && localMatch && localMatch.teamId !== undefined) {
       byId.set(r.id, { ...r, teamId: localMatch.teamId })
@@ -213,8 +420,10 @@ export function mergeRemoteAndLocalContis(
     }
   }
 
-  return Array.from(byId.values()).sort(
-    (a, b) => toTimestampMs(b.updatedAt) - toTimestampMs(a.updatedAt)
+  return hydratePersonalAnnotationsOnContis(
+    Array.from(byId.values()).sort(
+      (a, b) => toTimestampMs(b.updatedAt) - toTimestampMs(a.updatedAt)
+    )
   )
 }
 
@@ -248,7 +457,7 @@ export async function loadContisFromCloud(userId, { reprobe = false } = {}) {
         }
       }
       if (changed) writeLocalContiTeamMap(teamMap)
-      return mapped
+      return hydratePersonalAnnotationsOnContis(mapped)
     }
 
     if (isMissingTeamIdColumnError(error)) {
@@ -273,7 +482,7 @@ export async function loadContisFromCloud(userId, { reprobe = false } = {}) {
   lastCloudSyncAt = Date.now()
   // Preserve user's locally selected teamId per conti while team_id column is not yet added in Supabase
   const fallbackTeamMap = readLocalContiTeamMap()
-  return data.map((row) => mapCloudContiRow(row, fallbackTeamMap))
+  return hydratePersonalAnnotationsOnContis(data.map((row) => mapCloudContiRow(row, fallbackTeamMap)))
 }
 
 async function syncPublishedSharesForContis(userId, ownedContis) {
@@ -379,7 +588,7 @@ export async function saveContisToCloud(
       leader: c.leader || '',
       theme: c.theme || '',
       notes: c.notes || '',
-      songs: c.songs || [],
+      songs: stripPersonalAnnotationsFromSongs(c.songs || []),
       updated_at: c.updatedAt || nowIso,
     }
     if (includeTeamId) {
@@ -465,6 +674,112 @@ export async function deleteContiFromCloud(userId, contiId) {
   const activeUid = await getActiveSupabaseUserId(userId)
   if (!activeUid) return
   await supabase.from('contis').delete().eq('id', contiId).eq('owner_id', activeUid)
+}
+
+function isMissingRpcError(error) {
+  const msg = String(error?.message || '')
+  return (
+    error?.code === '42883' ||
+    error?.code === 'PGRST202' ||
+    /could not find the function|does not exist/i.test(msg)
+  )
+}
+
+export async function saveSharedSongAnnotationsToCloud(contiId, songId, sharedLayer) {
+  if (!isSupabaseConfigured || !supabase || !contiId || !songId) {
+    return { ok: false, skipped: true }
+  }
+  const activeUid = await getActiveSupabaseUserId()
+  if (!activeUid) {
+    return { ok: false, noSession: true, error: '로그인 세션을 확인하는 중입니다.' }
+  }
+
+  const cleanShared = {
+    strokes: Array.isArray(sharedLayer?.strokes) ? sharedLayer.strokes : [],
+    stamps: Array.isArray(sharedLayer?.stamps) ? sharedLayer.stamps : [],
+    texts: Array.isArray(sharedLayer?.texts) ? sharedLayer.texts : [],
+  }
+
+  const { data, error } = await supabase.rpc('save_shared_song_annotations', {
+    p_conti_id: contiId,
+    p_song_id: songId,
+    p_shared_annotations: cleanShared,
+  })
+
+  if (error) {
+    if (isMissingRpcError(error)) {
+      teamNotesRpcReady = false
+      return {
+        ok: false,
+        missingRpc: true,
+        error: '팀원 공유 노트를 서버에 저장하려면 Supabase SQL을 한 번 실행해 주세요.',
+      }
+    }
+    return { ok: false, error: error.message || '팀 공유 노트 저장에 실패했습니다.' }
+  }
+
+  teamNotesRpcReady = true
+  lastCloudSyncError = ''
+  lastCloudSyncAt = Date.now()
+  return { ok: true, updatedAt: data?.updatedAt || new Date().toISOString() }
+}
+
+export async function saveSharedLinkAnnotationsToCloud(shareId, songId, sharedLayer, pin = '') {
+  if (!shareId || !songId) return { ok: false, skipped: true }
+
+  const cleanShared = {
+    strokes: Array.isArray(sharedLayer?.strokes) ? sharedLayer.strokes : [],
+    stamps: Array.isArray(sharedLayer?.stamps) ? sharedLayer.stamps : [],
+    texts: Array.isArray(sharedLayer?.texts) ? sharedLayer.texts : [],
+  }
+
+  if (isSupabaseConfigured && supabase && !shareId.startsWith('loc-')) {
+    const { data, error } = await supabase.rpc('save_shared_link_annotations', {
+      p_share_id: shareId,
+      p_song_id: songId,
+      p_shared_annotations: cleanShared,
+      p_pin: String(pin || ''),
+    })
+    if (error) {
+      if (isMissingRpcError(error)) {
+        teamNotesRpcReady = false
+        return {
+          ok: false,
+          missingRpc: true,
+          error: '공유 링크에서 팀 노트를 저장하려면 Supabase SQL을 한 번 실행해 주세요.',
+        }
+      }
+      return { ok: false, error: error.message || '공유 노트 저장에 실패했습니다.' }
+    }
+    teamNotesRpcReady = true
+    return { ok: true, conti: data?.conti || null, updatedAt: data?.updatedAt || new Date().toISOString() }
+  }
+
+  // Local hybrid fallback (for loc- shares)
+  if (shareId.startsWith('loc-')) {
+    const db = readLocalHybridDb()
+    const target = db.shares?.[shareId]
+    if (target?.conti?.songs) {
+      target.conti = {
+        ...target.conti,
+        songs: target.conti.songs.map((s) =>
+          s.id === songId
+            ? {
+                ...s,
+                annotations: {
+                  shared: cleanShared,
+                  personal: emptyAnnotationLayer(),
+                },
+              }
+            : s
+        ),
+      }
+      writeLocalHybridDb(db)
+      return { ok: true, conti: target.conti }
+    }
+  }
+
+  return { ok: false, error: '공유 노트를 저장할 수 없습니다.' }
 }
 
 export function subscribeContisUpdates(userId, onRemoteContis, { pollIntervalMs = 5000 } = {}) {

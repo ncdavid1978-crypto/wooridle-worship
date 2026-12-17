@@ -60,6 +60,7 @@ import {
   deleteContiFromCloud,
   fetchSharedConti,
   getCloudSyncDiagnostics,
+  hydratePersonalAnnotationsOnContis,
   loadContisFromCloud,
   loadContisFromLocal,
   mergeRemoteAndLocalContis,
@@ -67,6 +68,8 @@ import {
   reprobeTeamIdColumn,
   saveContisToCloud,
   saveContisToLocal,
+  savePersonalAnnotationsForSong,
+  saveSharedSongAnnotationsToCloud,
   subscribeContisUpdates,
   TEAM_SYNC_MIGRATION_SQL,
 } from './utils/storage'
@@ -97,7 +100,7 @@ function readInitialViewParam() {
 }
 
 export default function App() {
-  const [contis, setContis] = useState(() => loadContisFromLocal())
+  const [contis, setContis] = useState(() => hydratePersonalAnnotationsOnContis(loadContisFromLocal()))
   const [activeContiId, setActiveContiId] = useState(() => loadContisFromLocal()[0]?.id || '')
   const [activeSongId, setActiveSongId] = useState(() => loadContisFromLocal()[0]?.songs?.[0]?.id || '')
   const [sharedNotice, setSharedNotice] = useState('')
@@ -703,7 +706,30 @@ export default function App() {
     }
   }
 
+  const isContiOwner = useCallback(
+    (conti) => !conti?.ownerId || !user?.id || conti.ownerId === user.id,
+    [user?.id]
+  )
+
+  const canEditActiveConti = isContiOwner(activeConti)
+  const sharedNoteTimersRef = useRef({})
+
+  const handleOpenSearchModal = useCallback(() => {
+    if (activeConti && !isContiOwner(activeConti)) {
+      setSharedNotice(
+        '노래 추가·삭제는 콘티를 만든 인도자만 할 수 있습니다. 본인이 만든 콘티를 선택하거나 새 콘티를 만들어 추가해 주세요.'
+      )
+      return
+    }
+    setSearchModalOpen(true)
+  }, [activeConti, isContiOwner])
+
   const handleDeleteConti = (contiId) => {
+    const target = contis.find((c) => c.id === contiId)
+    if (target && !isContiOwner(target)) {
+      setSharedNotice('콘티 삭제는 콘티를 만든 인도자만 할 수 있습니다.')
+      return
+    }
     commitLocalContis(
       (prev) => {
         const next = prev.filter((c) => c.id !== contiId)
@@ -745,6 +771,11 @@ export default function App() {
   const handleChangeContiTeam = useCallback(
     (contiId, nextTeamId) => {
       if (!contiId) return
+      const target = contisRef.current.find((c) => c.id === contiId)
+      if (target && !isContiOwner(target)) {
+        setSharedNotice('공유할 찬양팀 변경은 콘티를 만든 인도자만 할 수 있습니다.')
+        return
+      }
       const resolvedTeamId = nextTeamId || null
       const nowIso = new Date().toISOString()
       rememberContiTeamId(contiId, resolvedTeamId)
@@ -769,7 +800,7 @@ export default function App() {
         setSharedNotice("이 콘티를 '나만 보기(개인 콘티)'로 설정했습니다.")
       }
     },
-    [commitLocalContis, teams, user?.id]
+    [commitLocalContis, isContiOwner, teams, user?.id]
   )
 
   const handleCreateConti = () => {
@@ -795,6 +826,10 @@ export default function App() {
   }
 
   const handleAddSong = (song) => {
+    if (!canEditActiveConti) {
+      setSharedNotice('노래 추가는 콘티를 만든 인도자만 할 수 있습니다.')
+      return
+    }
     updateActiveConti((c) => ({ ...c, songs: [...c.songs, song] }), { immediate: true })
     setActiveSongId(song.id)
     setActivePage('editor')
@@ -802,12 +837,20 @@ export default function App() {
 
   const handleAddSongs = (songs) => {
     if (!songs || songs.length === 0) return
+    if (!canEditActiveConti) {
+      setSharedNotice('노래 추가는 콘티를 만든 인도자만 할 수 있습니다.')
+      return
+    }
     updateActiveConti((c) => ({ ...c, songs: [...c.songs, ...songs] }), { immediate: true })
     setActiveSongId(songs[0].id)
     setActivePage('editor')
   }
 
   const handleUpdateSong = (songId, patch) => {
+    if (!canEditActiveConti) {
+      setSharedNotice('곡 정보 수정은 콘티를 만든 인도자만 할 수 있습니다.')
+      return
+    }
     updateActiveConti((c) => ({
       ...c,
       songs: c.songs.map((s) => (s.id === songId ? { ...s, ...patch } : s)),
@@ -815,6 +858,10 @@ export default function App() {
   }
 
   const handleMoveSong = (fromIdx, toIdx) => {
+    if (!canEditActiveConti) {
+      setSharedNotice('곡 순서 변경은 콘티를 만든 인도자만 할 수 있습니다.')
+      return
+    }
     updateActiveConti(
       (c) => {
         if (toIdx < 0 || toIdx >= c.songs.length) return c
@@ -828,6 +875,10 @@ export default function App() {
   }
 
   const handleDeleteSong = (songId) => {
+    if (!canEditActiveConti) {
+      setSharedNotice('노래 삭제는 콘티를 만든 인도자만 할 수 있습니다.')
+      return
+    }
     updateActiveConti(
       (c) => ({
         ...c,
@@ -852,8 +903,107 @@ export default function App() {
     setActivePage('editor')
   }
 
+  // Push team member's shared annotations to Supabase via secure RPC (never alters song list!)
+  const pushTeamSharedAnnotations = useCallback(
+    (contiId, songId, sharedLayer, { immediate = false } = {}) => {
+      if (!isSupabaseConfigured || !user?.id || !contiId || !songId) return
+      const key = `${contiId}::${songId}`
+      const execute = async () => {
+        inFlightSavesRef.current += 1
+        setSyncStatus('saving')
+        try {
+          const res = await saveSharedSongAnnotationsToCloud(contiId, songId, sharedLayer)
+          if (res?.ok) {
+            setSyncError('')
+            setSyncStatus('synced')
+          } else if (res?.missingRpc) {
+            setNeedsTeamColumnSql(true)
+            setSyncError(res.error || '팀 공유 노트 저장을 위해 Supabase SQL을 한 번 실행해 주세요.')
+            setSyncStatus('error')
+          } else if (!res?.skipped) {
+            setSyncError(res?.error || '팀 공유 노트 저장에 실패했습니다.')
+            setSyncStatus('error')
+          }
+        } catch (err) {
+          setSyncError(err?.message || '팀 공유 노트 저장 중 오류가 발생했습니다.')
+          setSyncStatus('error')
+        } finally {
+          inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1)
+        }
+      }
+
+      if (sharedNoteTimersRef.current[key]) {
+        clearTimeout(sharedNoteTimersRef.current[key])
+        delete sharedNoteTimersRef.current[key]
+      }
+      if (immediate) {
+        execute()
+      } else {
+        setSyncStatus('saving')
+        sharedNoteTimersRef.current[key] = setTimeout(() => {
+          delete sharedNoteTimersRef.current[key]
+          execute()
+        }, 300)
+      }
+    },
+    [user?.id]
+  )
+
+  const applySongAnnotationsSnapshot = useCallback(
+    (contiId, songId, nextSnapshot, targetLayer, { immediate = false } = {}) => {
+      const targetConti = contisRef.current.find((c) => c.id === contiId)
+      if (!targetConti) return
+
+      // Personal layer ALWAYS stays private on this device (never uploaded to Supabase!)
+      if (targetLayer === 'personal') {
+        savePersonalAnnotationsForSong(contiId, songId, nextSnapshot.personal)
+        const nextContis = contisRef.current.map((c) =>
+          c.id === contiId
+            ? {
+                ...c,
+                songs: c.songs.map((s) => (s.id === songId ? { ...s, annotations: nextSnapshot } : s)),
+              }
+            : c
+        )
+        contisRef.current = nextContis
+        saveContisToLocal(nextContis)
+        setContis(nextContis)
+        return
+      }
+
+      // Shared layer: visible to the whole worship team!
+      if (isContiOwner(targetConti)) {
+        updateActiveConti(
+          (c) => ({
+            ...c,
+            songs: c.songs.map((s) => (s.id === songId ? { ...s, annotations: nextSnapshot } : s)),
+          }),
+          { immediate }
+        )
+      } else {
+        // Approved team member on another leader's shared conti: update locally & sync via secure RPC!
+        lastLocalEditAtRef.current = Date.now()
+        const nowIso = new Date().toISOString()
+        const nextContis = contisRef.current.map((c) =>
+          c.id === contiId
+            ? {
+                ...c,
+                updatedAt: nowIso,
+                songs: c.songs.map((s) => (s.id === songId ? { ...s, annotations: nextSnapshot } : s)),
+              }
+            : c
+        )
+        contisRef.current = nextContis
+        saveContisToLocal(nextContis)
+        setContis(nextContis)
+        pushTeamSharedAnnotations(contiId, songId, nextSnapshot.shared, { immediate })
+      }
+    },
+    [isContiOwner, updateActiveConti, pushTeamSharedAnnotations]
+  )
+
   const mutateSongAnnotations = useCallback(
-    (songId, mutator) => {
+    (songId, targetLayer, mutator, { immediate = false } = {}) => {
       if (!songId || !activeConti) return
       const target = activeConti.songs.find((s) => s.id === songId)
       if (!target) return
@@ -865,21 +1015,35 @@ export default function App() {
         const entry = h[songId] || { past: [], future: [] }
         return {
           ...h,
-          [songId]: { past: [...entry.past.slice(-29), prevSnapshot], future: [] },
+          [songId]: {
+            past: [...entry.past.slice(-29), { snapshot: prevSnapshot, layer: targetLayer }],
+            future: [],
+          },
         }
       })
 
-      updateActiveConti((c) => ({
-        ...c,
-        songs: c.songs.map((s) => (s.id === songId ? { ...s, annotations: nextSnapshot } : s)),
-      }))
+      applySongAnnotationsSnapshot(activeConti.id, songId, nextSnapshot, targetLayer, { immediate })
     },
-    [activeConti, updateActiveConti]
+    [activeConti, applySongAnnotationsSnapshot]
+  )
+
+  const handleViewerUpdateSharedAnnotations = useCallback(
+    (songId, nextSharedLayer, { immediate = false } = {}) => {
+      if (!activeConti || !songId) return
+      const target = activeConti.songs.find((s) => s.id === songId)
+      if (!target) return
+      const nextSnapshot = {
+        shared: nextSharedLayer,
+        personal: cloneAnnotations(target.annotations).personal,
+      }
+      applySongAnnotationsSnapshot(activeConti.id, songId, nextSnapshot, 'shared', { immediate })
+    },
+    [activeConti, applySongAnnotationsSnapshot]
   )
 
   const handleAddStroke = useCallback(
     (songId, layer, stroke) => {
-      mutateSongAnnotations(songId, (ann) => {
+      mutateSongAnnotations(songId, layer, (ann) => {
         ann[layer] = ann[layer] || emptyLayer()
         ann[layer].strokes.push(stroke)
         return ann
@@ -890,22 +1054,32 @@ export default function App() {
 
   const handleAddStamp = useCallback(
     (songId, layer, stamp) => {
-      mutateSongAnnotations(songId, (ann) => {
-        ann[layer] = ann[layer] || emptyLayer()
-        ann[layer].stamps.push(stamp)
-        return ann
-      })
+      mutateSongAnnotations(
+        songId,
+        layer,
+        (ann) => {
+          ann[layer] = ann[layer] || emptyLayer()
+          ann[layer].stamps.push(stamp)
+          return ann
+        },
+        { immediate: true }
+      )
     },
     [mutateSongAnnotations]
   )
 
   const handleAddText = useCallback(
     (songId, layer, textNote) => {
-      mutateSongAnnotations(songId, (ann) => {
-        ann[layer] = ann[layer] || emptyLayer()
-        ann[layer].texts.push(textNote)
-        return ann
-      })
+      mutateSongAnnotations(
+        songId,
+        layer,
+        (ann) => {
+          ann[layer] = ann[layer] || emptyLayer()
+          ann[layer].texts.push(textNote)
+          return ann
+        },
+        { immediate: true }
+      )
     },
     [mutateSongAnnotations]
   )
@@ -923,7 +1097,7 @@ export default function App() {
         nextLayer.texts.length !== layerData.texts.length
 
       if (!changed) return
-      mutateSongAnnotations(songId, (ann) => {
+      mutateSongAnnotations(songId, layer, (ann) => {
         ann[layer] = nextLayer
         return ann
       })
@@ -932,55 +1106,58 @@ export default function App() {
   )
 
   const handleUndo = useCallback(() => {
-    if (!activeSong) return
+    if (!activeSong || !activeConti) return
     const entry = historyMap[activeSong.id]
     if (!entry || entry.past.length === 0) return
 
-    const previous = entry.past[entry.past.length - 1]
+    const prevItem = entry.past[entry.past.length - 1]
+    const previous = prevItem?.snapshot || prevItem
+    const layer = prevItem?.layer || activeLayer
     const current = cloneAnnotations(activeSong.annotations)
 
     setHistoryMap((h) => ({
       ...h,
       [activeSong.id]: {
         past: entry.past.slice(0, -1),
-        future: [current, ...entry.future.slice(0, 29)],
+        future: [{ snapshot: current, layer }, ...entry.future.slice(0, 29)],
       },
     }))
 
-    updateActiveConti((c) => ({
-      ...c,
-      songs: c.songs.map((s) => (s.id === activeSong.id ? { ...s, annotations: previous } : s)),
-    }))
-  }, [activeSong, historyMap, updateActiveConti])
+    applySongAnnotationsSnapshot(activeConti.id, activeSong.id, previous, layer, { immediate: true })
+  }, [activeSong, activeConti, activeLayer, historyMap, applySongAnnotationsSnapshot])
 
   const handleRedo = useCallback(() => {
-    if (!activeSong) return
+    if (!activeSong || !activeConti) return
     const entry = historyMap[activeSong.id]
     if (!entry || entry.future.length === 0) return
 
-    const next = entry.future[0]
+    const nextItem = entry.future[0]
+    const next = nextItem?.snapshot || nextItem
+    const layer = nextItem?.layer || activeLayer
     const current = cloneAnnotations(activeSong.annotations)
 
     setHistoryMap((h) => ({
       ...h,
       [activeSong.id]: {
-        past: [...entry.past.slice(-29), current],
+        past: [...entry.past.slice(-29), { snapshot: current, layer }],
         future: entry.future.slice(1),
       },
     }))
 
-    updateActiveConti((c) => ({
-      ...c,
-      songs: c.songs.map((s) => (s.id === activeSong.id ? { ...s, annotations: next } : s)),
-    }))
-  }, [activeSong, historyMap, updateActiveConti])
+    applySongAnnotationsSnapshot(activeConti.id, activeSong.id, next, layer, { immediate: true })
+  }, [activeSong, activeConti, activeLayer, historyMap, applySongAnnotationsSnapshot])
 
   const handleClearLayer = () => {
     if (!activeSong) return
-    mutateSongAnnotations(activeSong.id, (ann) => {
-      ann[activeLayer] = emptyLayer()
-      return ann
-    })
+    mutateSongAnnotations(
+      activeSong.id,
+      activeLayer,
+      (ann) => {
+        ann[activeLayer] = emptyLayer()
+        return ann
+      },
+      { immediate: true }
+    )
   }
 
   const goPrevSong = useCallback(() => {
@@ -1049,6 +1226,7 @@ export default function App() {
           onOpenAuthModal={() => setTeamModalOpen(true)}
           onGoHome={goHome}
           onBackToEditor={backToEditor}
+          onUpdateSharedAnnotations={handleViewerUpdateSharedAnnotations}
         />
         <TeamAuthModal
           isOpen={teamModalOpen}
@@ -1203,7 +1381,7 @@ export default function App() {
           onToggleStageDark={() => setStageDark((d) => !d)}
           onOpenEditor={() => setActivePage('editor')}
           onOpenViewer={openPreviewViewer}
-          onOpenSearch={() => setSearchModalOpen(true)}
+          onOpenSearch={handleOpenSearchModal}
           onOpenLyricsPpt={() => setLyricsPptModalOpen(true)}
           onOpenShare={() => setShareModalOpen(true)}
           onOpenPrint={() => setPrintModalOpen(true)}
@@ -1526,7 +1704,7 @@ export default function App() {
           onUpdateSong={handleUpdateSong}
           onMoveSong={handleMoveSong}
           onDeleteSong={handleDeleteSong}
-          onOpenSearchModal={() => setSearchModalOpen(true)}
+          onOpenSearchModal={handleOpenSearchModal}
           isOpenMobile={sidebarOpenMobile}
           onCloseMobile={() => setSidebarOpenMobile(false)}
         />
@@ -1542,8 +1720,8 @@ export default function App() {
                 <strong>{activeConti.title}</strong>
               </div>
               <div className="stage-quick-controls">
-                {!(user?.id && activeConti.ownerId && activeConti.ownerId !== user.id) &&
-                  (teams.length > 0 ? (
+                {canEditActiveConti ? (
+                  teams.length > 0 ? (
                     <label
                       className={`stage-team-pill ${activeConti.teamId ? 'is-shared' : ''}`}
                       title="이 콘티를 공유할 찬양팀 선택"
@@ -1572,7 +1750,13 @@ export default function App() {
                       <Users size={13} />
                       <span>찬양팀 연결 · 공유</span>
                     </button>
-                  ))}
+                  )
+                ) : (
+                  <span className="stage-shared-readonly-pill">
+                    <Users size={12} />
+                    <span>팀 공유 콘티 · 노트 작성 가능</span>
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -1609,55 +1793,67 @@ export default function App() {
               </div>
 
               <div className="stage-quick-controls">
-                {!(user?.id && activeConti?.ownerId && activeConti.ownerId !== user.id) &&
-                  teams.length > 0 && (
-                    <label
-                      className={`stage-team-pill ${activeConti?.teamId ? 'is-shared' : ''}`}
-                      title="이 콘티를 실시간으로 공유할 찬양팀을 선택합니다"
-                    >
-                      <Users size={12} />
-                      <select
-                        id="editor-conti-team-select"
-                        value={activeConti?.teamId || ''}
-                        onChange={(e) =>
-                          activeConti?.id && handleChangeContiTeam(activeConti.id, e.target.value || null)
-                        }
-                        aria-label="이 콘티를 공유할 찬양팀 선택"
-                      >
-                        <option value="">나만 보기</option>
-                        {teams.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                <button
-                  id="btn-toggle-songform"
-                  type="button"
-                  className={`stage-songform-trigger ${songFormPanelOpen ? 'open' : ''} ${
-                    activeSong.arrangement ? 'has-form' : ''
-                  }`}
-                  onClick={() => setSongFormPanelOpen((v) => !v)}
-                  title="곡 송폼(진행 순서) 원탭 입력 · 편집"
-                >
-                  <ListMusic size={13} />
-                  <span>{activeSong.arrangement ? '송폼 ✓' : '송폼'}</span>
-                </button>
-                {(activeSong.sheetType === 'image' || activeSong.sheetType === 'smart-image') && (
-                  <button
-                    id="btn-toggle-remaster"
-                    type="button"
-                    className={`stage-remaster-trigger ${remasterPanelOpen ? 'open' : ''}`}
-                    onClick={() => setRemasterPanelOpen((v) => !v)}
-                    title="가져온 악보 깔끔 보정"
+                {!canEditActiveConti && (
+                  <span
+                    id="badge-team-member-mode"
+                    className="stage-shared-readonly-pill"
+                    title="곡 추가·삭제는 콘티 작성자만 가능하며, 하단 도구로 팀 공유/나만 보기 노트를 남길 수 있습니다"
                   >
-                    <Sparkles size={13} />
-                    <span>악보 다듬기</span>
+                    <Users size={12} />
+                    <span>팀 공유 · 노트 가능</span>
+                  </span>
+                )}
+                {canEditActiveConti && teams.length > 0 && (
+                  <label
+                    className={`stage-team-pill ${activeConti?.teamId ? 'is-shared' : ''}`}
+                    title="이 콘티를 실시간으로 공유할 찬양팀을 선택합니다"
+                  >
+                    <Users size={12} />
+                    <select
+                      id="editor-conti-team-select"
+                      value={activeConti?.teamId || ''}
+                      onChange={(e) =>
+                        activeConti?.id && handleChangeContiTeam(activeConti.id, e.target.value || null)
+                      }
+                      aria-label="이 콘티를 공유할 찬양팀 선택"
+                    >
+                      <option value="">나만 보기</option>
+                      {teams.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {canEditActiveConti && (
+                  <button
+                    id="btn-toggle-songform"
+                    type="button"
+                    className={`stage-songform-trigger ${songFormPanelOpen ? 'open' : ''} ${
+                      activeSong.arrangement ? 'has-form' : ''
+                    }`}
+                    onClick={() => setSongFormPanelOpen((v) => !v)}
+                    title="곡 송폼(진행 순서) 원탭 입력 · 편집"
+                  >
+                    <ListMusic size={13} />
+                    <span>{activeSong.arrangement ? '송폼 ✓' : '송폼'}</span>
                   </button>
                 )}
-                {activeSong.sheetType === 'chordchart' && (
+                {canEditActiveConti &&
+                  (activeSong.sheetType === 'image' || activeSong.sheetType === 'smart-image') && (
+                    <button
+                      id="btn-toggle-remaster"
+                      type="button"
+                      className={`stage-remaster-trigger ${remasterPanelOpen ? 'open' : ''}`}
+                      onClick={() => setRemasterPanelOpen((v) => !v)}
+                      title="가져온 악보 깔끔 보정"
+                    >
+                      <Sparkles size={13} />
+                      <span>악보 다듬기</span>
+                    </button>
+                  )}
+                {canEditActiveConti && activeSong.sheetType === 'chordchart' && (
                   <button
                     id="btn-edit-chordchart-text"
                     type="button"
@@ -1669,19 +1865,26 @@ export default function App() {
                     <span>가사·코드 수정</span>
                   </button>
                 )}
-                <label className="stage-key-pill">
-                  <span>Key</span>
-                  <select
-                    value={activeSong.key}
-                    onChange={(e) => handleUpdateSong(activeSong.id, { key: e.target.value })}
-                  >
-                    {MUSICAL_KEYS.map((k) => (
-                      <option key={k} value={k}>
-                        {k}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {canEditActiveConti ? (
+                  <label className="stage-key-pill">
+                    <span>Key</span>
+                    <select
+                      value={activeSong.key}
+                      onChange={(e) => handleUpdateSong(activeSong.id, { key: e.target.value })}
+                    >
+                      {MUSICAL_KEYS.map((k) => (
+                        <option key={k} value={k}>
+                          {k}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <span className="stage-key-pill readonly">
+                    <span>Key</span>
+                    <strong>{activeSong.key}</strong>
+                  </span>
+                )}
                 {isSupabaseConfigured && user && (
                   <button
                     id="btn-editor-live-sync"
@@ -1829,12 +2032,22 @@ export default function App() {
           <div className={`stage-scroll-area frame-${displayMode}`}>
             {!activeSong ? (
               <div className="empty-stage-card">
-                <h2>콘티에 첫 번째 찬양을 추가해 보세요</h2>
-                <p>검색엔진으로 악보 이미지를 찾아 클릭 한 번으로 A4 규격에 넣을 수 있습니다.</p>
-                <button type="button" className="btn-primary" onClick={() => setSearchModalOpen(true)}>
-                  <Plus size={16} />
-                  <span>검색엔진으로 악보 추가</span>
-                </button>
+                <h2>
+                  {canEditActiveConti
+                    ? '콘티에 첫 번째 찬양을 추가해 보세요'
+                    : '아직 등록된 악보가 없습니다'}
+                </h2>
+                <p>
+                  {canEditActiveConti
+                    ? '검색엔진으로 악보 이미지를 찾아 클릭 한 번으로 A4 규격에 넣을 수 있습니다.'
+                    : '콘티를 만든 인도자가 악보를 추가하면 실시간으로 표시됩니다.'}
+                </p>
+                {canEditActiveConti && (
+                  <button type="button" className="btn-primary" onClick={handleOpenSearchModal}>
+                    <Plus size={16} />
+                    <span>검색엔진으로 악보 추가</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div
@@ -1866,6 +2079,8 @@ export default function App() {
                     <AnnotationCanvas
                       annotations={activeSong.annotations}
                       activeLayer={activeLayer}
+                      canWriteShared
+                      onChangeActiveLayer={setActiveLayer}
                       showShared={showShared}
                       showPersonal={showPersonal}
                       tool={tool}
@@ -1895,6 +2110,8 @@ export default function App() {
                       <AnnotationCanvas
                         annotations={nextSong.annotations}
                         activeLayer={activeLayer}
+                        canWriteShared
+                        onChangeActiveLayer={setActiveLayer}
                         showShared={showShared}
                         showPersonal={showPersonal}
                         tool={tool}
@@ -1931,6 +2148,7 @@ export default function App() {
               setActiveStamp={setActiveStamp}
               activeLayer={activeLayer}
               setActiveLayer={setActiveLayer}
+              canWriteShared
               showShared={showShared}
               setShowShared={setShowShared}
               showPersonal={showPersonal}
@@ -1954,7 +2172,7 @@ export default function App() {
         isDrawingActive={tool !== 'view'}
         onGoHome={goHome}
         onOpenConti={() => setSidebarOpenMobile(true)}
-        onOpenSearch={() => setSearchModalOpen(true)}
+        onOpenSearch={handleOpenSearchModal}
         onTogglePencil={() => setTool((t) => (t === 'view' ? 'pen' : 'view'))}
         onOpenShare={() => setShareModalOpen(true)}
       />

@@ -6,6 +6,7 @@ import {
   Hand,
   Highlighter,
   Layers,
+  Lock,
   PenTool,
   Redo2,
   ShieldCheck,
@@ -13,6 +14,7 @@ import {
   Trash2,
   Type,
   Undo2,
+  Users,
 } from 'lucide-react'
 
 const PEN_COLORS = [
@@ -65,6 +67,7 @@ export default function PencilToolbar({
   setActiveStamp,
   activeLayer,
   setActiveLayer,
+  canWriteShared = true,
   showShared,
   setShowShared,
   showPersonal,
@@ -115,7 +118,6 @@ export default function PencilToolbar({
     if (!palmRejection || tool === 'view') return
     const shield = pencilShieldRef?.current
     if (shield && (shield.active || Date.now() - (shield.lastUpAt || 0) < 420)) {
-      // Allow Apple Pencil taps on toolbar buttons, block stray palm clicks right after a stroke
       if (e.pointerType === 'touch' || (e.nativeEvent && e.nativeEvent.pointerType === 'touch')) {
         e.preventDefault()
         e.stopPropagation()
@@ -131,6 +133,13 @@ export default function PencilToolbar({
       }
       return next
     })
+  }
+
+  const selectLayer = (nextLayer) => {
+    if (nextLayer === 'shared' && !canWriteShared) return
+    setActiveLayer?.(nextLayer)
+    if (nextLayer === 'shared' && !showShared) setShowShared?.(true)
+    if (nextLayer === 'personal' && !showPersonal) setShowPersonal?.(true)
   }
 
   return (
@@ -178,6 +187,9 @@ export default function PencilToolbar({
               </div>
             </>
           )}
+          <span className={`subbar-scope-badge ${activeLayer === 'shared' ? 'is-shared' : 'is-personal'}`}>
+            {activeLayer === 'shared' ? '👥 팀 전체 공유 노트로 기록' : '🔒 나만 보는 노트로 기록'}
+          </span>
           {palmRejection && (
             <span className="subbar-palm-badge">손바닥·텍스트 선택 차단됨</span>
           )}
@@ -200,8 +212,8 @@ export default function PencilToolbar({
               />
             ))}
           </div>
-          <span className="subbar-hint">
-            {palmRejection ? '손바닥·텍스트 선택 차단됨' : '악보 음표가 가려지지 않는 투명 잉크'}
+          <span className={`subbar-scope-badge ${activeLayer === 'shared' ? 'is-shared' : 'is-personal'}`}>
+            {activeLayer === 'shared' ? '👥 팀 전체 공유' : '🔒 나만 보기'}
           </span>
         </div>
       )}
@@ -223,32 +235,15 @@ export default function PencilToolbar({
 
       {showLayerMenu && (
         <div className="pencil-subbar layer-subbar">
-          <div className="layer-switch-group">
-            <span className="subbar-label">필기 저장 레이어:</span>
-            <button
-              type="button"
-              className={`layer-pill ${activeLayer === 'shared' ? 'active' : ''}`}
-              onClick={() => setActiveLayer('shared')}
-            >
-              인도자 공유 표시
-            </button>
-            <button
-              type="button"
-              className={`layer-pill ${activeLayer === 'personal' ? 'active' : ''}`}
-              onClick={() => setActiveLayer('personal')}
-            >
-              내 개인 필기
-            </button>
-          </div>
-          <span className="subbar-divider" />
           <div className="layer-vis-group">
+            <span className="subbar-label">악보에 표시할 노트:</span>
             <button
               type="button"
               className={`vis-toggle ${showShared ? 'on' : ''}`}
               onClick={() => setShowShared((v) => !v)}
             >
               {showShared ? <Eye size={14} /> : <EyeOff size={14} />}
-              <span>공유 표시</span>
+              <span>팀 공유 노트</span>
             </button>
             <button
               type="button"
@@ -256,7 +251,7 @@ export default function PencilToolbar({
               onClick={() => setShowPersonal((v) => !v)}
             >
               {showPersonal ? <Eye size={14} /> : <EyeOff size={14} />}
-              <span>개인 필기</span>
+              <span>나만 보는 노트</span>
             </button>
           </div>
         </div>
@@ -285,6 +280,35 @@ export default function PencilToolbar({
 
         <span className="dock-divider" />
 
+        {/* Always-Visible 1-Tap Note Scope Switch: Team Shared vs Personal Only */}
+        <div className="dock-scope-switch" role="group" aria-label="노트 공개 범위 선택">
+          <button
+            id="btn-layer-shared"
+            type="button"
+            disabled={!canWriteShared}
+            className={`dock-scope-btn is-shared ${activeLayer === 'shared' ? 'active' : ''}`}
+            onClick={() => selectLayer('shared')}
+            title={
+              canWriteShared
+                ? '이 악보에 적는 필기·메모를 찬양팀 모두에게 실시간 공유합니다'
+                : '팀 공유 노트는 팀원/인도자 권한으로 열람 시 사용할 수 있습니다'
+            }
+          >
+            <Users size={13} />
+            <span>팀 공유</span>
+          </button>
+          <button
+            id="btn-layer-personal"
+            type="button"
+            className={`dock-scope-btn is-personal ${activeLayer === 'personal' ? 'active' : ''}`}
+            onClick={() => selectLayer('personal')}
+            title="내 기기에서만 보이는 개인 노트로 저장합니다 (다른 팀원에게 보이지 않음)"
+          >
+            <Lock size={13} />
+            <span>나만 보기</span>
+          </button>
+        </div>
+
         {/* Palm Rejection / Apple Pencil Only Mode */}
         <button
           id="toggle-palm-rejection"
@@ -298,16 +322,16 @@ export default function PencilToolbar({
           {lastPointerType === 'pen' && <em className="pencil-detected-dot" title="Apple Pencil 감지됨" />}
         </button>
 
-        {/* Layer Switcher Button */}
+        {/* Layer Visibility Toggle Button */}
         <button
           id="toggle-layer-menu"
           type="button"
           className={`dock-pill ${showLayerMenu ? 'active-amber' : ''}`}
           onClick={() => setShowLayerMenu((v) => !v)}
-          title="공유 표시 레이어와 개인 필기 레이어를 전환합니다"
+          title="팀 공유 노트 / 나만 보는 노트 표시 여부를 켜거나 끕니다"
         >
           <Layers size={16} />
-          <span>{activeLayer === 'shared' ? '공유 표시' : '개인 필기'}</span>
+          <span>보기 설정</span>
         </button>
 
         <span className="dock-divider" />
@@ -338,8 +362,8 @@ export default function PencilToolbar({
             type="button"
             className="dock-icon-btn danger"
             onClick={onClearLayer}
-            title="현재 레이어 필기 모두 지우기"
-            aria-label="현재 페이지 필기 지우기"
+            title={activeLayer === 'shared' ? '팀 공유 노트 모두 지우기' : '내 개인 노트 모두 지우기'}
+            aria-label="현재 레이어 필기 지우기"
           >
             <Trash2 size={17} />
           </button>

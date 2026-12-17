@@ -78,6 +78,8 @@ function drawStrokeOnCtx(ctx, stroke, width, height) {
 export default function AnnotationCanvas({
   annotations,
   activeLayer = 'shared',
+  canWriteShared = true,
+  onChangeActiveLayer,
   showShared = true,
   showPersonal = true,
   tool = 'view',
@@ -424,17 +426,40 @@ export default function AnnotationCanvas({
         </div>
       ))}
 
-      {/* Inline Text Input when placing a new text note */}
+      {/* Inline Text Input when placing a new text note (with 1-tap Shared vs Personal switch) */}
       {textDraft && !readOnly && (
         <div
           className="sheet-text-editor-wrap"
-          style={{ left: `${Math.min(72, textDraft.x * 100)}%`, top: `${textDraft.y * 100}%` }}
+          style={{ left: `${Math.min(68, textDraft.x * 100)}%`, top: `${textDraft.y * 100}%` }}
           onPointerDown={(e) => e.stopPropagation()}
         >
+          <div className="sheet-text-scope-row">
+            <button
+              type="button"
+              className={`sheet-text-scope-btn is-shared ${activeLayer === 'shared' ? 'active' : ''}`}
+              disabled={!canWriteShared}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onChangeActiveLayer?.('shared')}
+            >
+              👥 팀 공유
+            </button>
+            <button
+              type="button"
+              className={`sheet-text-scope-btn is-personal ${activeLayer === 'personal' ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onChangeActiveLayer?.('personal')}
+            >
+              🔒 나만 보기
+            </button>
+          </div>
           <input
             type="text"
             className="sheet-text-editor-input"
-            placeholder="메모 입력 후 Enter..."
+            placeholder={
+              activeLayer === 'shared'
+                ? '팀 모두에게 공유할 메모 입력 후 Enter...'
+                : '나만 볼 개인 메모 입력 후 Enter...'
+            }
             value={textDraft.value}
             autoFocus
             onChange={(e) => setTextDraft({ ...textDraft, value: e.target.value })}

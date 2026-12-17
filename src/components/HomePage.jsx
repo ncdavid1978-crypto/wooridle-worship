@@ -520,14 +520,14 @@ export default function HomePage({
                         )}
                       </div>
 
-                      <div className="home-conti-footer has-delete">
+                      <div className={`home-conti-footer ${isReadOnlyTeamConti ? '' : 'has-delete'}`}>
                         <button
                           type="button"
                           className="home-conti-action primary"
                           onClick={() => onSelectContiAndOpen(conti.id, 'editor')}
                         >
                           <PenTool size={13} />
-                          <span>편집</span>
+                          <span>{isReadOnlyTeamConti ? '노트 · 열기' : '편집'}</span>
                         </button>
                         <button
                           type="button"
@@ -537,16 +537,18 @@ export default function HomePage({
                           <Eye size={13} />
                           <span>뷰어</span>
                         </button>
-                        <button
-                          type="button"
-                          className="home-conti-action danger"
-                          onClick={() => onDeleteConti(conti.id)}
-                          title="이 콘티 삭제"
-                          aria-label={`${conti.title} 삭제`}
-                        >
-                          <Trash2 size={13} />
-                          <span>삭제</span>
-                        </button>
+                        {!isReadOnlyTeamConti && (
+                          <button
+                            type="button"
+                            className="home-conti-action danger"
+                            onClick={() => onDeleteConti(conti.id)}
+                            title="이 콘티 삭제"
+                            aria-label={`${conti.title} 삭제`}
+                          >
+                            <Trash2 size={13} />
+                            <span>삭제</span>
+                          </button>
+                        )}
                       </div>
                     </article>
                   )

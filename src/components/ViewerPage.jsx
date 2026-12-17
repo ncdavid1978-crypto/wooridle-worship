@@ -50,6 +50,7 @@ import {
   startScreenWakeLock,
   subscribeFullscreenChange,
 } from '../utils/fullscreen'
+import { saveSharedLinkAnnotationsToCloud } from '../utils/storage'
 
 function emptyLayer() {
   return { strokes: [], stamps: [], texts: [] }
@@ -64,6 +65,7 @@ export default function ViewerPage({
   onOpenAuthModal,
   onGoHome,
   onBackToEditor,
+  onUpdateSharedAnnotations,
 }) {
   // Access Control & Loading State (when viewing a shared link ?view=<id>)
   const [loading, setLoading] = useState(Boolean(shareId))
@@ -84,7 +86,8 @@ export default function ViewerPage({
   const canUseNativeFullscreen = isNativeFullscreenSupported()
   const runningStandalone = isStandalonePwa()
 
-  // Layer Visibility & Musician's Own Personal Apple Pencil Notes (Read-only on Leader's Layer)
+  // Layer Visibility & Shared/Personal Note Scope (Team Members can choose Team Shared vs Personal Only!)
+  const [activeLayer, setActiveLayer] = useState('shared')
   const [showLeaderMarks, setShowLeaderMarks] = useState(true)
   const [showPersonalMarks, setShowPersonalMarks] = useState(true)
   const [pencilOpen, setPencilOpen] = useState(false)
@@ -96,7 +99,10 @@ export default function ViewerPage({
   const [palmRejection, setPalmRejection] = useState(false)
   const [lastPointerType, setLastPointerType] = useState('')
   const [personalNotesMap, setPersonalNotesMap] = useState({})
-  const [personalHistory, setPersonalHistory] = useState({})
+  const [layerHistory, setLayerHistory] = useState({})
+  const [sharedNoteStatus, setSharedNoteStatus] = useState('')
+  const lastSharedWriteAtRef = useRef(0)
+  const sharedSaveTimersRef = useRef({})
 
   // Print Modal
   const [printModalOpen, setPrintModalOpen] = useState(false)
@@ -143,7 +149,7 @@ export default function ViewerPage({
     }
   }, [shareId, user?.id, loadShare])
 
-  // Silently keep shared conti live-updated whenever leader adds/edits sheets (focus/visibility + 10s poll)
+  // Silently keep shared conti live-updated whenever leader or team members add/edit sheets or shared notes
   useEffect(() => {
     if (!shareId || !shareState?.authorized) return
     let disposed = false
@@ -151,11 +157,14 @@ export default function ViewerPage({
 
     const silentRefresh = () => {
       if (disposed || inFlight || document.visibilityState !== 'visible') return
+      if (Date.now() - lastSharedWriteAtRef.current < 2000) return
       inFlight = true
+      const pullStartedAt = Date.now()
       const effectivePin = getRememberedSharePin(shareId)
       fetchViewerShare(shareId, effectivePin)
         .then((fresh) => {
           if (disposed || !fresh?.authorized || !fresh?.conti) return
+          if (pullStartedAt < lastSharedWriteAtRef.current) return
           setShareState((prev) => {
             if (!prev?.conti) return fresh
             try {
@@ -189,6 +198,7 @@ export default function ViewerPage({
 
   const activeConti = shareId ? shareState?.conti || null : previewConti
   const scopeKey = shareId ? `share-${shareId}` : `preview-${previewConti?.id || 'local'}`
+  const canWriteShared = Boolean(shareId ? shareState?.authorized : onUpdateSharedAnnotations)
 
   // Load musician's per-device personal notes for this conti
   useEffect(() => {
@@ -218,62 +228,151 @@ export default function ViewerPage({
     [personalNotesMap]
   )
 
-  const mutatePersonalNotes = useCallback(
-    (songId, mutator) => {
-      const song = songs.find((s) => s.id === songId)
-      const current = JSON.parse(
-        JSON.stringify(personalNotesMap[songId] || song?.annotations?.personal || emptyLayer())
-      )
-      const next = mutator(JSON.parse(JSON.stringify(current)))
+  const commitSharedLayerToCloud = useCallback(
+    (songId, nextShared, { immediate = false } = {}) => {
+      lastSharedWriteAtRef.current = Date.now()
+      if (!shareId) {
+        onUpdateSharedAnnotations?.(songId, nextShared, { immediate })
+        return
+      }
 
-      setPersonalHistory((h) => {
-        const entry = h[songId] || { past: [], future: [] }
+      // Optimistic local update on shared link state
+      setShareState((prev) => {
+        if (!prev?.conti?.songs) return prev
         return {
-          ...h,
-          [songId]: { past: [...entry.past.slice(-24), current], future: [] },
+          ...prev,
+          conti: {
+            ...prev.conti,
+            songs: prev.conti.songs.map((s) =>
+              s.id === songId
+                ? {
+                    ...s,
+                    annotations: {
+                      shared: nextShared,
+                      personal: s.annotations?.personal || emptyLayer(),
+                    },
+                  }
+                : s
+            ),
+          },
         }
       })
 
-      setPersonalNotesMap((prev) => ({
-        ...prev,
-        [songId]: next,
-      }))
+      const pushNow = () => {
+        const effectivePin = getRememberedSharePin(shareId)
+        setSharedNoteStatus('팀 공유 노트 저장 중...')
+        saveSharedLinkAnnotationsToCloud(shareId, songId, nextShared, effectivePin)
+          .then((res) => {
+            if (res?.ok) {
+              setSharedNoteStatus('팀 모두에게 공유됨 ✓')
+              setTimeout(() => setSharedNoteStatus(''), 2200)
+            } else if (res?.error) {
+              setSharedNoteStatus(res.error)
+            }
+          })
+          .catch(() => {
+            setSharedNoteStatus('공유 노트 저장 중 오류가 발생했습니다.')
+          })
+      }
+
+      if (sharedSaveTimersRef.current[songId]) {
+        clearTimeout(sharedSaveTimersRef.current[songId])
+        delete sharedSaveTimersRef.current[songId]
+      }
+      if (immediate) {
+        pushNow()
+      } else {
+        sharedSaveTimersRef.current[songId] = setTimeout(() => {
+          delete sharedSaveTimersRef.current[songId]
+          pushNow()
+        }, 300)
+      }
     },
-    [songs, personalNotesMap]
+    [shareId, onUpdateSharedAnnotations]
   )
 
-  const handleUndoPersonal = () => {
+  const mutateLayerNotes = useCallback(
+    (songId, targetLayer, mutator, { immediate = false } = {}) => {
+      const layerKey = targetLayer === 'shared' && canWriteShared ? 'shared' : 'personal'
+      const song = songs.find((s) => s.id === songId)
+      const current = JSON.parse(
+        JSON.stringify(
+          layerKey === 'shared'
+            ? song?.annotations?.shared || emptyLayer()
+            : personalNotesMap[songId] || song?.annotations?.personal || emptyLayer()
+        )
+      )
+      const next = mutator(JSON.parse(JSON.stringify(current)))
+      const histKey = `${songId}::${layerKey}`
+
+      setLayerHistory((h) => {
+        const entry = h[histKey] || { past: [], future: [] }
+        return {
+          ...h,
+          [histKey]: { past: [...entry.past.slice(-24), current], future: [] },
+        }
+      })
+
+      if (layerKey === 'shared') {
+        commitSharedLayerToCloud(songId, next, { immediate })
+      } else {
+        setPersonalNotesMap((prev) => ({
+          ...prev,
+          [songId]: next,
+        }))
+      }
+    },
+    [songs, personalNotesMap, canWriteShared, commitSharedLayerToCloud]
+  )
+
+  const activeHistKey = currentSong ? `${currentSong.id}::${activeLayer}` : ''
+
+  const handleUndoLayer = () => {
     if (!currentSong) return
-    const entry = personalHistory[currentSong.id]
+    const entry = layerHistory[activeHistKey]
     if (!entry?.past?.length) return
     const previous = entry.past[entry.past.length - 1]
-    const current = personalNotesMap[currentSong.id] || currentSong.annotations?.personal || emptyLayer()
+    const current =
+      activeLayer === 'shared'
+        ? currentSong.annotations?.shared || emptyLayer()
+        : personalNotesMap[currentSong.id] || currentSong.annotations?.personal || emptyLayer()
 
-    setPersonalHistory((h) => ({
+    setLayerHistory((h) => ({
       ...h,
-      [currentSong.id]: {
+      [activeHistKey]: {
         past: entry.past.slice(0, -1),
         future: [current, ...entry.future.slice(0, 24)],
       },
     }))
-    setPersonalNotesMap((prev) => ({ ...prev, [currentSong.id]: previous }))
+    if (activeLayer === 'shared' && canWriteShared) {
+      commitSharedLayerToCloud(currentSong.id, previous, { immediate: true })
+    } else {
+      setPersonalNotesMap((prev) => ({ ...prev, [currentSong.id]: previous }))
+    }
   }
 
-  const handleRedoPersonal = () => {
+  const handleRedoLayer = () => {
     if (!currentSong) return
-    const entry = personalHistory[currentSong.id]
+    const entry = layerHistory[activeHistKey]
     if (!entry?.future?.length) return
     const next = entry.future[0]
-    const current = personalNotesMap[currentSong.id] || currentSong.annotations?.personal || emptyLayer()
+    const current =
+      activeLayer === 'shared'
+        ? currentSong.annotations?.shared || emptyLayer()
+        : personalNotesMap[currentSong.id] || currentSong.annotations?.personal || emptyLayer()
 
-    setPersonalHistory((h) => ({
+    setLayerHistory((h) => ({
       ...h,
-      [currentSong.id]: {
+      [activeHistKey]: {
         past: [...entry.past.slice(-24), current],
         future: entry.future.slice(1),
       },
     }))
-    setPersonalNotesMap((prev) => ({ ...prev, [currentSong.id]: next }))
+    if (activeLayer === 'shared' && canWriteShared) {
+      commitSharedLayerToCloud(currentSong.id, next, { immediate: true })
+    } else {
+      setPersonalNotesMap((prev) => ({ ...prev, [currentSong.id]: next }))
+    }
   }
 
   const goPrev = useCallback(() => setActiveSongIdx((i) => Math.max(0, i - 1)), [])
@@ -892,6 +991,13 @@ export default function ViewerPage({
             </div>
           )}
 
+          {/* Optional Live Shared Note Save Toast */}
+          {sharedNoteStatus && (
+            <div className="viewer-shared-note-toast no-print" role="status">
+              {sharedNoteStatus}
+            </div>
+          )}
+
           {/* Crisp A4 Sheet Stand */}
           <div className={`stage-scroll-area frame-${deviceView}`}>
             {currentSong && (
@@ -910,7 +1016,9 @@ export default function ViewerPage({
                     />
                     <AnnotationCanvas
                       annotations={getMergedAnnotations(currentSong)}
-                      activeLayer="personal"
+                      activeLayer={canWriteShared ? activeLayer : 'personal'}
+                      canWriteShared={canWriteShared}
+                      onChangeActiveLayer={setActiveLayer}
                       showShared={showLeaderMarks}
                       showPersonal={showPersonalMarks}
                       tool={pencilOpen ? tool : 'view'}
@@ -920,26 +1028,36 @@ export default function ViewerPage({
                       activeStamp={activeStamp}
                       palmRejection={palmRejection}
                       readOnly={!pencilOpen}
-                      onAddStroke={(_, stroke) =>
-                        mutatePersonalNotes(currentSong.id, (layer) => {
-                          layer.strokes.push(stroke)
-                          return layer
+                      onAddStroke={(layer, stroke) =>
+                        mutateLayerNotes(currentSong.id, layer, (l) => {
+                          l.strokes.push(stroke)
+                          return l
                         })
                       }
-                      onAddStamp={(_, stamp) =>
-                        mutatePersonalNotes(currentSong.id, (layer) => {
-                          layer.stamps.push(stamp)
-                          return layer
-                        })
+                      onAddStamp={(layer, stamp) =>
+                        mutateLayerNotes(
+                          currentSong.id,
+                          layer,
+                          (l) => {
+                            l.stamps.push(stamp)
+                            return l
+                          },
+                          { immediate: true }
+                        )
                       }
-                      onAddText={(_, txt) =>
-                        mutatePersonalNotes(currentSong.id, (layer) => {
-                          layer.texts.push(txt)
-                          return layer
-                        })
+                      onAddText={(layer, txt) =>
+                        mutateLayerNotes(
+                          currentSong.id,
+                          layer,
+                          (l) => {
+                            l.texts.push(txt)
+                            return l
+                          },
+                          { immediate: true }
+                        )
                       }
-                      onEraseAtPoint={(_, pt) =>
-                        mutatePersonalNotes(currentSong.id, (layer) => eraseNearNormalizedPoint(layer, pt))
+                      onEraseAtPoint={(layer, pt) =>
+                        mutateLayerNotes(currentSong.id, layer, (l) => eraseNearNormalizedPoint(l, pt))
                       }
                       onPointerTypeDetected={setLastPointerType}
                       onPencilActivity={handlePencilActivity}
@@ -957,7 +1075,9 @@ export default function ViewerPage({
                       />
                       <AnnotationCanvas
                         annotations={getMergedAnnotations(nextSong)}
-                        activeLayer="personal"
+                        activeLayer={canWriteShared ? activeLayer : 'personal'}
+                        canWriteShared={canWriteShared}
+                        onChangeActiveLayer={setActiveLayer}
                         showShared={showLeaderMarks}
                         showPersonal={showPersonalMarks}
                         tool={pencilOpen ? tool : 'view'}
@@ -967,26 +1087,36 @@ export default function ViewerPage({
                         activeStamp={activeStamp}
                         palmRejection={palmRejection}
                         readOnly={!pencilOpen}
-                        onAddStroke={(_, stroke) =>
-                          mutatePersonalNotes(nextSong.id, (layer) => {
-                            layer.strokes.push(stroke)
-                            return layer
+                        onAddStroke={(layer, stroke) =>
+                          mutateLayerNotes(nextSong.id, layer, (l) => {
+                            l.strokes.push(stroke)
+                            return l
                           })
                         }
-                        onAddStamp={(_, stamp) =>
-                          mutatePersonalNotes(nextSong.id, (layer) => {
-                            layer.stamps.push(stamp)
-                            return layer
-                          })
+                        onAddStamp={(layer, stamp) =>
+                          mutateLayerNotes(
+                            nextSong.id,
+                            layer,
+                            (l) => {
+                              l.stamps.push(stamp)
+                              return l
+                            },
+                            { immediate: true }
+                          )
                         }
-                        onAddText={(_, txt) =>
-                          mutatePersonalNotes(nextSong.id, (layer) => {
-                            layer.texts.push(txt)
-                            return layer
-                          })
+                        onAddText={(layer, txt) =>
+                          mutateLayerNotes(
+                            nextSong.id,
+                            layer,
+                            (l) => {
+                              l.texts.push(txt)
+                              return l
+                            },
+                            { immediate: true }
+                          )
                         }
-                        onEraseAtPoint={(_, pt) =>
-                          mutatePersonalNotes(nextSong.id, (layer) => eraseNearNormalizedPoint(layer, pt))
+                        onEraseAtPoint={(layer, pt) =>
+                          mutateLayerNotes(nextSong.id, layer, (l) => eraseNearNormalizedPoint(l, pt))
                         }
                         onPointerTypeDetected={setLastPointerType}
                         onPencilActivity={handlePencilActivity}
@@ -998,7 +1128,7 @@ export default function ViewerPage({
             )}
           </div>
 
-          {/* Optional Personal Pencil Toolbar (Writes ONLY to musician's own device personal layer) */}
+          {/* Pencil Toolbar: Choose Team Shared vs Personal Only on every note */}
           {pencilOpen && currentSong && (
             <PencilToolbar
               tool={tool}
@@ -1011,8 +1141,9 @@ export default function ViewerPage({
               setHighlighterColor={setHighlighterColor}
               activeStamp={activeStamp}
               setActiveStamp={setActiveStamp}
-              activeLayer="personal"
-              setActiveLayer={() => {}}
+              activeLayer={canWriteShared ? activeLayer : 'personal'}
+              setActiveLayer={setActiveLayer}
+              canWriteShared={canWriteShared}
               showShared={showLeaderMarks}
               setShowShared={setShowLeaderMarks}
               showPersonal={showPersonalMarks}
@@ -1021,12 +1152,12 @@ export default function ViewerPage({
               setPalmRejection={setPalmRejection}
               lastPointerType={lastPointerType}
               pencilShieldRef={pencilShieldRef}
-              canUndo={Boolean(personalHistory[currentSong.id]?.past?.length)}
-              canRedo={Boolean(personalHistory[currentSong.id]?.future?.length)}
-              onUndo={handleUndoPersonal}
-              onRedo={handleRedoPersonal}
+              canUndo={Boolean(layerHistory[activeHistKey]?.past?.length)}
+              canRedo={Boolean(layerHistory[activeHistKey]?.future?.length)}
+              onUndo={handleUndoLayer}
+              onRedo={handleRedoLayer}
               onClearLayer={() =>
-                mutatePersonalNotes(currentSong.id, () => emptyLayer())
+                mutateLayerNotes(currentSong.id, activeLayer, () => emptyLayer(), { immediate: true })
               }
             />
           )}
@@ -1066,7 +1197,7 @@ export default function ViewerPage({
             }}
           >
             <PenTool size={19} />
-            <span>내필기</span>
+            <span>필기·노트</span>
           </button>
           <button
             type="button"
