@@ -103,6 +103,8 @@ export default function SearchAddSongModal({
   onAddSong,
   onAddSongs,
   librarySongs = [],
+  initialQuery = '',
+  initialKey = '',
 }) {
   const [activeTab, setActiveTab] = useState('search')
   const [query, setQuery] = useState('')
@@ -237,6 +239,17 @@ export default function SearchAddSongModal({
     },
     [query, selectedKey, searchStyle]
   )
+
+  // Pre-fill query/key and auto-search when launched from Recommended Worship Songbook
+  useEffect(() => {
+    if (!isOpen || !initialQuery) return
+    setActiveTab('search')
+    setQuery(initialQuery)
+    setSelectedKey(initialKey || '')
+    setImportTitle(initialQuery)
+    if (initialKey) setImportKey(initialKey)
+    runImageSearch(initialQuery, initialKey || '', '악보')
+  }, [isOpen, initialQuery, initialKey])
 
   // Global clipboard paste support (Ctrl+V / Cmd+V) when modal is open
   useEffect(() => {

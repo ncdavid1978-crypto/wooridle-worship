@@ -604,7 +604,7 @@ export default function SheetMusicRenderer({
                 fill="#78716C"
                 fontFamily="Noto Sans KR, Inter, sans-serif"
               >
-                {contiTitle || 'Wooridle Worship'} {contiDate ? `· ${contiDate}` : ''}
+                {contiTitle || 'Worship-Book'} {contiDate ? `· ${contiDate}` : ''}
               </text>
               <text
                 x="738"
@@ -748,7 +748,7 @@ export default function SheetMusicRenderer({
             fill="#A8A29E"
             fontFamily="Inter, Noto Sans KR, sans-serif"
           >
-            Wooridle Worship · A4 Print Ready (210 × 297 mm)
+            Worship-Book · A4 Print Ready (210 × 297 mm)
           </text>
           <text
             x="738"
@@ -795,7 +795,7 @@ export default function SheetMusicRenderer({
           <header className="a4-html-header">
             <div className="a4-html-meta-row">
               <span>
-                {contiTitle || 'Wooridle Worship'} {contiDate ? `· ${contiDate}` : ''}
+                {contiTitle || 'Worship-Book'} {contiDate ? `· ${contiDate}` : ''}
               </span>
               <span className="a4-page-num">
                 {String(songIndex + 1).padStart(2, '0')} / {String(totalSongs).padStart(2, '0')}
@@ -828,7 +828,7 @@ export default function SheetMusicRenderer({
             </div>
           )}
           <div className="a4-print-meta">
-            <span>Wooridle Worship · A4 Print Ready</span>
+            <span>Worship-Book · A4 Print Ready</span>
             <span>
               Page {songIndex + 1} / {totalSongs}
             </span>

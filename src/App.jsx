@@ -37,6 +37,7 @@ import LyricsPptModal from './components/LyricsPptModal'
 import MobileBottomNav from './components/MobileBottomNav'
 import PencilToolbar, { WORSHIP_STAMPS } from './components/PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './components/PrintView'
+import RecommendedSongsModal from './components/RecommendedSongsModal'
 import SearchAddSongModal from './components/SearchAddSongModal'
 import ShareModal from './components/ShareModal'
 import SheetMusicRenderer from './components/SheetMusicRenderer'
@@ -45,6 +46,7 @@ import TeamAuthModal from './components/TeamAuthModal'
 import TeamLibraryModal from './components/TeamLibraryModal'
 import ViewerPage from './components/ViewerPage'
 import YoutubeReferenceBar from './components/YoutubeReferenceBar'
+import { RECOMMENDED_WORSHIP_SONGS } from './data/recommendedWorshipSongs'
 import {
   clearCachedAuth,
   fetchCurrentAuth,
@@ -148,6 +150,8 @@ export default function App() {
   const [chordChartEditOpen, setChordChartEditOpen] = useState(false)
   const [songFormPanelOpen, setSongFormPanelOpen] = useState(false)
   const [youtubePanelOpen, setYoutubePanelOpen] = useState(false)
+  const [recommendedModalOpen, setRecommendedModalOpen] = useState(false)
+  const [searchPrefill, setSearchPrefill] = useState({ query: '', key: '' })
 
   // Apple Pencil / Annotation State
   const [tool, setTool] = useState('view')
@@ -924,6 +928,60 @@ export default function App() {
     return targetContiId
   }
 
+  const handleAddSongsToTargetConti = (targetContiId, songsToAdd = [], { newContiTitle = '' } = {}) => {
+    const valid = Array.isArray(songsToAdd) ? songsToAdd.filter(Boolean) : []
+    if (valid.length === 0) return null
+
+    if (!targetContiId || targetContiId === '__NEW__' || !contis.some((c) => c.id === targetContiId)) {
+      const today = new Date().toISOString().slice(0, 10)
+      const nowIso = new Date().toISOString()
+      const newConti = {
+        id: `conti-${Date.now()}`,
+        ownerId: user?.id || null,
+        teamId: activeTeamIdRef.current || null,
+        title: newContiTitle || '새 예배 찬양 콘티',
+        date: today,
+        leader: user?.name || '찬양 인도자',
+        theme: '',
+        notes: '',
+        songs: valid,
+        updatedAt: nowIso,
+      }
+      commitLocalContis((prev) => [newConti, ...prev], { immediate: true })
+      archiveSongsToLibraryState(valid, newConti)
+      setActiveContiId(newConti.id)
+      setActiveSongId(valid[0].id)
+      return newConti.id
+    }
+
+    const targetConti = contis.find((c) => c.id === targetContiId)
+    if (!isContiOwner(targetConti)) {
+      setSharedNotice('노래 추가는 해당 콘티를 만든 인도자만 할 수 있습니다.')
+      return null
+    }
+    const nowIso = new Date().toISOString()
+    commitLocalContis(
+      (prev) =>
+        prev.map((c) =>
+          c.id === targetContiId
+            ? { ...c, songs: [...(c.songs || []), ...valid], updatedAt: nowIso }
+            : c
+        ),
+      { immediate: true }
+    )
+    archiveSongsToLibraryState(valid, targetConti)
+    setActiveContiId(targetContiId)
+    setActiveSongId(valid[0].id)
+    return targetContiId
+  }
+
+  const handleSearchSheetFromRecommended = (title, key) => {
+    setRecommendedModalOpen(false)
+    setSearchPrefill({ query: title || '', key: key || '' })
+    setActivePage('editor')
+    setSearchModalOpen(true)
+  }
+
   const handleAddSong = (song) => {
     if (!canEditActiveConti) {
       setSharedNotice('노래 추가는 콘티를 만든 인도자만 할 수 있습니다.')
@@ -1411,10 +1469,15 @@ export default function App() {
     <>
       <SearchAddSongModal
         isOpen={searchModalOpen}
-        onClose={() => setSearchModalOpen(false)}
+        onClose={() => {
+          setSearchModalOpen(false)
+          setSearchPrefill({ query: '', key: '' })
+        }}
         onAddSong={handleAddSong}
         onAddSongs={handleAddSongs}
         librarySongs={teamLibrarySongs}
+        initialQuery={searchPrefill.query}
+        initialKey={searchPrefill.key}
       />
       <TeamLibraryModal
         isOpen={libraryModalOpen}
@@ -1435,6 +1498,22 @@ export default function App() {
           setActivePage('editor')
         }}
         onRemoveArchivedSong={handleRemoveArchivedSong}
+      />
+      <RecommendedSongsModal
+        isOpen={recommendedModalOpen}
+        onClose={() => setRecommendedModalOpen(false)}
+        editableContis={contis.filter((c) => isContiOwner(c))}
+        activeConti={activeConti}
+        canAddToActiveConti={canEditActiveConti}
+        onAddSongsToTargetConti={handleAddSongsToTargetConti}
+        onOpenTargetConti={(contiId) => {
+          if (contiId && contiId !== '__NEW__') {
+            setActiveContiId(contiId)
+          }
+          setRecommendedModalOpen(false)
+          setActivePage('editor')
+        }}
+        onSearchSheetForSong={handleSearchSheetFromRecommended}
       />
       <ShareModal
         isOpen={shareModalOpen}
@@ -1496,6 +1575,7 @@ export default function App() {
           teams={teams}
           activeTeam={activeTeam}
           libraryCount={teamLibrarySongs.length}
+          recommendedCount={RECOMMENDED_WORSHIP_SONGS.length}
           pendingCount={pendingCount}
           pendingRequests={pendingRequests}
           approvalBusy={approvalBusy}
@@ -1511,6 +1591,7 @@ export default function App() {
           onOpenViewer={openPreviewViewer}
           onOpenSearch={handleOpenSearchModal}
           onOpenLibrary={() => setLibraryModalOpen(true)}
+          onOpenRecommended={() => setRecommendedModalOpen(true)}
           onOpenLyricsPpt={() => setLyricsPptModalOpen(true)}
           onOpenShare={() => setShareModalOpen(true)}
           onOpenPrint={() => setPrintModalOpen(true)}
@@ -1559,12 +1640,12 @@ export default function App() {
             onClick={goHome}
             title="메인 화면(홈)으로 돌아가기"
           >
-            <span className="brand-mark" aria-hidden="true">
-              <BookOpen size={17} />
+            <span className="brand-mark brand-mark-logo" aria-hidden="true">
+              <img src="./logo.png" alt="워십북 로고" className="brand-logo-img" />
             </span>
             <div className="brand-text">
-              <h1>Wooridle Worship</h1>
-              <span>인도자 편집 스튜디오</span>
+              <h1>워십북</h1>
+              <span>Worship-Book · 스튜디오</span>
             </div>
           </button>
 

@@ -522,7 +522,7 @@ export default function ViewerPage({
         <div className="viewer-gate-card">
           <div className="gate-brand">
             <BookOpen size={16} />
-            <span>Wooridle Worship · 전용 뷰어</span>
+            <span>워십북 · Worship-Book 전용 뷰어</span>
           </div>
 
           <div className={`gate-icon-circle ${isExpired ? 'danger' : ''}`}>

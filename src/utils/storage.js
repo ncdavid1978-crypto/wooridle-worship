@@ -1051,7 +1051,7 @@ export async function fetchSharedConti(shareId) {
 
 export function buildKakaoContiText(conti, shareUrl, { accessMode, pin, teamName, expiresInDays } = {}) {
   const lines = [
-    `[Wooridle Worship] ${conti.title}`,
+    `[워십북 · Worship-Book] ${conti.title}`,
     `일시: ${conti.date || '미정'}  |  인도: ${conti.leader || '찬양팀'}`,
   ]
   if (conti.theme) lines.push(`주제: ${conti.theme}`)

@@ -40,6 +40,7 @@ export default function HomePage({
   syncError = '',
   needsTeamColumnSql = false,
   libraryCount = 0,
+  recommendedCount = 0,
   stageDark,
   pwa,
   onManualSync,
@@ -49,6 +50,7 @@ export default function HomePage({
   onOpenViewer,
   onOpenSearch,
   onOpenLibrary,
+  onOpenRecommended,
   onOpenLyricsPpt,
   onOpenShare,
   onOpenPrint,
@@ -90,16 +92,25 @@ export default function HomePage({
     {
       id: 'menu-library',
       title: '우리 팀 악보 보관함',
-      description: '저장된 악보 재사용 · 최근 사용일 · 유튜브',
+      description: '저장된 악보 재사용 · 코드/제목 정렬 · 크게 보기',
       icon: FolderHeart,
       tone: 'teal',
       badge: libraryCount > 0 ? libraryCount : null,
       onClick: onOpenLibrary,
     },
     {
+      id: 'menu-recommended',
+      title: '추천 찬양 선곡집',
+      description: '코드(Key)별 · 가사 주제별 선곡 & 4곡 콘티 세트',
+      icon: BookOpen,
+      tone: 'ink',
+      badge: recommendedCount > 0 ? recommendedCount : null,
+      onClick: onOpenRecommended,
+    },
+    {
       id: 'menu-lyrics-ppt',
       title: '가사 · PPT 생성',
-      description: '콘티 가사 텍스트 추출 · 방송실 PPT 자동 제작',
+      description: '콘티 가사 고속 추출 · 방송실 PPT 자동 제작',
       icon: Presentation,
       tone: 'amber',
       onClick: onOpenLyricsPpt,
@@ -139,12 +150,12 @@ export default function HomePage({
       <header className="app-topbar home-topbar no-print">
         <div className="topbar-left">
           <div className="brand-lockup">
-            <span className="brand-mark" aria-hidden="true">
-              <BookOpen size={17} />
+            <span className="brand-mark brand-mark-logo" aria-hidden="true">
+              <img src="./logo.png" alt="워십북 로고" className="brand-logo-img" />
             </span>
             <div className="brand-text">
-              <span className="brand-title-text">Wooridle Worship</span>
-              <span>우리들 워십 · 찬양팀 앱</span>
+              <span className="brand-title-text">워십북</span>
+              <span>Worship-Book · 찬양팀 예배 앱</span>
             </div>
           </div>
         </div>
@@ -329,17 +340,20 @@ export default function HomePage({
           )}
 
           {/* App Welcome Header */}
-          <section className="home-welcome-card" aria-label="우리들 워십 시작 화면">
-            <div className="home-welcome-text">
-              <span className="home-eyebrow">WOORIDLE WORSHIP</span>
-              <h1 className="home-welcome-title">
-                {user ? `${user.name}님, 오늘의 예배를 준비하세요` : '우리들 워십'}
-              </h1>
-              <p className="home-welcome-sub">
-                {user && activeTeam
-                  ? `${activeTeam.church ? `${activeTeam.church} · ` : ''}${activeTeam.name} 찬양팀 공간`
-                  : '찬양팀 예배 콘티 구성 · A4 악보 · 애플 펜슬 필기 · 팀원 공유'}
-              </p>
+          <section className="home-welcome-card" aria-label="워십북 시작 화면">
+            <div className="home-welcome-brand-row">
+              <img src="./logo.png" alt="워십북 (Worship-Book) 로고" className="home-welcome-logo" />
+              <div className="home-welcome-text">
+                <span className="home-eyebrow">워십북 · WORSHIP-BOOK</span>
+                <h1 className="home-welcome-title">
+                  {user ? `${user.name}님, 오늘의 예배를 준비하세요` : '워십북 (Worship-Book)'}
+                </h1>
+                <p className="home-welcome-sub">
+                  {user && activeTeam
+                    ? `${activeTeam.church ? `${activeTeam.church} · ` : ''}${activeTeam.name} 찬양팀 공간`
+                    : '모든 찬양팀을 위한 예배 콘티 · A4 악보 · 추천 선곡집 · 애플 펜슬 필기'}
+                </p>
+              </div>
             </div>
 
             <div className="home-welcome-actions">

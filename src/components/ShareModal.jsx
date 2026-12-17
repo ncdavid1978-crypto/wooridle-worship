@@ -132,7 +132,7 @@ export default function ShareModal({
           onImportConti(parsed)
           onClose()
         } else {
-          setError('올바른 Wooridle Worship(.conti.json) 파일이 아닙니다.')
+          setError('올바른 워십북(Worship-Book) .conti.json 파일이 아닙니다.')
         }
       } catch {
         setError('JSON 파일을 읽는 데 실패했습니다.')

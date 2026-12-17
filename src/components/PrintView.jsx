@@ -188,7 +188,7 @@ export function PrintDocument({ conti, activeSongId, printOptions }) {
             )}
 
             <div className="print-cover-footer">
-              <span>Wooridle Worship</span>
+              <span>워십북 · Worship-Book</span>
               <span>ISO A4 Standard (210 × 297 mm)</span>
             </div>
           </div>

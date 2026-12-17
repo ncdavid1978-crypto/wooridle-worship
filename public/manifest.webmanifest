@@ -1,14 +1,14 @@
 {
   "id": "./",
-  "name": "Wooridle Worship",
-  "short_name": "Wooridle",
-  "description": "찬양악보 · 예배 콘티 공유, 패드 애플 펜슬 필기, 가사·PPT 생성, A4 용지 출력 웹앱",
+  "name": "워십북 · Worship-Book",
+  "short_name": "워십북",
+  "description": "모든 찬양팀을 위한 예배 콘티 · A4 악보 · 추천 선곡집 · 애플 펜슬 필기 · 가사 PPT 웹앱",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "display_override": ["fullscreen", "standalone"],
   "background_color": "#efece6",
-  "theme_color": "#1c1917",
+  "theme_color": "#0f766e",
   "orientation": "any",
   "icons": [
     {
@@ -22,12 +22,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
-    },
-    {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ]
 }

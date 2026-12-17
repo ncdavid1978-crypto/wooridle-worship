@@ -558,9 +558,9 @@ export async function generateLyricsPptxFile(conti, lyricsMap = {}, options = {}
   const pptx = new PptxCtor()
   const isWide = aspectRatio !== '4:3'
   pptx.layout = isWide ? 'LAYOUT_WIDE' : 'LAYOUT_4x3'
-  pptx.author = conti?.leader || 'Wooridle Worship'
+  pptx.author = conti?.leader || 'Worship-Book (워십북)'
   pptx.subject = '예배 찬양 가사 PPT'
-  pptx.title = conti?.title || 'Wooridle Worship Lyrics'
+  pptx.title = conti?.title || 'Worship-Book Lyrics'
 
   const W = isWide ? 13.333 : 10
   const H = 7.5

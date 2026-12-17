@@ -149,7 +149,7 @@ function getAppShareUrl() {
 
 function buildTeamInstallKakaoMessage(appUrl) {
   return [
-    '🎵 [Wooridle Worship] 찬양팀 앱 무료 설치 안내',
+    '🎵 [워십북 (Worship-Book)] 찬양팀 앱 무료 설치 안내',
     '',
     '스토어 결제 없이 10초 만에 홈 화면 앱으로 설치해 전체화면으로 악보를 볼 수 있습니다!',
     '',
@@ -187,7 +187,7 @@ export function InstallAppBanner({ pwa, onOpenGuide }) {
       aria-label="홈 화면 앱 무료 설치 안내"
     >
       <div className="pwa-banner-left">
-        <img src="./icon-192.png" alt="Wooridle Worship 아이콘" className="pwa-banner-icon" />
+        <img src="./logo.png" alt="워십북 (Worship-Book) 아이콘" className="pwa-banner-icon" />
         <div className="pwa-banner-copy">
           {pwa.isInAppBrowser ? (
             <>
@@ -306,7 +306,7 @@ export function InstallAppModal({ isOpen, onClose, pwa }) {
       >
         <div className="modal-header">
           <div className="modal-title-group">
-            <img src="./icon-192.png" alt="Wooridle Worship" className="install-modal-app-icon" />
+            <img src="./logo.png" alt="워십북 (Worship-Book)" className="install-modal-app-icon" />
             <div>
               <h2 id="install-guide-title">홈 화면 무료 앱 설치 안내</h2>
               <p>앱스토어·구글플레이 없이 10초 만에 전체화면 앱처럼 설치할 수 있습니다.</p>
@@ -425,7 +425,7 @@ export function InstallAppModal({ isOpen, onClose, pwa }) {
                     <PlusSquare size={14} className="inline-ico" /> &ldquo;홈 화면에 추가&rdquo; → 오른쪽 위 &ldquo;추가&rdquo;
                   </strong>
                   <p>
-                    바탕화면에 <b>Wooridle</b> 앱 아이콘이 생기며, 다음부터 누르면 사파리 주소창 없이 전체화면으로
+                    바탕화면에 <b>워십북</b> 앱 아이콘이 생기며, 다음부터 누르면 사파리 주소창 없이 전체화면으로
                     열립니다.
                   </p>
                 </div>
