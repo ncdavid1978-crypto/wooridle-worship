@@ -27,6 +27,7 @@ import {
   User,
   Users,
   X,
+  CirclePlay,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
@@ -34,6 +35,7 @@ import AnnotationCanvas, { eraseNearNormalizedPoint } from './AnnotationCanvas'
 import PencilToolbar, { WORSHIP_STAMPS } from './PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './PrintView'
 import SheetMusicRenderer from './SheetMusicRenderer'
+import YoutubeReferenceBar from './YoutubeReferenceBar'
 import {
   fetchViewerShare,
   getRememberedSharePin,
@@ -81,6 +83,7 @@ export default function ViewerPage({
   const [zoom, setZoom] = useState(1)
   const [stageDark, setStageDark] = useState(false)
   const [focusMode, setFocusMode] = useState(true)
+  const [youtubeOpen, setYoutubeOpen] = useState(false)
   const [nativeFullscreen, setNativeFullscreen] = useState(() => isNativeFullscreenActive())
   const [showIosPwaTip, setShowIosPwaTip] = useState(false)
   const canUseNativeFullscreen = isNativeFullscreenSupported()
@@ -964,6 +967,18 @@ export default function ViewerPage({
               )}
 
               <div className="viewer-right-mini">
+                {currentSong.youtubeUrl && (
+                  <button
+                    id="btn-viewer-youtube"
+                    type="button"
+                    className={`viewer-yt-btn ${youtubeOpen ? 'active' : ''}`}
+                    onClick={() => setYoutubeOpen((v) => !v)}
+                    title="연결된 유튜브 레퍼런스 음원을 바로 재생합니다"
+                  >
+                    <CirclePlay size={13} />
+                    <span>{youtubeOpen ? '영상 닫기' : '레퍼런스 듣기'}</span>
+                  </button>
+                )}
                 <span className="viewer-key-tag">Key {currentSong.key}</span>
                 <span className="viewer-bpm-tag">{currentSong.bpm || 76} BPM</span>
                 <div className="zoom-cluster">
@@ -989,6 +1004,15 @@ export default function ViewerPage({
                 </div>
               </div>
             </div>
+          )}
+
+          {/* In-App YouTube Reference Player for Team Members & Musicians */}
+          {youtubeOpen && currentSong?.youtubeUrl && (
+            <YoutubeReferenceBar
+              song={currentSong}
+              canEdit={false}
+              onClose={() => setYoutubeOpen(false)}
+            />
           )}
 
           {/* Optional Live Shared Note Save Toast */}

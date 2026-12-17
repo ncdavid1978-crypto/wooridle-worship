@@ -12,8 +12,10 @@ import {
   User,
   Users,
   X,
+  CirclePlay,
 } from 'lucide-react'
 import { MUSICAL_KEYS } from '../utils/transpose'
+import { buildYoutubeSearchUrl, normalizeYoutubeUrl } from '../utils/youtube'
 
 export default function ContiSidebar({
   contis,
@@ -281,6 +283,11 @@ export default function ContiSidebar({
                     <div className="song-card-sub">
                       <span>{song.bpm || 76} BPM</span>
                       {sharedCount > 0 && <span className="mark-count-dot">공유 노트 {sharedCount}</span>}
+                      {song.youtubeUrl && (
+                        <span className="song-yt-dot" title="유튜브 레퍼런스 연결됨">
+                          <CirclePlay size={10} /> 유튜브
+                        </span>
+                      )}
                     </div>
                     {song.arrangement && (
                       <div className="song-card-form-preview" title={song.arrangement}>
@@ -320,6 +327,27 @@ export default function ContiSidebar({
                         onChange={(e) => onUpdateSong(song.id, { leaderNote: e.target.value })}
                         placeholder="인도자 메모 (전조, 반복, 연결 멘트...)"
                       />
+                    </div>
+                    <div className="song-note-input-wrap song-yt-input-wrap">
+                      <CirclePlay size={13} />
+                      <input
+                        type="text"
+                        className="song-note-input"
+                        value={song.youtubeUrl || ''}
+                        onChange={(e) =>
+                          onUpdateSong(song.id, { youtubeUrl: normalizeYoutubeUrl(e.target.value) })
+                        }
+                        placeholder="유튜브 레퍼런스 링크 붙여넣기..."
+                      />
+                      <a
+                        href={buildYoutubeSearchUrl(song.title, song.key, song.artist)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="song-yt-find-link"
+                        title="유튜브에서 이 찬양 찾기"
+                      >
+                        찾기
+                      </a>
                     </div>
                     <div className="song-card-controls">
                       <label className="bpm-inline-label">

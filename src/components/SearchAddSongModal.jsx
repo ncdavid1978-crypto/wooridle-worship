@@ -1,24 +1,30 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  Calendar,
   Check,
   CheckSquare,
   ClipboardPaste,
   FileMusic,
+  FolderHeart,
   Image as ImageIcon,
   Layers,
   Link2,
   Loader2,
+  Music2,
   Plus,
   Search,
   Sparkles,
   Upload,
   Wifi,
   X,
+  CirclePlay,
   ZoomIn,
 } from 'lucide-react'
 import { createBlankSong, WORSHIP_CATALOG } from '../data/worshipCatalog'
+import { cloneLibrarySongForConti, formatLastUsedLabel } from '../utils/songLibrary'
 import { buildApiUrl } from '../utils/supabaseClient'
 import { MUSICAL_KEYS } from '../utils/transpose'
+import { normalizeYoutubeUrl } from '../utils/youtube'
 
 const SEARCH_STYLES = ['악보', '코드 악보', '단선 악보', '피아노 악보']
 
@@ -83,11 +89,21 @@ function compressSheetDataUrl(rawDataUrl, maxDim = 1600, quality = 0.85) {
   })
 }
 
-export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSongs }) {
+export default function SearchAddSongModal({
+  isOpen,
+  onClose,
+  onAddSong,
+  onAddSongs,
+  librarySongs = [],
+}) {
   const [activeTab, setActiveTab] = useState('search')
   const [query, setQuery] = useState('')
   const [selectedKey, setSelectedKey] = useState('')
   const [searchStyle, setSearchStyle] = useState('악보')
+
+  // Team Library Tab Filter State
+  const [libraryFilter, setLibraryFilter] = useState('')
+  const [libraryKeyFilter, setLibraryKeyFilter] = useState('')
 
   // Live Image Search State
   const [searching, setSearching] = useState(false)
@@ -105,6 +121,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
   const [importBpm, setImportBpm] = useState(76)
   const [importArtist, setImportArtist] = useState('')
   const [importNote, setImportNote] = useState('')
+  const [importYoutubeUrl, setImportYoutubeUrl] = useState('')
   const [imageUrlInput, setImageUrlInput] = useState('')
   const [previewDataUrl, setPreviewDataUrl] = useState('')
   const [importStatus, setImportStatus] = useState('')
@@ -115,6 +132,20 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
   const [chartKey, setChartKey] = useState('G')
   const [chartBpm, setChartBpm] = useState(74)
   const [chartText, setChartText] = useState(SAMPLE_CHORD_CHART)
+
+  const filteredLibrary = useMemo(() => {
+    const q = libraryFilter.trim().toLowerCase()
+    return (librarySongs || []).filter((item) => {
+      if (libraryKeyFilter && String(item.key || '').toUpperCase() !== libraryKeyFilter.toUpperCase()) {
+        return false
+      }
+      if (!q) return true
+      const hay = [item.title, item.artist, item.subtitle, item.key, item.leaderNote, item.teamName]
+        .join(' ')
+        .toLowerCase()
+      return hay.includes(q)
+    })
+  }, [librarySongs, libraryFilter, libraryKeyFilter])
 
   const filteredCatalog = useMemo(() => {
     const q = catalogFilter.trim().toLowerCase()
@@ -358,10 +389,12 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
       imageUrl: previewDataUrl,
       sheetType: 'image',
       leaderNote: importNote.trim(),
+      youtubeUrl: normalizeYoutubeUrl(importYoutubeUrl),
     })
     onAddSong(song)
     setPreviewDataUrl('')
     setImportTitle('')
+    setImportYoutubeUrl('')
     setImageUrlInput('')
     setImportStatus('')
     onClose()
@@ -382,6 +415,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
       chordChartText: chartText,
       arrangement: '',
       leaderNote: '',
+      youtubeUrl: '',
       annotations: {
         shared: { strokes: [], stamps: [], texts: [] },
         personal: { strokes: [], stamps: [], texts: [] },
@@ -410,7 +444,7 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
               </span>
             </div>
             <p className="modal-subtitle">
-              곡명을 검색하면 악보 이미지만 바로 불러옵니다. 원하는 악보를 클릭하면 즉시 A4 콘티 페이지로 붙여넣어집니다.
+              우리 팀 보관함에서 이전 악보를 1초 만에 다시 넣거나, 웹 검색·사진 업로드로 새 악보를 추가하세요.
             </p>
           </div>
           <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
@@ -420,6 +454,17 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
 
         {/* Tabs */}
         <div className="modal-tabs" role="tablist">
+          <button
+            id="tab-team-library"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'library'}
+            className={`modal-tab ${activeTab === 'library' ? 'active' : ''}`}
+            onClick={() => setActiveTab('library')}
+          >
+            <FolderHeart size={15} />
+            <span>우리 팀 보관함 ({librarySongs.length})</span>
+          </button>
           <button
             id="tab-live-image-search"
             type="button"
@@ -456,6 +501,102 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
         </div>
 
         <div className="modal-body">
+          {activeTab === 'library' && (
+            <div className="modal-library-tab">
+              <div className="library-toolbar">
+                <div className="library-search-box">
+                  <Search size={15} />
+                  <input
+                    id="modal-library-search-input"
+                    type="text"
+                    value={libraryFilter}
+                    onChange={(e) => setLibraryFilter(e.target.value)}
+                    placeholder="우리 팀에서 사용했던 곡명, 키, 메모 검색..."
+                    autoFocus
+                  />
+                </div>
+                <select
+                  className="library-select"
+                  value={libraryKeyFilter}
+                  onChange={(e) => setLibraryKeyFilter(e.target.value)}
+                  aria-label="보관함 키 필터"
+                >
+                  <option value="">전체 Key</option>
+                  {MUSICAL_KEYS.map((k) => (
+                    <option key={k} value={k}>
+                      {k} Key
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {filteredLibrary.length === 0 ? (
+                <div className="library-empty">
+                  <Music2 size={26} />
+                  <strong>보관된 악보가 없습니다</strong>
+                  <p>다른 탭에서 악보를 추가하면 자동으로 보관함에 저장되어 다음 예배 때도 1탭으로 재사용할 수 있습니다.</p>
+                </div>
+              ) : (
+                <div className="library-grid modal-library-grid">
+                  {filteredLibrary.map((item) => (
+                    <article key={item.libraryKey} className="library-card">
+                      <div className="library-card-main">
+                        {item.imageUrl ? (
+                          <div className="library-thumb-wrap">
+                            <img src={item.imageUrl} alt={item.title} loading="lazy" />
+                          </div>
+                        ) : (
+                          <div className="library-thumb-placeholder">
+                            <Music2 size={18} />
+                            <span>{item.sheetType === 'vector' ? '벡터' : '코드'}</span>
+                          </div>
+                        )}
+                        <div className="library-card-info">
+                          <div className="library-card-top">
+                            <strong className="library-card-title">{item.title}</strong>
+                            <span className="library-key-badge">{item.key}</span>
+                          </div>
+                          <div className="library-card-meta">
+                            <span>{item.artist || '찬양팀 악보'}</span>
+                            <span>· {item.bpm || 76} BPM</span>
+                          </div>
+                          <div className="library-usage-row">
+                            <span className="library-date-chip">
+                              <Calendar size={11} />
+                              <span>{formatLastUsedLabel(item.lastUsedDate)}</span>
+                            </span>
+                            {item.usageCount > 0 && (
+                              <span className="library-count-chip">{item.usageCount}회</span>
+                            )}
+                            {item.youtubeUrl && (
+                              <span className="library-yt-chip">
+                                <CirclePlay size={11} />
+                                <span>유튜브</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="library-card-footer">
+                        <button
+                          type="button"
+                          className="btn-library-add"
+                          onClick={() => {
+                            onAddSong(cloneLibrarySongForConti(item))
+                            onClose()
+                          }}
+                        >
+                          <Plus size={13} />
+                          <span>이 악보 바로 추가</span>
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {activeTab === 'search' && (
             <>
               {/* Live Image Search Bar */}
@@ -835,6 +976,15 @@ export default function SearchAddSongModal({ isOpen, onClose, onAddSong, onAddSo
                     value={importArtist}
                     onChange={(e) => setImportArtist(e.target.value)}
                     placeholder="예: 마커스워십"
+                  />
+                </label>
+                <label className="import-span-2">
+                  <span>유튜브 레퍼런스 링크 (선택)</span>
+                  <input
+                    type="text"
+                    value={importYoutubeUrl}
+                    onChange={(e) => setImportYoutubeUrl(e.target.value)}
+                    placeholder="https://youtu.be/... (팀원들이 악보 보면서 바로 재생 가능)"
                   />
                 </label>
               </div>

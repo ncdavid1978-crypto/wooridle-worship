@@ -1777,6 +1777,7 @@ export function createBlankSong({
   sections = null,
   arrangement = '',
   leaderNote = '',
+  youtubeUrl = '',
   remaster = null,
 }) {
   return {
@@ -1794,6 +1795,7 @@ export function createBlankSong({
     sections,
     arrangement: arrangement || '',
     leaderNote: leaderNote || '',
+    youtubeUrl: youtubeUrl || '',
     remaster:
       remaster ||
       (sheetType === 'image' ? { mode: 'clean', autoCrop: true, strength: 0 } : null),

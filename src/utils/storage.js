@@ -1064,6 +1064,9 @@ export function buildKakaoContiText(conti, shareUrl, { accessMode, pin, teamName
     if (song.leaderNote) {
       lines.push(`   ↳ ${song.leaderNote}`)
     }
+    if (song.youtubeUrl) {
+      lines.push(`   ▶ 참고 영상: ${song.youtubeUrl}`)
+    }
   })
 
   if (conti.notes) {

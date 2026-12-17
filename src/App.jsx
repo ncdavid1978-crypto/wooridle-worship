@@ -25,6 +25,7 @@ import {
   Tablet,
   UserCheck,
   Users,
+  CirclePlay,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
@@ -41,7 +42,9 @@ import ShareModal from './components/ShareModal'
 import SheetMusicRenderer from './components/SheetMusicRenderer'
 import SongFormEditor from './components/SongFormEditor'
 import TeamAuthModal from './components/TeamAuthModal'
+import TeamLibraryModal from './components/TeamLibraryModal'
 import ViewerPage from './components/ViewerPage'
+import YoutubeReferenceBar from './components/YoutubeReferenceBar'
 import {
   clearCachedAuth,
   fetchCurrentAuth,
@@ -55,6 +58,13 @@ import {
 } from './utils/authApi'
 import { enterNativeFullscreen, exitNativeFullscreen } from './utils/fullscreen'
 import { REMASTER_PRESETS } from './utils/sheetRemaster'
+import {
+  archiveSongsIntoLibrary,
+  buildTeamSongLibrary,
+  loadSavedLibrarySongs,
+  removeLibraryItem,
+  saveSavedLibrarySongs,
+} from './utils/songLibrary'
 import {
   decodeCompactPayload,
   deleteContiFromCloud,
@@ -137,6 +147,7 @@ export default function App() {
   const [remasterPanelOpen, setRemasterPanelOpen] = useState(false)
   const [chordChartEditOpen, setChordChartEditOpen] = useState(false)
   const [songFormPanelOpen, setSongFormPanelOpen] = useState(false)
+  const [youtubePanelOpen, setYoutubePanelOpen] = useState(false)
 
   // Apple Pencil / Annotation State
   const [tool, setTool] = useState('view')
@@ -151,10 +162,14 @@ export default function App() {
   const [lastPointerType, setLastPointerType] = useState('')
   const [historyMap, setHistoryMap] = useState({})
 
+  // Team Sheet Library (auto-archived + synced across contis)
+  const [savedLibrary, setSavedLibrary] = useState(() => loadSavedLibrarySongs())
+
   // Modals & PWA Install Guide
   const pwa = usePwaInstall()
   const [installGuideOpen, setInstallGuideOpen] = useState(false)
   const [searchModalOpen, setSearchModalOpen] = useState(false)
+  const [libraryModalOpen, setLibraryModalOpen] = useState(false)
   const [lyricsPptModalOpen, setLyricsPptModalOpen] = useState(false)
   const [shareModalOpen, setShareModalOpen] = useState(false)
   const [printModalOpen, setPrintModalOpen] = useState(false)
@@ -803,6 +818,35 @@ export default function App() {
     [commitLocalContis, isContiOwner, teams, user?.id]
   )
 
+  const teamLibrarySongs = useMemo(
+    () => buildTeamSongLibrary(contis, savedLibrary, teams),
+    [contis, savedLibrary, teams]
+  )
+
+  const archiveSongsToLibraryState = useCallback(
+    (songsToArchive, sourceConti = activeConti) => {
+      if (!Array.isArray(songsToArchive) || songsToArchive.length === 0) return
+      setSavedLibrary((prev) => {
+        const next = archiveSongsIntoLibrary(prev, songsToArchive, {
+          teamId: sourceConti?.teamId || activeTeamIdRef.current || null,
+          lastUsedDate: sourceConti?.date || new Date().toISOString().slice(0, 10),
+          sourceContiTitle: sourceConti?.title || '',
+        })
+        saveSavedLibrarySongs(next)
+        return next
+      })
+    },
+    [activeConti]
+  )
+
+  const handleRemoveArchivedSong = useCallback((libraryKey) => {
+    setSavedLibrary((prev) => {
+      const next = removeLibraryItem(prev, libraryKey)
+      saveSavedLibrarySongs(next)
+      return next
+    })
+  }, [])
+
   const handleCreateConti = () => {
     const today = new Date().toISOString().slice(0, 10)
     const nowIso = new Date().toISOString()
@@ -825,12 +869,36 @@ export default function App() {
     setSearchModalOpen(true)
   }
 
+  const handleCreateContiWithSong = (song) => {
+    const today = new Date().toISOString().slice(0, 10)
+    const nowIso = new Date().toISOString()
+    const newConti = {
+      id: `conti-${Date.now()}`,
+      ownerId: user?.id || null,
+      teamId: activeTeamIdRef.current || null,
+      title: '새 예배 찬양 콘티',
+      date: today,
+      leader: user?.name || '찬양 인도자',
+      theme: '',
+      notes: '',
+      songs: [song],
+      updatedAt: nowIso,
+    }
+    commitLocalContis((prev) => [newConti, ...prev], { immediate: true })
+    archiveSongsToLibraryState([song], newConti)
+    setActiveContiId(newConti.id)
+    setActiveSongId(song.id)
+    setLibraryModalOpen(false)
+    setActivePage('editor')
+  }
+
   const handleAddSong = (song) => {
     if (!canEditActiveConti) {
       setSharedNotice('노래 추가는 콘티를 만든 인도자만 할 수 있습니다.')
       return
     }
     updateActiveConti((c) => ({ ...c, songs: [...c.songs, song] }), { immediate: true })
+    archiveSongsToLibraryState([song])
     setActiveSongId(song.id)
     setActivePage('editor')
   }
@@ -842,6 +910,7 @@ export default function App() {
       return
     }
     updateActiveConti((c) => ({ ...c, songs: [...c.songs, ...songs] }), { immediate: true })
+    archiveSongsToLibraryState(songs)
     setActiveSongId(songs[0].id)
     setActivePage('editor')
   }
@@ -850,6 +919,10 @@ export default function App() {
     if (!canEditActiveConti) {
       setSharedNotice('곡 정보 수정은 콘티를 만든 인도자만 할 수 있습니다.')
       return
+    }
+    const existing = activeConti?.songs?.find((s) => s.id === songId)
+    if (existing) {
+      archiveSongsToLibraryState([{ ...existing, ...patch }])
     }
     updateActiveConti((c) => ({
       ...c,
@@ -1309,6 +1382,17 @@ export default function App() {
         onClose={() => setSearchModalOpen(false)}
         onAddSong={handleAddSong}
         onAddSongs={handleAddSongs}
+        librarySongs={teamLibrarySongs}
+      />
+      <TeamLibraryModal
+        isOpen={libraryModalOpen}
+        onClose={() => setLibraryModalOpen(false)}
+        librarySongs={teamLibrarySongs}
+        activeConti={activeConti}
+        canAddToActiveConti={canEditActiveConti}
+        onAddSongToConti={handleAddSong}
+        onCreateContiWithSong={handleCreateContiWithSong}
+        onRemoveArchivedSong={handleRemoveArchivedSong}
       />
       <ShareModal
         isOpen={shareModalOpen}
@@ -1368,6 +1452,7 @@ export default function App() {
           user={user}
           teams={teams}
           activeTeam={activeTeam}
+          libraryCount={teamLibrarySongs.length}
           pendingCount={pendingCount}
           pendingRequests={pendingRequests}
           approvalBusy={approvalBusy}
@@ -1382,6 +1467,7 @@ export default function App() {
           onOpenEditor={() => setActivePage('editor')}
           onOpenViewer={openPreviewViewer}
           onOpenSearch={handleOpenSearchModal}
+          onOpenLibrary={() => setLibraryModalOpen(true)}
           onOpenLyricsPpt={() => setLyricsPptModalOpen(true)}
           onOpenShare={() => setShareModalOpen(true)}
           onOpenPrint={() => setPrintModalOpen(true)}
@@ -1826,6 +1912,24 @@ export default function App() {
                     </select>
                   </label>
                 )}
+                {(activeSong.youtubeUrl || canEditActiveConti) && (
+                  <button
+                    id="btn-toggle-youtube"
+                    type="button"
+                    className={`stage-yt-trigger ${youtubePanelOpen ? 'open' : ''} ${
+                      activeSong.youtubeUrl ? 'has-yt' : ''
+                    }`}
+                    onClick={() => setYoutubePanelOpen((v) => !v)}
+                    title={
+                      activeSong.youtubeUrl
+                        ? '연결된 유튜브 레퍼런스 바로 재생'
+                        : '유튜브 레퍼런스 링크 연결'
+                    }
+                  >
+                    <CirclePlay size={13} />
+                    <span>{activeSong.youtubeUrl ? '레퍼런스' : '유튜브'}</span>
+                  </button>
+                )}
                 {canEditActiveConti && (
                   <button
                     id="btn-toggle-songform"
@@ -1920,6 +2024,17 @@ export default function App() {
                 <span className="stage-a4-chip">A4 규격</span>
               </div>
             </div>
+          )}
+
+          {activeSong && youtubePanelOpen && (
+            <YoutubeReferenceBar
+              song={activeSong}
+              canEdit={canEditActiveConti}
+              onSaveYoutubeUrl={(nextUrl) =>
+                handleUpdateSong(activeSong.id, { youtubeUrl: nextUrl })
+              }
+              onClose={() => setYoutubePanelOpen(false)}
+            />
           )}
 
           {activeSong && songFormPanelOpen && (
