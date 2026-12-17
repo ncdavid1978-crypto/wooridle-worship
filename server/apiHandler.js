@@ -1107,6 +1107,16 @@ export async function handleApiRequest(req, res) {
       return true
     }
 
+    // Live Auto-Updating New Worship Songs Feed from Top Korean Worship Teams' Official YouTube RSS
+    if (req.method === 'GET' && parsed.pathname === '/api/worship-updates') {
+      const forceRefresh = parsed.searchParams.get('refresh') === '1'
+      const teamFilter = String(parsed.searchParams.get('team') || '').trim()
+      const payload = await fetchLiveWorshipUpdates({ forceRefresh, teamFilter })
+      res.setHeader('Cache-Control', forceRefresh ? 'no-store' : 'public, s-maxage=900, stale-while-revalidate=3600')
+      sendJson(res, 200, payload)
+      return true
+    }
+
     return false
   } catch (err) {
     sendJson(res, 500, { error: err.message || '서버 오류가 발생했습니다.' })
@@ -1789,3 +1799,179 @@ async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint
 
   throw new Error(lastError)
 }
+
+// ============================================================================
+// Live Auto-Updating Worship Songs Feed (Official YouTube Channels Atom RSS)
+// ============================================================================
+const WORSHIP_TEAM_CHANNELS = [
+  { id: 'markers', name: '마커스워십', handle: '@MarkersWorship', channelId: '' },
+  { id: 'janchi', name: '잔치공동체', handle: '', channelId: 'UCJ1sMFCepGCLLFBbLvQHPyw' },
+  { id: 'isaiah61', name: '아이자야61', handle: '@i6tyone', channelId: '' },
+  { id: 'ywam', name: '예수전도단', handle: '@ywamworshipkorea', channelId: 'UCn5qdSP9lz6BIl4bPwM41qg' },
+  { id: 'fia', name: '피아워십', handle: '@FIAWORSHIP', channelId: '' },
+  { id: 'yeram', name: '예람워십', handle: '@yeramworship', channelId: '' },
+  { id: 'anointing', name: '어노인팅', handle: '@anointingworship', channelId: '' },
+  { id: 'welove', name: '위러브', handle: '@WELOVECREATIVETEAM', channelId: '' },
+  { id: 'jus', name: '제이어스', handle: '@JUSministry', channelId: 'UCvD9bnpjlzv2gVA_cQ1ESNg' },
+  { id: 'teamluke', name: '팀룩워십', handle: '@teamlukeworship', channelId: 'UCs8bogrlfyKhAOTywkR9o6w' },
+]
+
+const RESOLVED_YT_CHANNEL_IDS = new Map()
+const WORSHIP_UPDATES_CACHE = { data: null, expiresAt: 0 }
+
+function decodeXmlEntities(str = '') {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/gi, "'")
+    .replace(/&#x2F;/gi, '/')
+    .trim()
+}
+
+function detectKeyFromVideoTitle(title = '') {
+  const s = String(title || '')
+  const m = s.match(/(?:^|[\s|([\-/])([A-G][#b♯♭]?)\s*(?:key|키)(?:$|[\s|)\]\-/])/i)
+  if (m && m[1]) {
+    return normalizeMusicalKey(m[1], '')
+  }
+  return ''
+}
+
+async function resolveChannelIdFromHandle(handle = '') {
+  const cleanHandle = String(handle || '').trim()
+  if (!cleanHandle) return ''
+  if (RESOLVED_YT_CHANNEL_IDS.has(cleanHandle)) {
+    return RESOLVED_YT_CHANNEL_IDS.get(cleanHandle)
+  }
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 4500)
+  try {
+    const url = `https://www.youtube.com/${cleanHandle.startsWith('@') ? cleanHandle : `@${cleanHandle}`}`
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8',
+      },
+    })
+    if (!res.ok) return ''
+    const html = await res.text()
+    const match =
+      html.match(/feeds\/videos\.xml\?channel_id=(UC[a-zA-Z0-9_-]{22})/) ||
+      html.match(/"externalId"\s*:\s*"(UC[a-zA-Z0-9_-]{22})"/) ||
+      html.match(/"channelId"\s*:\s*"(UC[a-zA-Z0-9_-]{22})"/) ||
+      html.match(/<meta\s+itemprop="identifier"\s+content="(UC[a-zA-Z0-9_-]{22})"/)
+    const cid = match?.[1] || ''
+    if (cid) {
+      RESOLVED_YT_CHANNEL_IDS.set(cleanHandle, cid)
+    }
+    return cid
+  } catch {
+    return ''
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+function parseYoutubeAtomFeed(xml = '', team) {
+  const entries = []
+  const entryRe = /<entry>([\s\S]*?)<\/entry>/g
+  let m
+  while ((m = entryRe.exec(xml)) !== null) {
+    const block = m[1]
+    const videoId = (block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/) || [])[1]?.trim()
+    const rawTitle = (block.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || ''
+    const published = (block.match(/<published>([^<]+)<\/published>/) || [])[1]?.trim() || ''
+    if (!videoId || !rawTitle) continue
+
+    const title = decodeXmlEntities(rawTitle)
+    const detectedKey = detectKeyFromVideoTitle(title)
+    entries.push({
+      id: `yt-${team.id}-${videoId}`,
+      teamId: team.id,
+      teamName: team.name,
+      videoId,
+      title,
+      key: detectedKey || '',
+      publishedAt: published,
+      publishedDate: published ? published.slice(0, 10) : '',
+      youtubeUrl: `https://youtu.be/${videoId}`,
+      thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+      isLiveUpdate: true,
+    })
+    if (entries.length >= 10) break
+  }
+  return entries
+}
+
+async function fetchSingleTeamFeed(team) {
+  const cid = team.channelId || (await resolveChannelIdFromHandle(team.handle))
+  if (!cid) return { teamId: team.id, teamName: team.name, channelId: '', items: [] }
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 4500)
+  try {
+    const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(cid)}`, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; WorshipBookBot/1.0)',
+      },
+    })
+    if (!res.ok) return { teamId: team.id, teamName: team.name, channelId: cid, items: [] }
+    const xml = await res.text()
+    return {
+      teamId: team.id,
+      teamName: team.name,
+      channelId: cid,
+      items: parseYoutubeAtomFeed(xml, team),
+    }
+  } catch {
+    return { teamId: team.id, teamName: team.name, channelId: cid, items: [] }
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+async function fetchLiveWorshipUpdates({ forceRefresh = false, teamFilter = '' } = {}) {
+  const now = Date.now()
+  if (!forceRefresh && !teamFilter && WORSHIP_UPDATES_CACHE.data && WORSHIP_UPDATES_CACHE.expiresAt > now) {
+    return WORSHIP_UPDATES_CACHE.data
+  }
+
+  const targetChannels = teamFilter
+    ? WORSHIP_TEAM_CHANNELS.filter((t) => t.id === teamFilter)
+    : WORSHIP_TEAM_CHANNELS
+
+  const settled = await Promise.allSettled(targetChannels.map((t) => fetchSingleTeamFeed(t)))
+  const teams = []
+  const allItems = []
+
+  for (const r of settled) {
+    if (r.status === 'fulfilled' && r.value) {
+      teams.push(r.value)
+      allItems.push(...r.value.items)
+    }
+  }
+
+  allItems.sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')))
+
+  const payload = {
+    updatedAt: new Date().toISOString(),
+    teamCount: teams.filter((t) => t.items.length > 0).length,
+    totalCount: allItems.length,
+    byTeam: Object.fromEntries(teams.map((t) => [t.teamId, t.items])),
+    latestSongs: allItems.slice(0, 60),
+  }
+
+  if (!teamFilter && allItems.length > 0) {
+    WORSHIP_UPDATES_CACHE.data = payload
+    WORSHIP_UPDATES_CACHE.expiresAt = now + 15 * 60 * 1000
+  }
+
+  return payload
+}
+

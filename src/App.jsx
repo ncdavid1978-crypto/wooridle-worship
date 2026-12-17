@@ -46,7 +46,13 @@ import TeamAuthModal from './components/TeamAuthModal'
 import TeamLibraryModal from './components/TeamLibraryModal'
 import ViewerPage from './components/ViewerPage'
 import YoutubeReferenceBar from './components/YoutubeReferenceBar'
+import { getAllPopularTeamSongs } from './data/popularWorshipTeams'
 import { RECOMMENDED_WORSHIP_SONGS } from './data/recommendedWorshipSongs'
+import {
+  countRecentLiveReleases,
+  fetchWorshipUpdates,
+  loadCachedWorshipUpdates,
+} from './utils/worshipUpdates'
 import {
   clearCachedAuth,
   fetchCurrentAuth,
@@ -168,6 +174,50 @@ export default function App() {
 
   // Team Sheet Library (auto-archived + synced across contis)
   const [savedLibrary, setSavedLibrary] = useState(() => loadSavedLibrarySongs())
+
+  // Live Auto-Updating Popular Worship Team New Releases (YouTube Atom RSS via /api/worship-updates)
+  const [liveWorshipUpdates, setLiveWorshipUpdates] = useState(() => loadCachedWorshipUpdates())
+  const [liveWorshipLoading, setLiveWorshipLoading] = useState(false)
+  const [liveWorshipError, setLiveWorshipError] = useState('')
+  const liveFetchInFlightRef = useRef(false)
+
+  const handleRefreshLiveWorshipUpdates = useCallback(async (forceRefresh = false) => {
+    if (liveFetchInFlightRef.current) return
+    liveFetchInFlightRef.current = true
+    setLiveWorshipLoading(true)
+    if (forceRefresh) setLiveWorshipError('')
+    try {
+      const result = await fetchWorshipUpdates({ forceRefresh })
+      if (result?.data) {
+        setLiveWorshipUpdates(result.data)
+      }
+      setLiveWorshipError(result?.error || '')
+    } finally {
+      setLiveWorshipLoading(false)
+      liveFetchInFlightRef.current = false
+    }
+  }, [])
+
+  // Auto-check for newly uploaded worship songs on app launch and when opening the modal
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    handleRefreshLiveWorshipUpdates(false)
+  }, [handleRefreshLiveWorshipUpdates])
+
+  useEffect(() => {
+    if (!recommendedModalOpen) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    handleRefreshLiveWorshipUpdates(false)
+  }, [recommendedModalOpen, handleRefreshLiveWorshipUpdates])
+
+  const recentNewReleaseCount = useMemo(
+    () => countRecentLiveReleases(liveWorshipUpdates, 14),
+    [liveWorshipUpdates]
+  )
+  const totalRecommendedSongCount = useMemo(
+    () => RECOMMENDED_WORSHIP_SONGS.length + getAllPopularTeamSongs().length,
+    []
+  )
 
   // Modals & PWA Install Guide
   const pwa = usePwaInstall()
@@ -1514,6 +1564,10 @@ export default function App() {
           setActivePage('editor')
         }}
         onSearchSheetForSong={handleSearchSheetFromRecommended}
+        liveUpdates={liveWorshipUpdates}
+        liveLoading={liveWorshipLoading}
+        liveError={liveWorshipError}
+        onRefreshLiveUpdates={handleRefreshLiveWorshipUpdates}
       />
       <ShareModal
         isOpen={shareModalOpen}
@@ -1575,7 +1629,8 @@ export default function App() {
           teams={teams}
           activeTeam={activeTeam}
           libraryCount={teamLibrarySongs.length}
-          recommendedCount={RECOMMENDED_WORSHIP_SONGS.length}
+          recommendedCount={totalRecommendedSongCount}
+          newReleaseCount={recentNewReleaseCount}
           pendingCount={pendingCount}
           pendingRequests={pendingRequests}
           approvalBusy={approvalBusy}

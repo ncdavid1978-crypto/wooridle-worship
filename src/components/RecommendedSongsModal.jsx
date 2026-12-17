@@ -5,14 +5,25 @@ import {
   BookOpen,
   Check,
   CirclePlay,
+  ExternalLink,
+  Headphones,
   Layers,
   ListMusic,
   Music2,
+  Play,
   Plus,
+  Radio,
+  RefreshCw,
   Search,
   Sparkles,
+  Users,
   X,
 } from 'lucide-react'
+import {
+  getAllPopularTeamSongs,
+  getPopularTeamById,
+  POPULAR_WORSHIP_TEAMS,
+} from '../data/popularWorshipTeams'
 import {
   getRecommendedSongById,
   RECOMMENDED_CONTI_SETS,
@@ -26,7 +37,13 @@ import {
   sortLibrarySongs,
 } from '../utils/songLibrary'
 import { MUSICAL_KEYS } from '../utils/transpose'
-import { buildYoutubeSearchUrl } from '../utils/youtube'
+import {
+  formatLastSyncedTime,
+  formatPublishDateLabel,
+  isWithinRecentDays,
+} from '../utils/worshipUpdates'
+import { buildYoutubeSearchUrl, buildYoutubeThumbnailUrl } from '../utils/youtube'
+import YoutubeReferenceBar from './YoutubeReferenceBar'
 
 const REC_SORT_OPTIONS = [
   { id: 'key-asc', label: '코드(Key) 음계순 (C→B)' },
@@ -39,6 +56,13 @@ const REC_SORT_OPTIONS = [
 
 const KEY_RIBBON_ORDER = ['C', 'D', 'Eb', 'E', 'F', 'G', 'A', 'Bb', 'B', 'Db', 'Ab', 'F#']
 
+function normalizeSongTitleKey(title = '') {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[^a-z0-9가-힣]/g, '')
+}
+
 export default function RecommendedSongsModal({
   isOpen,
   onClose,
@@ -48,8 +72,16 @@ export default function RecommendedSongsModal({
   onAddSongsToTargetConti,
   onOpenTargetConti,
   onSearchSheetForSong,
+  liveUpdates = null,
+  liveLoading = false,
+  liveError = '',
+  onRefreshLiveUpdates,
 }) {
-  const [activeTab, setActiveTab] = useState('songs') // 'songs' | 'sets'
+  const [activeTab, setActiveTab] = useState('teams') // 'teams' | 'latest' | 'songs' | 'sets'
+  const [selectedTeamId, setSelectedTeamId] = useState(POPULAR_WORSHIP_TEAMS[0].id)
+  const [latestTeamFilter, setLatestTeamFilter] = useState('all')
+  const [playingSong, setPlayingSong] = useState(null)
+
   const [query, setQuery] = useState('')
   const [selectedKey, setSelectedKey] = useState('')
   const [selectedTheme, setSelectedTheme] = useState('')
@@ -68,12 +100,16 @@ export default function RecommendedSongsModal({
 
   const [selectedTargetContiId, setSelectedTargetContiId] = useState(defaultTargetId)
   const wasOpenRef = useRef(false)
+  const playerDockRef = useRef(null)
 
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       setSelectedTargetContiId(defaultTargetId)
       setToastMsg('')
       setSessionAddedCount(0)
+    }
+    if (!isOpen && wasOpenRef.current) {
+      setPlayingSong(null)
     }
     wasOpenRef.current = isOpen
   }, [isOpen, defaultTargetId])
@@ -91,6 +127,39 @@ export default function RecommendedSongsModal({
         : editableContis.find((c) => c.id === effectiveTargetId) || null,
     [effectiveTargetId, editableContis]
   )
+
+  const playableByTitleMap = useMemo(() => {
+    const map = new Map()
+    for (const s of getAllPopularTeamSongs()) {
+      const k = normalizeSongTitleKey(s.title)
+      if (k && !map.has(k)) map.set(k, s)
+    }
+    return map
+  }, [])
+
+  const selectedTeam = useMemo(() => getPopularTeamById(selectedTeamId), [selectedTeamId])
+
+  const selectedTeamLiveSongs = useMemo(() => {
+    const list = liveUpdates?.byTeam?.[selectedTeam.id]
+    return Array.isArray(list) ? list : []
+  }, [liveUpdates, selectedTeam.id])
+
+  const latestFeedItems = useMemo(() => {
+    const raw = Array.isArray(liveUpdates?.latestSongs) ? liveUpdates.latestSongs : []
+    if (latestTeamFilter === 'all') return raw
+    return raw.filter((item) => item.teamId === latestTeamFilter)
+  }, [liveUpdates, latestTeamFilter])
+
+  const recentNewCount = useMemo(() => {
+    const raw = Array.isArray(liveUpdates?.latestSongs) ? liveUpdates.latestSongs : []
+    return raw.filter((item) => isWithinRecentDays(item.publishedAt, 14)).length
+  }, [liveUpdates])
+
+  const fallbackCuratedShowcase = useMemo(() => {
+    const all = getAllPopularTeamSongs()
+    if (latestTeamFilter === 'all') return all
+    return all.filter((item) => item.teamId === latestTeamFilter)
+  }, [latestTeamFilter])
 
   const keyCounts = useMemo(() => {
     const map = {}
@@ -163,27 +232,55 @@ export default function RecommendedSongsModal({
 
   if (!isOpen) return null
 
-  const buildDraftSongFromRec = (item) =>
-    createBlankSong({
+  const handlePlayInApp = (item) => {
+    if (!item?.youtubeUrl) return
+    setPlayingSong({
+      id: item.id || `play-${item.videoId || Date.now()}`,
       title: item.title,
-      key: item.key,
-      bpm: item.bpm,
-      artist: item.artist,
-      sheetType: 'chordchart',
-      chordChartText: `[${item.themes?.[0] || 'Verse'}]\n${item.lyricHook}\n\n(※ 스튜디오에서 [악보 추가]로 악보 이미지를 연결하거나 코드를 입력해 주세요)`,
-      leaderNote: `${item.themes?.join(' · ') || ''}`,
+      key: item.key || '',
+      artist: item.artist || item.teamName || '',
+      youtubeUrl: item.youtubeUrl,
     })
+    window.requestAnimationFrame(() => {
+      playerDockRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    })
+  }
+
+  const buildDraftSongFromRec = (item) => {
+    const safeKey = item.key || 'G'
+    const safeBpm = item.bpm || 74
+    const artist = item.artist || item.teamName || ''
+    const hook = item.lyricHook
+      ? `[${item.themes?.[0] || 'Verse'}]\n${item.lyricHook}\n\n`
+      : ''
+    return createBlankSong({
+      title: item.title,
+      key: safeKey,
+      bpm: safeBpm,
+      artist,
+      youtubeUrl: item.youtubeUrl || '',
+      sheetType: 'chordchart',
+      chordChartText: `${hook}(※ 스튜디오에서 [악보 추가]로 악보 이미지를 연결하거나 코드를 입력해 주세요)`,
+      leaderNote: item.themes?.length
+        ? item.themes.join(' · ')
+        : item.publishedDate
+          ? `${artist} (${item.publishedDate} 공개)`
+          : artist,
+    })
+  }
 
   const handleAddSingleRec = (item) => {
     const newSong = buildDraftSongFromRec(item)
     const resolvedId = onAddSongsToTargetConti?.(effectiveTargetId, [newSong])
     if (resolvedId) {
+      const keyLabel = item.key ? ` (${item.key})` : ''
+      const ytHint = item.youtubeUrl ? ' · 유튜브 레퍼런스 자동 연결' : ''
       if (effectiveTargetId === '__NEW__') {
         setSelectedTargetContiId(resolvedId)
-        setToastMsg(`새 콘티를 만들고 「${item.title} (${item.key})」을 담았습니다! 이어서 곡을 더 골라보세요.`)
+        setToastMsg(`새 콘티를 만들고 「${item.title}${keyLabel}」을 담았습니다${ytHint}!`)
       } else {
         const targetName = selectedTargetConti?.title || '선택한 콘티'
-        setToastMsg(`「${targetName}」에 「${item.title} (${item.key})」 추가됨!`)
+        setToastMsg(`「${targetName}」에 「${item.title}${keyLabel}」 추가됨${ytHint}!`)
       }
       setSessionAddedCount((c) => c + 1)
       setJustAddedId(item.id)
@@ -194,7 +291,10 @@ export default function RecommendedSongsModal({
   const handleAddSet = (setItem) => {
     const recSongs = setItem.songIds.map(getRecommendedSongById).filter(Boolean)
     if (recSongs.length === 0) return
-    const draftSongs = recSongs.map(buildDraftSongFromRec)
+    const draftSongs = recSongs.map((s) => {
+      const matched = playableByTitleMap.get(normalizeSongTitleKey(s.title))
+      return buildDraftSongFromRec(matched ? { ...s, youtubeUrl: matched.youtubeUrl } : s)
+    })
     const resolvedId = onAddSongsToTargetConti?.(effectiveTargetId, draftSongs, {
       newContiTitle: setItem.title,
     })
@@ -208,6 +308,8 @@ export default function RecommendedSongsModal({
       setTimeout(() => setJustAddedId(''), 1600)
     }
   }
+
+  const totalCatalogCount = RECOMMENDED_WORSHIP_SONGS.length + getAllPopularTeamSongs().length
 
   return (
     <div
@@ -223,11 +325,11 @@ export default function RecommendedSongsModal({
             <div className="modal-title-status-row">
               <h2 id="recommended-songs-title">
                 <BookOpen size={19} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-                추천 찬양 선곡집 ({RECOMMENDED_WORSHIP_SONGS.length}곡)
+                추천 찬양 선곡집 ({totalCatalogCount}+곡)
               </h2>
             </div>
             <p className="modal-subtitle">
-              콘티가 막막할 때 코드(Key)·가사 주제·템포별로 찬양을 훑어보고, 제목만 먼저 콘티에 담거나 악보를 바로 찾아보세요.
+              인기 예배팀 대표 찬양과 실시간 최신 신곡을 앱 안에서 바로 듣고(영상·소리만), 코드·가사별로 콘티에 담아보세요.
             </p>
           </div>
           <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
@@ -284,8 +386,42 @@ export default function RecommendedSongsModal({
             </div>
           )}
 
-          {/* Mode Tabs: Directory vs Curated 4-Song Sets */}
+          {/* In-App Sticky YouTube Player (Video + Audio-Only Mode!) */}
+          {playingSong && (
+            <div id="rec-live-player-dock" ref={playerDockRef} className="rec-live-player-dock">
+              <YoutubeReferenceBar
+                song={playingSong}
+                canEdit={false}
+                onClose={() => setPlayingSong(null)}
+              />
+            </div>
+          )}
+
+          {/* Mode Tabs */}
           <div className="rec-mode-tabs" role="tablist">
+            <button
+              id="tab-rec-teams"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'teams'}
+              className={`rec-mode-tab ${activeTab === 'teams' ? 'active' : ''}`}
+              onClick={() => setActiveTab('teams')}
+            >
+              <Users size={14} />
+              <span>인기 예배팀별 ({POPULAR_WORSHIP_TEAMS.length}팀)</span>
+            </button>
+            <button
+              id="tab-rec-latest"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'latest'}
+              className={`rec-mode-tab ${activeTab === 'latest' ? 'active' : ''}`}
+              onClick={() => setActiveTab('latest')}
+            >
+              <Radio size={14} />
+              <span>실시간 최신 신곡</span>
+              {recentNewCount > 0 && <em className="rec-tab-new-pill">NEW {recentNewCount}</em>}
+            </button>
             <button
               id="tab-rec-songs"
               type="button"
@@ -295,7 +431,7 @@ export default function RecommendedSongsModal({
               onClick={() => setActiveTab('songs')}
             >
               <Music2 size={14} />
-              <span>코드별 · 가사별 목록 ({RECOMMENDED_WORSHIP_SONGS.length}곡)</span>
+              <span>코드별 · 가사별 ({RECOMMENDED_WORSHIP_SONGS.length}곡)</span>
             </button>
             <button
               id="tab-rec-sets"
@@ -306,11 +442,464 @@ export default function RecommendedSongsModal({
               onClick={() => setActiveTab('sets')}
             >
               <Sparkles size={14} />
-              <span>테마별 추천 4곡 콘티 세트 ({RECOMMENDED_CONTI_SETS.length}종)</span>
+              <span>추천 4곡 세트 ({RECOMMENDED_CONTI_SETS.length}종)</span>
             </button>
           </div>
 
-          {activeTab === 'songs' ? (
+          {/* ============================================================
+              TAB 1: POPULAR WORSHIP TEAMS (Click-to-Play + Per-Team Live Feed)
+              ============================================================ */}
+          {activeTab === 'teams' && (
+            <div className="rec-teams-panel">
+              {/* 10 Popular Worship Team Selector Pills */}
+              <div className="rec-team-pills" role="group" aria-label="인기 예배팀 선택">
+                {POPULAR_WORSHIP_TEAMS.map((team) => {
+                  const liveCount = liveUpdates?.byTeam?.[team.id]?.length || 0
+                  const hasRecent = (liveUpdates?.byTeam?.[team.id] || []).some((v) =>
+                    isWithinRecentDays(v.publishedAt, 14)
+                  )
+                  const isActive = selectedTeam.id === team.id
+                  return (
+                    <button
+                      key={team.id}
+                      id={`rec-team-${team.id}`}
+                      type="button"
+                      className={`rec-team-pill ${isActive ? 'active' : ''}`}
+                      style={isActive ? { '--team-accent': team.accent } : undefined}
+                      onClick={() => setSelectedTeamId(team.id)}
+                    >
+                      <strong>{team.name}</strong>
+                      <em>{team.songs.length + liveCount}</em>
+                      {hasRecent && <span className="rec-team-new-dot" title="최근 신곡 있음" />}
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Selected Team Banner */}
+              <div className="rec-team-banner" style={{ '--team-accent': selectedTeam.accent }}>
+                <div className="rec-team-banner-info">
+                  <div className="rec-team-banner-title">
+                    <h3>{selectedTeam.name}</h3>
+                    <span className="rec-team-en">{selectedTeam.englishName}</span>
+                  </div>
+                  <p>{selectedTeam.tagline}</p>
+                </div>
+                <div className="rec-team-banner-actions">
+                  {onRefreshLiveUpdates && (
+                    <button
+                      id="btn-rec-refresh-team"
+                      type="button"
+                      className="rec-refresh-btn"
+                      disabled={liveLoading}
+                      onClick={() => onRefreshLiveUpdates(true)}
+                      title="유튜브 공식 채널에서 최신 업로드 곡을 지금 확인합니다"
+                    >
+                      <RefreshCw size={13} className={liveLoading ? 'spin-icon' : ''} />
+                      <span>{liveLoading ? '확인 중...' : '최신곡 업데이트'}</span>
+                    </button>
+                  )}
+                  <a
+                    href={selectedTeam.channelUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rec-channel-link"
+                  >
+                    <ExternalLink size={12} />
+                    <span>공식 유튜브</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Per-Team Live Auto-Updated Uploads (when available from YouTube RSS) */}
+              {selectedTeamLiveSongs.length > 0 && (
+                <section className="rec-team-section">
+                  <div className="rec-section-subhead">
+                    <div className="rec-section-subhead-left">
+                      <Radio size={14} className="rec-live-pulse-icon" />
+                      <strong>{selectedTeam.name} 실시간 최신 업로드</strong>
+                      <span className="rec-subhead-count">
+                        자동 업데이트 · {selectedTeamLiveSongs.length}곡
+                      </span>
+                    </div>
+                    {liveUpdates?.updatedAt && (
+                      <span className="rec-synced-stamp">
+                        최근 확인 {formatLastSyncedTime(liveUpdates.updatedAt)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="rec-video-grid">
+                    {selectedTeamLiveSongs.slice(0, 6).map((item) => {
+                      const isPlayingThis = playingSong?.youtubeUrl === item.youtubeUrl
+                      const isAdded = justAddedId === item.id
+                      const isNew = isWithinRecentDays(item.publishedAt, 14)
+                      const thumb = item.thumbnailUrl || buildYoutubeThumbnailUrl(item.youtubeUrl)
+                      return (
+                        <article
+                          key={item.id}
+                          className={`rec-video-card ${isPlayingThis ? 'is-playing' : ''}`}
+                        >
+                          <button
+                            type="button"
+                            className="rec-video-thumb-hit"
+                            onClick={() => handlePlayInApp(item)}
+                            title="앱 안에서 바로 듣기 (영상 / 소리만 전환 가능)"
+                          >
+                            <img src={thumb} alt={item.title} className="rec-video-thumb" loading="lazy" />
+                            <span className="rec-video-play-overlay">
+                              <Play size={18} />
+                            </span>
+                            {isNew && <span className="rec-new-badge">NEW</span>}
+                            {item.key && <span className="rec-thumb-key-badge">{item.key} Key</span>}
+                          </button>
+                          <div className="rec-video-body">
+                            <div className="rec-video-meta-row">
+                              <span className="rec-video-team-tag">{selectedTeam.name}</span>
+                              <span className="rec-video-date">
+                                {formatPublishDateLabel(item.publishedAt || item.publishedDate)}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="rec-video-title-btn"
+                              onClick={() => handlePlayInApp(item)}
+                            >
+                              {item.title}
+                            </button>
+                            <div className="rec-video-actions">
+                              <button
+                                type="button"
+                                className={`rec-play-btn ${isPlayingThis ? 'playing' : ''}`}
+                                onClick={() => handlePlayInApp(item)}
+                              >
+                                {isPlayingThis ? <Headphones size={12} /> : <Play size={12} />}
+                                <span>{isPlayingThis ? '재생 중' : '바로 듣기'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className={`rec-act-add ${isAdded ? 'added' : ''}`}
+                                onClick={() => handleAddSingleRec(item)}
+                              >
+                                {isAdded ? <Check size={12} /> : <Plus size={12} />}
+                                <span>{isAdded ? '담김!' : '콘티 담기'}</span>
+                              </button>
+                              {onSearchSheetForSong && (
+                                <button
+                                  type="button"
+                                  className="rec-act-btn"
+                                  onClick={() => onSearchSheetForSong(item.title, item.key)}
+                                >
+                                  <Search size={12} />
+                                  <span>악보</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </article>
+                      )
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {/* Curated Top Songs of Selected Team */}
+              <section className="rec-team-section">
+                <div className="rec-section-subhead">
+                  <div className="rec-section-subhead-left">
+                    <CirclePlay size={14} />
+                    <strong>{selectedTeam.name} 대표 인기 찬양</strong>
+                    <span className="rec-subhead-count">{selectedTeam.songs.length}곡 · 눌러서 바로 듣기</span>
+                  </div>
+                </div>
+                <div className="rec-video-grid">
+                  {selectedTeam.songs.map((item) => {
+                    const tempo = getTempoCategory(item.bpm)
+                    const isPlayingThis = playingSong?.youtubeUrl === item.youtubeUrl
+                    const isAdded = justAddedId === item.id
+                    return (
+                      <article
+                        key={item.id}
+                        className={`rec-video-card ${isPlayingThis ? 'is-playing' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          className="rec-video-thumb-hit"
+                          onClick={() => handlePlayInApp(item)}
+                          title="누르면 앱 안에서 바로 재생됩니다 (영상 / 소리만 전환)"
+                        >
+                          <img
+                            src={item.thumbnailUrl}
+                            alt={item.title}
+                            className="rec-video-thumb"
+                            loading="lazy"
+                          />
+                          <span className="rec-video-play-overlay">
+                            <Play size={18} />
+                          </span>
+                          <span className="rec-thumb-key-badge">{item.key} Key</span>
+                        </button>
+                        <div className="rec-video-body">
+                          <div className="rec-video-meta-row">
+                            <span className={`library-tempo-tag is-${tempo.id}`}>{item.bpm} BPM</span>
+                            {(item.themes || []).slice(0, 2).map((t) => (
+                              <span key={t} className="rec-mini-theme-tag">
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            className="rec-video-title-btn"
+                            onClick={() => handlePlayInApp(item)}
+                          >
+                            {item.title}
+                          </button>
+                          <p className="rec-video-lyric">&ldquo;{item.lyricHook}&rdquo;</p>
+                          <div className="rec-video-actions">
+                            <button
+                              type="button"
+                              className={`rec-play-btn ${isPlayingThis ? 'playing' : ''}`}
+                              onClick={() => handlePlayInApp(item)}
+                            >
+                              {isPlayingThis ? <Headphones size={12} /> : <Play size={12} />}
+                              <span>{isPlayingThis ? '재생 중' : '바로 듣기'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className={`rec-act-add ${isAdded ? 'added' : ''}`}
+                              onClick={() => handleAddSingleRec(item)}
+                              title="곡 정보와 유튜브 레퍼런스를 함께 콘티에 담습니다"
+                            >
+                              {isAdded ? <Check size={12} /> : <Plus size={12} />}
+                              <span>{isAdded ? '담김!' : '콘티 담기'}</span>
+                            </button>
+                            {onSearchSheetForSong && (
+                              <button
+                                type="button"
+                                className="rec-act-btn"
+                                onClick={() => onSearchSheetForSong(item.title, item.key)}
+                                title="악보 검색창 열기"
+                              >
+                                <Search size={12} />
+                                <span>악보</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* ============================================================
+              TAB 2: LIVE AUTO-UPDATING NEW RELEASES FEED
+              ============================================================ */}
+          {activeTab === 'latest' && (
+            <div className="rec-latest-panel">
+              <div className="rec-live-status-banner">
+                <div className="rec-live-status-left">
+                  <span className="rec-live-dot-badge">
+                    <Radio size={13} />
+                    <span>자동 업데이트</span>
+                  </span>
+                  <div>
+                    <strong>10개 인기 예배팀 공식 유튜브 최신 신곡 피드</strong>
+                    <p>
+                      새 찬양 영상이 업로드되면 앱을 열 때마다 자동으로 최신 목록이 반영됩니다.
+                      {liveUpdates?.updatedAt
+                        ? ` (최근 동기화: ${formatLastSyncedTime(liveUpdates.updatedAt)} · ${liveUpdates.totalCount || 0}곡)`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+                {onRefreshLiveUpdates && (
+                  <button
+                    id="btn-rec-refresh-live"
+                    type="button"
+                    className="rec-refresh-btn is-primary"
+                    disabled={liveLoading}
+                    onClick={() => onRefreshLiveUpdates(true)}
+                  >
+                    <RefreshCw size={13} className={liveLoading ? 'spin-icon' : ''} />
+                    <span>{liveLoading ? '불러오는 중...' : '지금 업데이트 확인'}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Filter by team inside Latest Feed */}
+              <div className="rec-theme-ribbon" role="group" aria-label="최신곡 팀 필터">
+                <button
+                  type="button"
+                  className={`rec-theme-chip ${latestTeamFilter === 'all' ? 'active' : ''}`}
+                  onClick={() => setLatestTeamFilter('all')}
+                >
+                  전체 10팀
+                </button>
+                {POPULAR_WORSHIP_TEAMS.map((team) => (
+                  <button
+                    key={team.id}
+                    type="button"
+                    className={`rec-theme-chip ${latestTeamFilter === team.id ? 'active' : ''}`}
+                    onClick={() => setLatestTeamFilter(team.id)}
+                  >
+                    {team.name}
+                  </button>
+                ))}
+              </div>
+
+              {liveError && latestFeedItems.length === 0 && (
+                <div className="rec-live-fallback-note" role="status">
+                  <span>
+                    실시간 피드 안내: {liveError} 아래의 엄선된 인기 예배팀 찬양은 지금 바로 재생하고 콘티에 담을 수 있습니다.
+                  </span>
+                </div>
+              )}
+
+              {latestFeedItems.length > 0 ? (
+                <div className="rec-video-grid">
+                  {latestFeedItems.map((item) => {
+                    const isPlayingThis = playingSong?.youtubeUrl === item.youtubeUrl
+                    const isAdded = justAddedId === item.id
+                    const isNew = isWithinRecentDays(item.publishedAt, 14)
+                    const thumb = item.thumbnailUrl || buildYoutubeThumbnailUrl(item.youtubeUrl)
+                    return (
+                      <article
+                        key={item.id}
+                        className={`rec-video-card ${isPlayingThis ? 'is-playing' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          className="rec-video-thumb-hit"
+                          onClick={() => handlePlayInApp(item)}
+                        >
+                          <img src={thumb} alt={item.title} className="rec-video-thumb" loading="lazy" />
+                          <span className="rec-video-play-overlay">
+                            <Play size={18} />
+                          </span>
+                          {isNew && <span className="rec-new-badge">NEW</span>}
+                          {item.key && <span className="rec-thumb-key-badge">{item.key} Key</span>}
+                        </button>
+                        <div className="rec-video-body">
+                          <div className="rec-video-meta-row">
+                            <span className="rec-video-team-tag">{item.teamName}</span>
+                            <span className="rec-video-date">
+                              {formatPublishDateLabel(item.publishedAt || item.publishedDate)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="rec-video-title-btn"
+                            onClick={() => handlePlayInApp(item)}
+                          >
+                            {item.title}
+                          </button>
+                          <div className="rec-video-actions">
+                            <button
+                              type="button"
+                              className={`rec-play-btn ${isPlayingThis ? 'playing' : ''}`}
+                              onClick={() => handlePlayInApp(item)}
+                            >
+                              {isPlayingThis ? <Headphones size={12} /> : <Play size={12} />}
+                              <span>{isPlayingThis ? '재생 중' : '바로 듣기'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className={`rec-act-add ${isAdded ? 'added' : ''}`}
+                              onClick={() => handleAddSingleRec(item)}
+                            >
+                              {isAdded ? <Check size={12} /> : <Plus size={12} />}
+                              <span>{isAdded ? '담김!' : '콘티 담기'}</span>
+                            </button>
+                            {onSearchSheetForSong && (
+                              <button
+                                type="button"
+                                className="rec-act-btn"
+                                onClick={() => onSearchSheetForSong(item.title, item.key)}
+                              >
+                                <Search size={12} />
+                                <span>악보</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              ) : (
+                /* Graceful fallback when offline or on static preview without serverless endpoint */
+                <div className="rec-video-grid">
+                  {fallbackCuratedShowcase.map((item) => {
+                    const isPlayingThis = playingSong?.youtubeUrl === item.youtubeUrl
+                    const isAdded = justAddedId === item.id
+                    return (
+                      <article
+                        key={item.id}
+                        className={`rec-video-card ${isPlayingThis ? 'is-playing' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          className="rec-video-thumb-hit"
+                          onClick={() => handlePlayInApp(item)}
+                        >
+                          <img
+                            src={item.thumbnailUrl}
+                            alt={item.title}
+                            className="rec-video-thumb"
+                            loading="lazy"
+                          />
+                          <span className="rec-video-play-overlay">
+                            <Play size={18} />
+                          </span>
+                          <span className="rec-thumb-key-badge">{item.key} Key</span>
+                        </button>
+                        <div className="rec-video-body">
+                          <div className="rec-video-meta-row">
+                            <span className="rec-video-team-tag">{item.teamName}</span>
+                            <span className="rec-video-date">인기 추천</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="rec-video-title-btn"
+                            onClick={() => handlePlayInApp(item)}
+                          >
+                            {item.title}
+                          </button>
+                          <p className="rec-video-lyric">&ldquo;{item.lyricHook}&rdquo;</p>
+                          <div className="rec-video-actions">
+                            <button
+                              type="button"
+                              className={`rec-play-btn ${isPlayingThis ? 'playing' : ''}`}
+                              onClick={() => handlePlayInApp(item)}
+                            >
+                              {isPlayingThis ? <Headphones size={12} /> : <Play size={12} />}
+                              <span>{isPlayingThis ? '재생 중' : '바로 듣기'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className={`rec-act-add ${isAdded ? 'added' : ''}`}
+                              onClick={() => handleAddSingleRec(item)}
+                            >
+                              {isAdded ? <Check size={12} /> : <Plus size={12} />}
+                              <span>{isAdded ? '담김!' : '콘티 담기'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ============================================================
+              TAB 3: CODE / LYRICS THEME DIRECTORY (101 SONGS)
+              ============================================================ */}
+          {activeTab === 'songs' && (
             <>
               {/* 1-Tap Musical Key Ribbon */}
               <div className="rec-key-ribbon" role="group" aria-label="코드(Key)별 빠른 선택">
@@ -457,6 +1046,11 @@ export default function RecommendedSongsModal({
                         {sec.items.map((item) => {
                           const tempo = getTempoCategory(item.bpm)
                           const isAdded = justAddedId === item.id
+                          const matchedPlayable = playableByTitleMap.get(
+                            normalizeSongTitleKey(item.title)
+                          )
+                          const isPlayingThis =
+                            matchedPlayable && playingSong?.youtubeUrl === matchedPlayable.youtubeUrl
                           return (
                             <article key={item.id} className="rec-song-row">
                               <div className="rec-song-main">
@@ -484,7 +1078,13 @@ export default function RecommendedSongsModal({
                                 <button
                                   type="button"
                                   className={`rec-act-add ${isAdded ? 'added' : ''}`}
-                                  onClick={() => handleAddSingleRec(item)}
+                                  onClick={() =>
+                                    handleAddSingleRec(
+                                      matchedPlayable
+                                        ? { ...item, youtubeUrl: matchedPlayable.youtubeUrl }
+                                        : item
+                                    )
+                                  }
                                   title="제목·키·템포를 콘티에 먼저 담습니다"
                                 >
                                   {isAdded ? <Check size={12} /> : <Plus size={12} />}
@@ -501,16 +1101,33 @@ export default function RecommendedSongsModal({
                                     <span>악보 찾기</span>
                                   </button>
                                 )}
-                                <a
-                                  href={buildYoutubeSearchUrl(item.title, item.key, item.artist)}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="rec-act-btn is-yt"
-                                  title="유튜브에서 이 찬양 들어보기"
-                                >
-                                  <CirclePlay size={12} />
-                                  <span>듣기</span>
-                                </a>
+                                {matchedPlayable ? (
+                                  <button
+                                    type="button"
+                                    className={`rec-act-btn is-yt ${isPlayingThis ? 'is-playing' : ''}`}
+                                    onClick={() =>
+                                      handlePlayInApp({
+                                        ...item,
+                                        youtubeUrl: matchedPlayable.youtubeUrl,
+                                      })
+                                    }
+                                    title="앱 안에서 바로 듣기"
+                                  >
+                                    <CirclePlay size={12} />
+                                    <span>{isPlayingThis ? '재생 중' : '바로 듣기'}</span>
+                                  </button>
+                                ) : (
+                                  <a
+                                    href={buildYoutubeSearchUrl(item.title, item.key, item.artist)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="rec-act-btn is-yt"
+                                    title="유튜브에서 이 찬양 들어보기"
+                                  >
+                                    <CirclePlay size={12} />
+                                    <span>듣기</span>
+                                  </a>
+                                )}
                               </div>
                             </article>
                           )
@@ -521,8 +1138,12 @@ export default function RecommendedSongsModal({
                 </div>
               )}
             </>
-          ) : (
-            /* Curated 4-Song Worship Conti Sets Tab */
+          )}
+
+          {/* ============================================================
+              TAB 4: CURATED 4-SONG WORSHIP CONTI SETS
+              ============================================================ */}
+          {activeTab === 'sets' && (
             <div className="rec-sets-grid">
               {RECOMMENDED_CONTI_SETS.map((setItem) => {
                 const setSongs = setItem.songIds.map(getRecommendedSongById).filter(Boolean)

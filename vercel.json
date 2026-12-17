@@ -7,6 +7,9 @@
     },
     "api/extract-lyrics.js": {
       "maxDuration": 60
+    },
+    "api/worship-updates.js": {
+      "maxDuration": 30
     }
   },
   "rewrites": [
