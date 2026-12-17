@@ -8,7 +8,6 @@ import {
   Columns2,
   Crop,
   Eye,
-  HelpCircle,
   Home,
   ListMusic,
   Maximize2,
@@ -1911,17 +1910,6 @@ export default function App() {
               <ZoomIn size={16} />
             </button>
           </div>
-
-          <button
-            id="btn-studio-guide"
-            type="button"
-            className="icon-btn-subtle"
-            onClick={() => setUserGuideOpen(true)}
-            title="워십북 사용설명서 보기"
-            aria-label="워십북 사용설명서 보기"
-          >
-            <HelpCircle size={17} />
-          </button>
 
           <button
             type="button"

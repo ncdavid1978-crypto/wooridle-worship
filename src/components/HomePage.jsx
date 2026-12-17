@@ -145,14 +145,6 @@ export default function HomePage({
       badge: pendingCount > 0 ? pendingCount : null,
       onClick: onOpenTeam,
     },
-    {
-      id: 'menu-guide',
-      title: '사용설명서',
-      description: '처음 쓰시나요? 콘티 · 필기 · 공유 · PPT 안내',
-      icon: HelpCircle,
-      tone: 'teal',
-      onClick: onOpenUserGuide,
-    },
   ]
 
   return (
@@ -380,26 +372,15 @@ export default function HomePage({
 
             <div className="home-welcome-actions">
               {!user ? (
-                <>
-                  <button
-                    id="btn-home-auth-cta"
-                    type="button"
-                    className="btn-primary home-quick-btn"
-                    onClick={onOpenTeam}
-                  >
-                    <LogIn size={15} />
-                    <span>로그인 · 회원가입</span>
-                  </button>
-                  <button
-                    id="btn-home-guide-top"
-                    type="button"
-                    className="btn-secondary home-quick-btn"
-                    onClick={onOpenUserGuide}
-                  >
-                    <HelpCircle size={15} />
-                    <span>사용설명서 보기</span>
-                  </button>
-                </>
+                <button
+                  id="btn-home-auth-cta"
+                  type="button"
+                  className="btn-primary home-quick-btn"
+                  onClick={onOpenTeam}
+                >
+                  <LogIn size={15} />
+                  <span>로그인 · 회원가입</span>
+                </button>
               ) : (
                 <>
                   <button
@@ -505,15 +486,6 @@ export default function HomePage({
                   >
                     <LogIn size={16} />
                     <span>로그인 · 회원가입</span>
-                  </button>
-                  <button
-                    id="btn-home-guide-from-gate"
-                    type="button"
-                    className="btn-secondary"
-                    onClick={onOpenUserGuide}
-                  >
-                    <HelpCircle size={16} />
-                    <span>사용설명서 보기</span>
                   </button>
                 </div>
               </div>
