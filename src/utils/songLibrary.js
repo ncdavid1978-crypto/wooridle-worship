@@ -174,22 +174,41 @@ export function saveFavoriteLibraryKeys(keys) {
   }
 }
 
-export function loadSavedLibrarySongs() {
+function getScopedLibraryKey(userId = '') {
+  const uid = String(userId || '').trim()
+  return uid ? `${LIBRARY_STORAGE_KEY}__${uid}` : ''
+}
+
+export function loadSavedLibrarySongs(userId = '') {
+  const scopedKey = getScopedLibraryKey(userId)
+  if (!scopedKey) return []
   try {
-    const raw = localStorage.getItem(LIBRARY_STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : []
+    const rawScoped = localStorage.getItem(scopedKey)
+    if (rawScoped) {
+      const parsed = JSON.parse(rawScoped)
+      return Array.isArray(parsed) ? parsed : []
+    }
+    const rawLegacy = localStorage.getItem(LIBRARY_STORAGE_KEY)
+    if (rawLegacy) {
+      const parsedLegacy = JSON.parse(rawLegacy)
+      if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
+        localStorage.setItem(scopedKey, JSON.stringify(parsedLegacy.slice(0, 140)))
+        return parsedLegacy.slice(0, 140)
+      }
+    }
+    return []
   } catch {
     return []
   }
 }
 
-export function saveSavedLibrarySongs(items) {
+export function saveSavedLibrarySongs(items, userId = '') {
+  const scopedKey = getScopedLibraryKey(userId)
+  if (!scopedKey) return
   try {
     // Cap archived items cleanly to prevent exceeding localStorage quota
     const safeList = Array.isArray(items) ? items.slice(0, 140) : []
-    localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(safeList))
+    localStorage.setItem(scopedKey, JSON.stringify(safeList))
   } catch {
     // Ignore quota errors
   }

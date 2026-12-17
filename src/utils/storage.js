@@ -1,25 +1,52 @@
-import { createInitialContis, WORSHIP_CATALOG } from '../data/worshipCatalog'
+import { WORSHIP_CATALOG } from '../data/worshipCatalog'
 import { getSavedToken, readLocalHybridDb, writeLocalHybridDb } from './authApi'
 import { buildApiUrl, isSupabaseConfigured, supabase } from './supabaseClient'
 
 const STORAGE_KEY = 'selah_conti_store_v1'
 const LOCAL_SHARES_KEY = 'selah_local_shares_v1'
 
-export function loadContisFromLocal() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return createInitialContis()
-    const parsed = JSON.parse(raw)
-    if (Array.isArray(parsed)) return parsed
-  } catch {
-    // Fallback
-  }
-  return createInitialContis()
+export function getScopedContisKey(userId = '') {
+  const uid = String(userId || '').trim()
+  return uid ? `${STORAGE_KEY}__${uid}` : ''
 }
 
-export function saveContisToLocal(contis) {
+export function loadContisFromLocal(userId = '') {
+  const scopedKey = getScopedContisKey(userId)
+  // When not logged in, NEVER reveal previously saved work from localStorage
+  if (!scopedKey) return []
+
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(contis))
+    const rawScoped = localStorage.getItem(scopedKey)
+    if (rawScoped) {
+      const parsed = JSON.parse(rawScoped)
+      if (Array.isArray(parsed)) return parsed
+    }
+
+    // One-time safe migration from legacy shared key for existing signed-in users
+    const rawLegacy = localStorage.getItem(STORAGE_KEY)
+    if (rawLegacy) {
+      const parsedLegacy = JSON.parse(rawLegacy)
+      if (Array.isArray(parsedLegacy)) {
+        const ownLegacy = parsedLegacy.filter(
+          (c) => c && (!c.ownerId || c.ownerId === userId)
+        )
+        if (ownLegacy.length > 0) {
+          localStorage.setItem(scopedKey, JSON.stringify(ownLegacy))
+          return ownLegacy
+        }
+      }
+    }
+  } catch {
+    // Fallback to empty workspace until cloud sync completes
+  }
+  return []
+}
+
+export function saveContisToLocal(contis, userId = '') {
+  const scopedKey = getScopedContisKey(userId)
+  if (!scopedKey) return
+  try {
+    localStorage.setItem(scopedKey, JSON.stringify(contis))
   } catch {
     // Ignore quota errors
   }
@@ -783,7 +810,8 @@ export async function saveSharedLinkAnnotationsToCloud(shareId, songId, sharedLa
 }
 
 export function subscribeContisUpdates(userId, onRemoteContis, { pollIntervalMs = 5000 } = {}) {
-  if (typeof onRemoteContis !== 'function') return () => {}
+  const scopedKey = getScopedContisKey(userId)
+  if (typeof onRemoteContis !== 'function' || !scopedKey) return () => {}
   let disposed = false
   let inFlight = false
 
@@ -803,9 +831,9 @@ export function subscribeContisUpdates(userId, onRemoteContis, { pollIntervalMs 
       })
   }
 
-  // Cross-tab instant localStorage sync (same browser/device)
+  // Cross-tab instant localStorage sync (same browser/device & same signed-in account)
   const onStorage = (e) => {
-    if (e.key !== STORAGE_KEY || !e.newValue || disposed) return
+    if (e.key !== scopedKey || !e.newValue || disposed) return
     try {
       const parsed = JSON.parse(e.newValue)
       if (Array.isArray(parsed)) {

@@ -8,6 +8,7 @@ import {
   Columns2,
   Crop,
   Eye,
+  HelpCircle,
   Home,
   ListMusic,
   Maximize2,
@@ -45,6 +46,7 @@ import SheetMusicRenderer from './components/SheetMusicRenderer'
 import SongFormEditor from './components/SongFormEditor'
 import TeamAuthModal from './components/TeamAuthModal'
 import TeamLibraryModal from './components/TeamLibraryModal'
+import UserGuideModal from './components/UserGuideModal'
 import ViewerPage from './components/ViewerPage'
 import YoutubeReferenceBar from './components/YoutubeReferenceBar'
 import { FULL_WORSHIP_SONG_INDEX } from './data/worshipSongIndex'
@@ -127,15 +129,25 @@ function readInitialLibraryParam() {
 }
 
 export default function App() {
-  const [contis, setContis] = useState(() => hydratePersonalAnnotationsOnContis(loadContisFromLocal()))
-  const [activeContiId, setActiveContiId] = useState(() => loadContisFromLocal()[0]?.id || '')
-  const [activeSongId, setActiveSongId] = useState(() => loadContisFromLocal()[0]?.songs?.[0]?.id || '')
-  const [sharedNotice, setSharedNotice] = useState('')
-
   // Hybrid Auth & Multi-Team State (hydrated synchronously from localStorage cache for zero-flicker reload)
-  const [user, setUser] = useState(() => readCachedAuth().user)
-  const [teams, setTeams] = useState(() => readCachedAuth().teams)
-  const [activeTeamId, setActiveTeamId] = useState(() => readCachedAuth().teams?.[0]?.id || '')
+  const initialAuth = useMemo(() => readCachedAuth(), [])
+  const initialUserId = initialAuth.user?.id || ''
+
+  const [user, setUser] = useState(() => initialAuth.user)
+  const [teams, setTeams] = useState(() => initialAuth.teams)
+  const [activeTeamId, setActiveTeamId] = useState(() => initialAuth.teams?.[0]?.id || '')
+
+  // Strictly hide previous work when not logged in (only hydrate scoped local data for signed-in account)
+  const [contis, setContis] = useState(() =>
+    initialUserId ? hydratePersonalAnnotationsOnContis(loadContisFromLocal(initialUserId)) : []
+  )
+  const [activeContiId, setActiveContiId] = useState(() =>
+    initialUserId ? loadContisFromLocal(initialUserId)[0]?.id || '' : ''
+  )
+  const [activeSongId, setActiveSongId] = useState(() =>
+    initialUserId ? loadContisFromLocal(initialUserId)[0]?.songs?.[0]?.id || '' : ''
+  )
+  const [sharedNotice, setSharedNotice] = useState('')
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(() => {
     try {
       return (window.location.hash || '').includes('type=recovery')
@@ -182,8 +194,10 @@ export default function App() {
   const [lastPointerType, setLastPointerType] = useState('')
   const [historyMap, setHistoryMap] = useState({})
 
-  // Team Sheet Library (auto-archived + synced across contis)
-  const [savedLibrary, setSavedLibrary] = useState(() => loadSavedLibrarySongs())
+  // My Sheet Library (scoped per signed-in user; strictly empty when logged out)
+  const [savedLibrary, setSavedLibrary] = useState(() =>
+    initialUserId ? loadSavedLibrarySongs(initialUserId) : []
+  )
 
   // Live Auto-Updating Popular Worship Team New Releases (YouTube Atom RSS via /api/worship-updates)
   const [liveWorshipUpdates, setLiveWorshipUpdates] = useState(() => loadCachedWorshipUpdates())
@@ -229,6 +243,7 @@ export default function App() {
   // Modals & PWA Install Guide
   const pwa = usePwaInstall()
   const [installGuideOpen, setInstallGuideOpen] = useState(false)
+  const [userGuideOpen, setUserGuideOpen] = useState(false)
   const [searchModalOpen, setSearchModalOpen] = useState(false)
   const [libraryModalOpen, setLibraryModalOpen] = useState(false)
   const [lyricsPptModalOpen, setLyricsPptModalOpen] = useState(false)
@@ -335,8 +350,46 @@ export default function App() {
     activeTeamIdRef.current = activeTeamId
   }, [activeTeamId])
 
+  const loadedWorkspaceUserIdRef = useRef(initialUserId)
+
   useEffect(() => {
-    userIdRef.current = user?.id || ''
+    const nextUid = user?.id || ''
+    userIdRef.current = nextUid
+    if (nextUid === loadedWorkspaceUserIdRef.current) return
+    loadedWorkspaceUserIdRef.current = nextUid
+
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    hasUnsavedChangesRef.current = false
+    cloudHydratedRef.current = false
+
+    if (!nextUid) {
+      // Logged out: strictly hide all previously worked-on contis, library songs, and open workspace panels
+      contisRef.current = []
+      setContis([])
+      setActiveContiId('')
+      setActiveSongId('')
+      setSavedLibrary([])
+      setHistoryMap({})
+      setLibraryModalOpen(false)
+      setLyricsPptModalOpen(false)
+      setShareModalOpen(false)
+      setPrintModalOpen(false)
+      setSearchModalOpen(false)
+      setActivePage('home')
+      return
+    }
+
+    // Signed in (or switched account): hydrate that account's scoped local workspace
+    const scopedContis = hydratePersonalAnnotationsOnContis(loadContisFromLocal(nextUid))
+    contisRef.current = scopedContis
+    setContis(scopedContis)
+    setActiveContiId(scopedContis[0]?.id || '')
+    setActiveSongId(scopedContis[0]?.songs?.[0]?.id || '')
+    setSavedLibrary(loadSavedLibrarySongs(nextUid))
+    setHistoryMap({})
   }, [user?.id])
 
   const applyRekeyedIds = useCallback((rekeyedIds) => {
@@ -346,7 +399,7 @@ export default function App() {
 
     const updated = contisRef.current.map((c) => (rekeyedIds[c.id] ? { ...c, id: rekeyedIds[c.id] } : c))
     contisRef.current = updated
-    saveContisToLocal(updated)
+    saveContisToLocal(updated, userIdRef.current)
     setContis(updated)
     setActiveContiId((prev) => (rekeyedIds[prev] ? rekeyedIds[prev] : prev))
   }, [])
@@ -408,7 +461,7 @@ export default function App() {
       const prev = contisRef.current
       const next = typeof updater === 'function' ? updater(prev) : updater
       contisRef.current = next
-      saveContisToLocal(next)
+      saveContisToLocal(next, userIdRef.current)
       setContis(next)
 
       const uid = userIdRef.current
@@ -455,7 +508,7 @@ export default function App() {
       if (hasUnsavedChangesRef.current && source === 'cloud') {
         if (JSON.stringify(contisRef.current) !== JSON.stringify(merged)) {
           contisRef.current = merged
-          saveContisToLocal(merged)
+          saveContisToLocal(merged, uid)
           setContis(merged)
         }
         if (uid && Date.now() - lastRetryAtRef.current > 4000) {
@@ -468,7 +521,7 @@ export default function App() {
       if (JSON.stringify(contisRef.current) === JSON.stringify(merged)) return
 
       contisRef.current = merged
-      saveContisToLocal(merged)
+      saveContisToLocal(merged, uid)
       setContis(merged)
       setActiveContiId((prev) => (merged.some((c) => c.id === prev) ? prev : merged[0]?.id || ''))
       setSyncError('')
@@ -512,7 +565,7 @@ export default function App() {
           })
           if (nextList.length > 0) {
             contisRef.current = nextList
-            saveContisToLocal(nextList)
+            saveContisToLocal(nextList, user.id)
             setContis(nextList)
             setActiveContiId((prev) =>
               nextList.some((c) => c.id === prev) ? prev : nextList[0]?.id || ''
@@ -571,7 +624,7 @@ export default function App() {
             preserveLocalTeamId: !diag.hasTeamIdColumn,
           })
           contisRef.current = nextList
-          saveContisToLocal(nextList)
+          saveContisToLocal(nextList, user.id)
           setContis(nextList)
           setActiveContiId((prev) => (nextList.some((c) => c.id === prev) ? prev : nextList[0].id))
           setSyncError('')
@@ -618,7 +671,7 @@ export default function App() {
     dirtyVersionRef.current = v
     hasUnsavedChangesRef.current = true
     contisRef.current = updated
-    saveContisToLocal(updated)
+    saveContisToLocal(updated, user.id)
     setContis(updated)
     flushContisToCloud(updated, user.id, v)
   }, [authReady, cloudHydrated, user?.id, teams, activeTeamId, flushContisToCloud])
@@ -893,7 +946,7 @@ export default function App() {
           lastUsedDate: sourceConti?.date || new Date().toISOString().slice(0, 10),
           sourceContiTitle: sourceConti?.title || '',
         })
-        saveSavedLibrarySongs(next)
+        saveSavedLibrarySongs(next, userIdRef.current)
         return next
       })
     },
@@ -903,7 +956,7 @@ export default function App() {
   const handleRemoveArchivedSong = useCallback((libraryKey) => {
     setSavedLibrary((prev) => {
       const next = removeLibraryItem(prev, libraryKey)
-      saveSavedLibrarySongs(next)
+      saveSavedLibrarySongs(next, userIdRef.current)
       return next
     })
   }, [])
@@ -917,7 +970,7 @@ export default function App() {
         lastUsedDate: new Date().toISOString().slice(0, 10),
         sourceContiTitle: sourceTitle || '공유받은 악보 보관함',
       })
-      saveSavedLibrarySongs(next)
+      saveSavedLibrarySongs(next, userIdRef.current)
       return next
     })
     return valid.length
@@ -1214,7 +1267,7 @@ export default function App() {
             : c
         )
         contisRef.current = nextContis
-        saveContisToLocal(nextContis)
+        saveContisToLocal(nextContis, userIdRef.current)
         setContis(nextContis)
         return
       }
@@ -1242,7 +1295,7 @@ export default function App() {
             : c
         )
         contisRef.current = nextContis
-        saveContisToLocal(nextContis)
+        saveContisToLocal(nextContis, userIdRef.current)
         setContis(nextContis)
         pushTeamSharedAnnotations(contiId, songId, nextSnapshot.shared, { immediate })
       }
@@ -1671,6 +1724,14 @@ export default function App() {
         onClose={() => setInstallGuideOpen(false)}
         pwa={pwa}
       />
+      <UserGuideModal
+        isOpen={userGuideOpen}
+        onClose={() => setUserGuideOpen(false)}
+        user={user}
+        onOpenAuth={() => setTeamModalOpen(true)}
+        onOpenInstallGuide={() => setInstallGuideOpen(true)}
+        onOpenRecommended={() => setRecommendedModalOpen(true)}
+      />
       <PrintDocument conti={activeConti} activeSongId={activeSong?.id} printOptions={printOptions} />
     </>
   )
@@ -1709,6 +1770,7 @@ export default function App() {
           onOpenPrint={() => setPrintModalOpen(true)}
           onOpenTeam={() => setTeamModalOpen(true)}
           onOpenInstallGuide={() => setInstallGuideOpen(true)}
+          onOpenUserGuide={() => setUserGuideOpen(true)}
           onQuickMemberAction={handleQuickMemberAction}
           onApproveAllPending={handleApproveAllPending}
           onRefreshTeams={handleRefreshTeams}
@@ -1849,6 +1911,17 @@ export default function App() {
               <ZoomIn size={16} />
             </button>
           </div>
+
+          <button
+            id="btn-studio-guide"
+            type="button"
+            className="icon-btn-subtle"
+            onClick={() => setUserGuideOpen(true)}
+            title="워십북 사용설명서 보기"
+            aria-label="워십북 사용설명서 보기"
+          >
+            <HelpCircle size={17} />
+          </button>
 
           <button
             type="button"

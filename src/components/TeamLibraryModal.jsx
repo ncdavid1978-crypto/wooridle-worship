@@ -1079,10 +1079,16 @@ export default function TeamLibraryModal({
           {/* Grouped or Flat Library Grid */}
           {filtered.length === 0 ? (
             <div className="library-empty">
-              <Music2 size={28} />
-              <strong>조건에 맞는 보관 악보가 없습니다</strong>
+              {!user ? <Lock size={28} /> : <Music2 size={28} />}
+              <strong>
+                {!user
+                  ? '로그인 후 내 악보 보관함을 확인하세요'
+                  : '조건에 맞는 보관 악보가 없습니다'}
+              </strong>
               <p>
-                필터를 초기화하거나 콘티에 악보를 추가하면 자동으로 내 악보 보관함에 정리되어 다음 예배 때도 바로 꺼내 쓸 수 있습니다.
+                {!user
+                  ? '로그인이 되지 않은 상태에서는 이전 작업 악보가 표시되지 않습니다. 로그인하면 저장해 둔 내 악보 보관함이 바로 불러와집니다.'
+                  : '필터를 초기화하거나 콘티에 악보를 추가하면 자동으로 내 악보 보관함에 정리되어 다음 예배 때도 바로 꺼내 쓸 수 있습니다.'}
               </p>
               {(quickFilter !== 'all' || keyFilter || teamFilter || query) && (
                 <button

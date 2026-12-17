@@ -7,6 +7,7 @@ import {
   Download,
   Eye,
   FolderHeart,
+  HelpCircle,
   Lock,
   LogIn,
   Moon,
@@ -57,6 +58,7 @@ export default function HomePage({
   onOpenPrint,
   onOpenTeam,
   onOpenInstallGuide,
+  onOpenUserGuide,
   onQuickMemberAction,
   onApproveAllPending,
   onRefreshTeams,
@@ -96,7 +98,7 @@ export default function HomePage({
       description: '저장된 악보 정리 · 코드/제목 정렬 · 보관함 공유',
       icon: FolderHeart,
       tone: 'teal',
-      badge: libraryCount > 0 ? libraryCount : null,
+      badge: user && libraryCount > 0 ? libraryCount : null,
       onClick: onOpenLibrary,
     },
     {
@@ -143,6 +145,14 @@ export default function HomePage({
       badge: pendingCount > 0 ? pendingCount : null,
       onClick: onOpenTeam,
     },
+    {
+      id: 'menu-guide',
+      title: '사용설명서',
+      description: '처음 쓰시나요? 콘티 · 필기 · 공유 · PPT 안내',
+      icon: HelpCircle,
+      tone: 'teal',
+      onClick: onOpenUserGuide,
+    },
   ]
 
   return (
@@ -184,6 +194,17 @@ export default function HomePage({
               </span>
             </button>
           )}
+
+          <button
+            id="btn-home-guide"
+            type="button"
+            className="btn-secondary-sm btn-home-guide"
+            onClick={onOpenUserGuide}
+            title="워십북 사용설명서 보기"
+          >
+            <HelpCircle size={14} />
+            <span>사용설명서</span>
+          </button>
 
           <button
             id="btn-home-install"
@@ -370,13 +391,13 @@ export default function HomePage({
                     <span>로그인 · 회원가입</span>
                   </button>
                   <button
-                    id="btn-home-new-conti-top"
+                    id="btn-home-guide-top"
                     type="button"
                     className="btn-secondary home-quick-btn"
-                    onClick={onCreateConti}
+                    onClick={onOpenUserGuide}
                   >
-                    <Plus size={15} />
-                    <span>새 콘티 만들기</span>
+                    <HelpCircle size={15} />
+                    <span>사용설명서 보기</span>
                   </button>
                 </>
               ) : (
@@ -441,25 +462,62 @@ export default function HomePage({
             </div>
           </section>
 
-          {/* Saved Worship Contis List */}
+          {/* Saved Worship Contis List (Hidden when logged out for privacy!) */}
           <section className="home-section" aria-labelledby="home-contis-heading">
             <div className="home-section-head">
               <div>
-                <h2 id="home-contis-heading">내 예배 콘티 ({contis.length})</h2>
-                <p>콘티를 선택해 악보를 편집하거나 예배 뷰어로 바로 열 수 있습니다</p>
+                <h2 id="home-contis-heading">
+                  내 예배 콘티 {user ? `(${contis.length})` : ''}
+                </h2>
+                <p>
+                  {user
+                    ? '콘티를 선택해 악보를 편집하거나 예배 뷰어로 바로 열 수 있습니다'
+                    : '로그인하시면 이전에 작업했던 내 콘티와 팀 공유 콘티가 안전하게 표시됩니다'}
+                </p>
               </div>
-              <button
-                id="btn-home-new-conti"
-                type="button"
-                className="btn-secondary-sm home-new-btn"
-                onClick={onCreateConti}
-              >
-                <Plus size={15} />
-                <span>새 콘티</span>
-              </button>
+              {user && (
+                <button
+                  id="btn-home-new-conti"
+                  type="button"
+                  className="btn-secondary-sm home-new-btn"
+                  onClick={onCreateConti}
+                >
+                  <Plus size={15} />
+                  <span>새 콘티</span>
+                </button>
+              )}
             </div>
 
-            {contis.length === 0 ? (
+            {!user ? (
+              <div id="home-login-gate-card" className="home-empty-contis home-login-gate-card">
+                <Lock size={28} />
+                <strong>로그인 후 내 작업 내용을 확인하세요</strong>
+                <p>
+                  로그인이 되지 않은 상태에서는 개인정보 보호를 위해 이전에 작업했던 콘티와 악보 보관함이 표시되지 않습니다.
+                  로그인하면 기존에 작업하던 콘티가 그대로 불러와집니다.
+                </p>
+                <div className="home-login-gate-actions">
+                  <button
+                    id="btn-home-login-to-view"
+                    type="button"
+                    className="btn-primary"
+                    onClick={onOpenTeam}
+                  >
+                    <LogIn size={16} />
+                    <span>로그인 · 회원가입</span>
+                  </button>
+                  <button
+                    id="btn-home-guide-from-gate"
+                    type="button"
+                    className="btn-secondary"
+                    onClick={onOpenUserGuide}
+                  >
+                    <HelpCircle size={16} />
+                    <span>사용설명서 보기</span>
+                  </button>
+                </div>
+              </div>
+            ) : contis.length === 0 ? (
               <div className="home-empty-contis">
                 <Music2 size={28} />
                 <strong>아직 저장된 예배 콘티가 없습니다</strong>
