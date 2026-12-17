@@ -1388,6 +1388,7 @@ export default function App() {
         isOpen={libraryModalOpen}
         onClose={() => setLibraryModalOpen(false)}
         librarySongs={teamLibrarySongs}
+        teams={teams}
         activeConti={activeConti}
         canAddToActiveConti={canEditActiveConti}
         onAddSongToConti={handleAddSong}
@@ -1431,6 +1432,7 @@ export default function App() {
         isOpen={lyricsPptModalOpen}
         onClose={() => setLyricsPptModalOpen(false)}
         conti={activeConti}
+        librarySongs={teamLibrarySongs}
         onUpdateSong={handleUpdateSong}
       />
       <InstallAppModal

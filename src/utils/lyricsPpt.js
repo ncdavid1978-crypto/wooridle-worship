@@ -181,7 +181,88 @@ export function extractBuiltInLyricsFromSong(song) {
   return ''
 }
 
-function compressImageForLyricsOcr(src, maxDim = 1280, quality = 0.82) {
+export function buildLyricsSearchUrl(title = '', artist = '') {
+  const cleanTitle = String(title || '').trim()
+  const cleanArtist = String(artist || '')
+    .replace(/찬양팀 악보|웹 악보 이미지|팀 보관함 악보/g, '')
+    .trim()
+  const query = [cleanTitle, cleanArtist, '찬양 가사'].filter(Boolean).join(' ')
+  return `https://search.naver.com/search.naver?query=${encodeURIComponent(query || '찬양 가사')}`
+}
+
+function splitLongLyricLine(line = '', maxChars = 22) {
+  const s = String(line || '').replace(/\s{2,}/g, ' ').trim()
+  if (!s || s.length <= maxChars + 4) return s ? [s] : []
+  const words = s.split(' ')
+  if (words.length <= 1) {
+    const mid = Math.ceil(s.length / 2)
+    return [s.slice(0, mid), s.slice(mid)]
+  }
+  const result = []
+  let cur = ''
+  for (const w of words) {
+    const candidate = cur ? `${cur} ${w}` : w
+    if (candidate.length > maxChars && cur.length >= Math.floor(maxChars * 0.45)) {
+      result.push(cur)
+      cur = w
+    } else {
+      cur = candidate
+    }
+  }
+  if (cur) result.push(cur)
+  return result
+}
+
+export function autoFormatLyricsForPpt(rawText = '', { maxCharsPerLine = 22, linesPerStanza = 2 } = {}) {
+  const normalized = String(rawText || '')
+    .replace(/\r\n/g, '\n')
+    .trim()
+  if (!normalized) return ''
+
+  const chordOnlyRe = /^[A-G][#b♯♭]?(?:maj|min|dim|aug|sus|add|m|M)?[0-9]*(?:[#b♯♭]?[0-9]+)*(?:\/[A-G][#b♯♭]?)?$/
+  const rawLines = normalized.split('\n')
+  const groups = []
+  let curSection = ''
+  let curLines = []
+
+  const flushGroup = () => {
+    if (curLines.length === 0) return
+    const chunks = []
+    for (let i = 0; i < curLines.length; i += linesPerStanza) {
+      chunks.push(curLines.slice(i, i + linesPerStanza).join('\n'))
+    }
+    const body = chunks.join('\n\n')
+    groups.push(curSection ? `[${curSection}]\n${body}` : body)
+    curSection = ''
+    curLines = []
+  }
+
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) {
+      flushGroup()
+      continue
+    }
+    if (isSectionHeaderLine(trimmed)) {
+      flushGroup()
+      curSection = cleanSectionHeaderText(trimmed)
+      continue
+    }
+    // Strip inline [Chord] brackets and pure chord-only rows
+    const withoutChords = trimmed.replace(/\[[^\]]+\]/g, '').replace(/\s{2,}/g, ' ').trim()
+    if (!withoutChords) continue
+    const tokens = withoutChords.split(/\s+/)
+    if (tokens.every((t) => chordOnlyRe.test(t) || t === '|' || t === '/')) continue
+
+    const splitLines = splitLongLyricLine(withoutChords, maxCharsPerLine)
+    curLines.push(...splitLines)
+  }
+  flushGroup()
+
+  return groups.join('\n\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+function compressImageForLyricsOcr(src, maxDim = 1024, quality = 0.72) {
   return new Promise((resolve) => {
     if (!src) {
       resolve('')
@@ -210,6 +291,12 @@ function compressImageForLyricsOcr(src, maxDim = 1280, quality = 0.82) {
         }
         ctx.fillStyle = '#FFFFFF'
         ctx.fillRect(0, 0, cw, ch)
+        // High-contrast grayscale boosts Hangul readability under staff lines while shrinking payload
+        try {
+          ctx.filter = 'grayscale(100%) contrast(135%) brightness(106%)'
+        } catch {
+          // fallback for older browsers without canvas filter
+        }
         ctx.drawImage(img, 0, 0, cw, ch)
         resolve(canvas.toDataURL('image/jpeg', quality))
       } catch {
@@ -227,9 +314,9 @@ export async function extractLyricsFromImageApi(song) {
     throw new Error('가사를 추출할 악보 이미지가 없습니다.')
   }
 
-  const preparedDataUrl = await compressImageForLyricsOcr(sourceUrl, 1280, 0.82)
+  const preparedDataUrl = await compressImageForLyricsOcr(sourceUrl, 1024, 0.72)
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 45000)
+  const timeout = setTimeout(() => controller.abort(), 28000)
 
   let res
   try {
@@ -246,7 +333,7 @@ export async function extractLyricsFromImageApi(song) {
     })
   } catch (err) {
     if (err?.name === 'AbortError') {
-      throw new Error('가사 추출 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.')
+      throw new Error('가사 추출 응답이 지연되었습니다. 다시 시도하거나 [가사 검색]으로 붙여넣어 주세요.')
     }
     throw new Error('서버에 연결하지 못했습니다. 네트워크 상태를 확인해 주세요.')
   } finally {
@@ -257,7 +344,7 @@ export async function extractLyricsFromImageApi(song) {
   if (!ct.includes('application/json')) {
     if (window.location.hostname.endsWith('github.io') || res.status === 404 || res.status === 405) {
       throw new Error(
-        '이미지 자동 가사 추출은 Vercel 주소(https://wooridle-worship-ukjf.vercel.app)에서 지원됩니다. 직접 붙여넣기로도 텍스트·PPT를 바로 만들 수 있습니다.'
+        '이미지 자동 가사 추출은 Vercel 주소(https://wooridle-worship-ukjf.vercel.app)에서 지원됩니다. [가사 검색] 후 붙여넣기로도 바로 PPT를 만들 수 있습니다.'
       )
     }
     throw new Error(`가사 추출 서버 오류 (${res.status})`)

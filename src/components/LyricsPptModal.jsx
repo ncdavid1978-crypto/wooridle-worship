@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import {
+  AlignLeft,
+  BookMarked,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -8,10 +10,13 @@ import {
   FileText,
   Loader2,
   Presentation,
+  Search,
   Sparkles,
   X,
 } from 'lucide-react'
 import {
+  autoFormatLyricsForPpt,
+  buildLyricsSearchUrl,
   buildPresentationDeckModel,
   downloadLyricsTextFile,
   extractBuiltInLyricsFromSong,
@@ -21,10 +26,18 @@ import {
   getPptTheme,
   PPT_THEMES,
 } from '../utils/lyricsPpt'
+import { findCachedLyricsInLibrary } from '../utils/songLibrary'
 
-export default function LyricsPptModal({ isOpen, conti, onClose, onUpdateSong }) {
+export default function LyricsPptModal({
+  isOpen,
+  conti,
+  librarySongs = [],
+  onClose,
+  onUpdateSong,
+}) {
   const [activeTab, setActiveTab] = useState('lyrics') // 'lyrics' | 'ppt'
   const [lyricsMap, setLyricsMap] = useState({})
+  const [cachedLoadedIds, setCachedLoadedIds] = useState(() => new Set())
   const [extractingIds, setExtractingIds] = useState(() => new Set())
   const [batchExtracting, setBatchExtracting] = useState(false)
   const [statusNotice, setStatusNotice] = useState(null) // { type: 'info' | 'success' | 'error', text }
@@ -51,15 +64,32 @@ export default function LyricsPptModal({ isOpen, conti, onClose, onUpdateSong })
 
   const songs = useMemo(() => conti?.songs || [], [conti])
 
-  // Initialize lyricsMap from each song's saved lyricsText / chordChart / vector sections when opened
+  // Initialize lyricsMap from each song's saved lyricsText / chordChart / vector sections,
+  // and auto-fill in 0ms from Team Sheet Library cache whenever previously saved!
   useEffect(() => {
     if (!isOpen || !conti) return
     const initial = {}
+    const fromCache = new Set()
     for (const song of conti.songs || []) {
-      initial[song.id] = extractBuiltInLyricsFromSong(song)
+      const builtIn = extractBuiltInLyricsFromSong(song)
+      if (builtIn) {
+        initial[song.id] = builtIn
+      } else {
+        const cached = findCachedLyricsInLibrary(song, librarySongs)
+        initial[song.id] = cached || ''
+        if (cached) fromCache.add(song.id)
+      }
     }
     setLyricsMap(initial)
-    setStatusNotice(null)
+    setCachedLoadedIds(fromCache)
+    setStatusNotice(
+      fromCache.size > 0
+        ? {
+            type: 'success',
+            text: `우리 팀 악보 보관함에 저장되어 있던 ${fromCache.size}곡의 가사를 즉시 불러왔습니다!`,
+          }
+        : null
+    )
     setCopied(false)
     setPreviewIdx(0)
   }, [isOpen, conti?.id])
@@ -129,15 +159,35 @@ export default function LyricsPptModal({ isOpen, conti, onClose, onUpdateSong })
     }
   }
 
+  const handleAutoFormatSong = (song) => {
+    const raw = String(lyricsMap[song.id] || '').trim()
+    if (!raw) {
+      setStatusNotice({
+        type: 'info',
+        text: `"${song.title}" 입력창에 가사를 먼저 붙여넣거나 추출해 주세요.`,
+      })
+      return
+    }
+    const formatted = autoFormatLyricsForPpt(raw, { maxCharsPerLine: 22, linesPerStanza: 2 })
+    handleLyricsChange(song.id, formatted)
+    setStatusNotice({
+      type: 'success',
+      text: `"${song.title}" 가사를 PPT용 2줄 단위로 깔끔하게 정리했습니다!`,
+    })
+  }
+
   const handleExtractSingleImage = async (song) => {
     if (!song || extractingIds.has(song.id)) return
     setExtractingIds((prev) => new Set(prev).add(song.id))
-    setStatusNotice({ type: 'info', text: `"${song.title}" 악보 이미지에서 가사를 추출하고 있습니다...` })
+    setStatusNotice({ type: 'info', text: `"${song.title}" 악보 이미지에서 고속으로 가사를 추출하고 있습니다...` })
     try {
       const res = await extractLyricsFromImageApi(song)
       const text = res.lyrics || ''
       handleLyricsChange(song.id, text)
-      setStatusNotice({ type: 'success', text: `"${song.title}" 가사 추출 완료!` })
+      setStatusNotice({
+        type: 'success',
+        text: `"${song.title}" 가사 추출 완료! (우리 팀 보관함에도 자동 저장되어 다음엔 0초로 불러옵니다)`,
+      })
     } catch (err) {
       setStatusNotice({
         type: 'error',
@@ -152,45 +202,64 @@ export default function LyricsPptModal({ isOpen, conti, onClose, onUpdateSong })
     }
   }
 
+  // Parallel batch extraction (up to 3 songs simultaneously for 3x faster multi-song OCR!)
   const handleExtractAllImages = async () => {
     if (batchExtracting || imageSongsNeedingOcr.length === 0) return
     setBatchExtracting(true)
+    const queue = [...imageSongsNeedingOcr]
+    const total = queue.length
+    let completed = 0
     let okCount = 0
     let lastErr = ''
-    for (let i = 0; i < imageSongsNeedingOcr.length; i++) {
-      const song = imageSongsNeedingOcr[i]
-      setExtractingIds((prev) => new Set(prev).add(song.id))
-      setStatusNotice({
-        type: 'info',
-        text: `이미지 악보 가사 자동 추출 중... (${i + 1}/${imageSongsNeedingOcr.length}: ${song.title})`,
-      })
-      try {
-        const res = await extractLyricsFromImageApi(song)
-        if (res.lyrics) {
-          handleLyricsChange(song.id, res.lyrics)
-          okCount += 1
-        }
-      } catch (err) {
-        lastErr = err.message || lastErr
-        if (err.needsApiKey) {
+    let abortAll = false
+
+    setStatusNotice({
+      type: 'info',
+      text: `이미지 악보 ${total}곡을 동시에 고속 가사 추출 중... (0/${total})`,
+    })
+
+    const worker = async () => {
+      while (queue.length > 0 && !abortAll) {
+        const song = queue.shift()
+        if (!song) break
+        setExtractingIds((prev) => new Set(prev).add(song.id))
+        try {
+          const res = await extractLyricsFromImageApi(song)
+          if (res.lyrics) {
+            handleLyricsChange(song.id, res.lyrics)
+            okCount += 1
+          }
+        } catch (err) {
+          lastErr = err.message || lastErr
+          if (err.needsApiKey) {
+            abortAll = true
+          }
+        } finally {
+          completed += 1
           setExtractingIds((prev) => {
             const next = new Set(prev)
             next.delete(song.id)
             return next
           })
-          break
+          if (!abortAll && completed < total) {
+            setStatusNotice({
+              type: 'info',
+              text: `이미지 악보 고속 가사 추출 중... (${completed}/${total} 완료)`,
+            })
+          }
         }
-      } finally {
-        setExtractingIds((prev) => {
-          const next = new Set(prev)
-          next.delete(song.id)
-          return next
-        })
       }
     }
+
+    const concurrency = Math.min(3, total)
+    await Promise.all(Array.from({ length: concurrency }, () => worker()))
+
     setBatchExtracting(false)
     if (okCount > 0 && !lastErr) {
-      setStatusNotice({ type: 'success', text: `이미지 악보 ${okCount}곡의 가사를 모두 추출했습니다!` })
+      setStatusNotice({
+        type: 'success',
+        text: `이미지 악보 ${okCount}곡의 가사를 모두 추출했습니다! (보관함에 자동 저장됨)`,
+      })
     } else if (okCount > 0 && lastErr) {
       setStatusNotice({ type: 'info', text: `${okCount}곡 추출 완료 (일부 오류: ${lastErr})` })
     } else if (lastErr) {
@@ -330,6 +399,7 @@ export default function LyricsPptModal({ isOpen, conti, onClose, onUpdateSong })
                         song.sheetType === 'image' || song.sheetType === 'smart-image' || song.imageUrl || song.originalImageUrl
                       )
                       const isBusy = extractingIds.has(song.id)
+                      const isCached = cachedLoadedIds.has(song.id)
                       return (
                         <div key={song.id} className="lyrics-song-card">
                           <div className="lyrics-song-card-head">
@@ -337,15 +407,42 @@ export default function LyricsPptModal({ isOpen, conti, onClose, onUpdateSong })
                               <span className="lyrics-song-num">{String(idx + 1).padStart(2, '0')}</span>
                               <strong>{song.title}</strong>
                               {song.key && <span className="lyrics-song-key">{song.key}</span>}
+                              {isCached && (
+                                <span className="lyrics-cached-chip" title="우리 팀 악보 보관함에서 즉시 불러온 가사">
+                                  <BookMarked size={10} />
+                                  <span>보관함</span>
+                                </span>
+                              )}
                             </div>
                             <div className="lyrics-song-card-actions">
+                              <a
+                                href={buildLyricsSearchUrl(song.title, song.artist)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="lyrics-mini-tool-btn"
+                                title="네이버에서 오타 없는 원곡 가사 바로 찾기"
+                              >
+                                <Search size={12} />
+                                <span>가사 검색</span>
+                              </a>
+                              {val.trim() && (
+                                <button
+                                  type="button"
+                                  className="lyrics-mini-tool-btn is-format"
+                                  onClick={() => handleAutoFormatSong(song)}
+                                  title="붙여넣은 가사를 방송실 PPT용 2줄 단위로 자동 줄바꿈 정리합니다"
+                                >
+                                  <AlignLeft size={12} />
+                                  <span>2줄 정리</span>
+                                </button>
+                              )}
                               {isImage && (
                                 <button
                                   type="button"
                                   className="lyrics-mini-extract-btn"
                                   disabled={isBusy || batchExtracting}
                                   onClick={() => handleExtractSingleImage(song)}
-                                  title="첨부된 악보 이미지에서 가사만 자동으로 읽어옵니다"
+                                  title="첨부된 악보 이미지에서 고속으로 가사만 읽어옵니다"
                                 >
                                   {isBusy ? <Loader2 size={12} className="spin" /> : <Sparkles size={12} />}
                                   <span>{isBusy ? '추출 중...' : val.trim() ? '다시 추출' : '이미지 가사 추출'}</span>
@@ -359,8 +456,8 @@ export default function LyricsPptModal({ isOpen, conti, onClose, onUpdateSong })
                             onChange={(e) => handleLyricsChange(song.id, e.target.value)}
                             placeholder={
                               isImage
-                                ? '오른쪽 위 [이미지 가사 추출]을 누르거나 가사를 직접 붙여넣으세요.\n빈 줄을 넣으면 PPT 슬라이드가 자연스럽게 나뉩니다.'
-                                : '가사를 자유롭게 수정하거나 줄바꿈을 정리할 수 있습니다.'
+                                ? '[가사 검색]에서 복사해 붙여넣거나 [이미지 가사 추출]을 누르세요.\n붙여넣은 뒤 [2줄 정리]를 누르면 PPT 슬라이드가 자동으로 깔끔하게 나뉩니다.'
+                                : '가사를 자유롭게 수정하거나 [2줄 정리]로 PPT 줄바꿈을 자동 정리할 수 있습니다.'
                             }
                           />
                         </div>

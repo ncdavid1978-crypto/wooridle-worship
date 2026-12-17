@@ -8492,6 +8492,460 @@ html:-webkit-full-screen #root {
 }
 
 /* ==========================================================================
+   Lyrics Extraction Upgrades (Search, 2-Line Auto Format, Cached Badge)
+   ========================================================================== */
+.lyrics-cached-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 99px;
+  background: var(--teal-soft);
+  border: 1px solid var(--teal-border);
+  color: var(--teal);
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.lyrics-mini-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.lyrics-mini-tool-btn:hover {
+  border-color: var(--teal);
+  color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.lyrics-mini-tool-btn.is-format {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.lyrics-mini-tool-btn.is-format:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   Team Sheet Library Organization & Full-Size A4 Sheet Preview Lightbox
+   ========================================================================== */
+.library-quick-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.library-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.library-quick-pill em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+}
+
+.library-quick-pill:hover {
+  border-color: var(--teal-border);
+  color: var(--teal);
+}
+
+.library-quick-pill.active {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+
+.library-quick-pill.active em {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+.library-sections-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.library-group-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.library-group-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border-left: 3px solid var(--teal);
+  color: var(--ink-primary);
+  font-size: 12.5px;
+}
+
+.library-group-header span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--teal);
+  margin-left: 2px;
+}
+
+.library-card.is-fav {
+  border-color: var(--accent-border);
+}
+
+.library-card-clickable {
+  cursor: pointer;
+}
+
+.library-card-clickable:hover .library-card-title {
+  color: var(--teal);
+}
+
+.library-thumb-wrap,
+.library-thumb-placeholder {
+  position: relative;
+}
+
+.library-thumb-zoom-hint {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(28, 25, 23, 0.72);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.85;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.library-card-clickable:hover .library-thumb-zoom-hint {
+  opacity: 1;
+  transform: scale(1.08);
+}
+
+.library-card-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.library-fav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-faint);
+  transition: all 0.14s ease;
+}
+
+.library-fav-btn:hover {
+  color: #d97706;
+  background: var(--accent-soft);
+}
+
+.library-fav-btn.active {
+  color: #d97706;
+}
+
+.library-tempo-tag {
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.library-tempo-tag.is-fast {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.library-tempo-tag.is-medium {
+  background: rgba(14, 116, 144, 0.12);
+  color: #0e7490;
+}
+
+.library-tempo-tag.is-slow {
+  background: rgba(99, 102, 241, 0.12);
+  color: #4f46e5;
+}
+
+.library-lyrics-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(21, 128, 61, 0.12);
+  color: #15803d;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.btn-library-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.btn-library-preview:hover {
+  border-color: var(--ink-primary);
+  color: var(--ink-primary);
+  background: var(--bg-subtle);
+}
+
+/* Full-Size A4 Sheet Preview Lightbox */
+.library-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(15, 14, 12, 0.72);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+
+.library-preview-dialog {
+  width: min(940px, 100%);
+  height: min(92dvh, 980px);
+  border-radius: 16px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-desk);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.library-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.library-preview-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.library-preview-title h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.library-preview-bpm {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.library-preview-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.library-preview-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.library-preview-pill-btn.active {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+
+.library-preview-yt-slot {
+  padding-top: 8px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.library-preview-lyrics-drawer {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 10px 14px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.library-preview-lyrics-drawer strong {
+  display: block;
+  font-size: 11.5px;
+  color: var(--teal);
+  margin-bottom: 6px;
+}
+
+.library-preview-lyrics-drawer pre {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-primary);
+  white-space: pre-wrap;
+}
+
+.library-preview-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.library-preview-a4-wrap {
+  transition: width 0.16s ease;
+  flex-shrink: 0;
+}
+
+.library-preview-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--bg-elevated);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.library-preview-nav,
+.library-preview-foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.library-preview-counter {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.library-preview-history {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.stage-dark .library-tempo-tag.is-fast {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.22);
+}
+
+.stage-dark .library-tempo-tag.is-medium {
+  color: #67e8f9;
+  background: rgba(6, 182, 212, 0.22);
+}
+
+.stage-dark .library-tempo-tag.is-slow {
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.22);
+}
+
+.stage-dark .library-lyrics-chip {
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.2);
+}
+
+@media (max-width: 720px) {
+  .library-preview-backdrop {
+    padding: 6px;
+  }
+
+  .library-preview-dialog {
+    height: 96dvh;
+    border-radius: 12px;
+  }
+
+  .library-preview-stage {
+    padding: 8px;
+  }
+}
+
+/* ==========================================================================
    ISO 216 A4 Printing Engine (Default Print Format: 210mm × 297mm)
    ========================================================================== */
 .print-only-document {

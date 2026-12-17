@@ -1,6 +1,12 @@
 // Worship Team Sheet Library — Auto-archives & indexes team songs for 1-tap reuse across contis
 
 const LIBRARY_STORAGE_KEY = 'wooridle_song_library_v1'
+const FAVORITES_STORAGE_KEY = 'wooridle_library_favorites_v1'
+
+const HANGUL_CHOSEONG = [
+  'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ',
+  'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
+]
 
 function emptyAnnotations() {
   return {
@@ -21,6 +27,54 @@ export function buildSongLibraryKey(song) {
   return `${cleanTitle}::${cleanKey}::${type}`
 }
 
+export function normalizeSongTitleKey(title = '') {
+  return String(title || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '')
+}
+
+export function getTempoCategory(bpm = 76) {
+  const n = Number(bpm) || 76
+  if (n >= 105) return { id: 'fast', label: '빠른 찬양 (105+)', shortLabel: '빠른 곡' }
+  if (n >= 90) return { id: 'medium', label: '미디엄 템포 (90~104)', shortLabel: '미디엄' }
+  return { id: 'slow', label: '느린 경배 (~89)', shortLabel: '느린 곡' }
+}
+
+export function getKoreanInitialGroup(title = '') {
+  const first = String(title || '').trim().charAt(0)
+  if (!first) return '#'
+  const code = first.charCodeAt(0)
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    const idx = Math.floor((code - 0xac00) / 588)
+    const ch = HANGUL_CHOSEONG[idx] || '#'
+    // Merge double consonants into primary consonant bucket for cleaner binder tabs
+    const mergeMap = { 'ㄲ': 'ㄱ', 'ㄸ': 'ㄷ', 'ㅃ': 'ㅂ', 'ㅆ': 'ㅅ', 'ㅉ': 'ㅈ' }
+    return mergeMap[ch] || ch
+  }
+  if (/[a-zA-Z]/.test(first)) return 'A-Z'
+  return '#'
+}
+
+export function loadFavoriteLibraryKeys() {
+  try {
+    const raw = localStorage.getItem(FAVORITES_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+export function saveFavoriteLibraryKeys(keys) {
+  try {
+    localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(Array.isArray(keys) ? keys : []))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function loadSavedLibrarySongs() {
   try {
     const raw = localStorage.getItem(LIBRARY_STORAGE_KEY)
@@ -35,7 +89,7 @@ export function loadSavedLibrarySongs() {
 export function saveSavedLibrarySongs(items) {
   try {
     // Cap archived items cleanly to prevent exceeding localStorage quota
-    const safeList = Array.isArray(items) ? items.slice(0, 120) : []
+    const safeList = Array.isArray(items) ? items.slice(0, 140) : []
     localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(safeList))
   } catch {
     // Ignore quota errors
@@ -58,6 +112,7 @@ function toLibrarySnapshot(song, { teamId = null, lastUsedDate = '', sourceConti
     fallbackImageUrl: song.fallbackImageUrl || null,
     sections: song.sections || null,
     chordChartText: song.chordChartText || '',
+    lyricsText: typeof song.lyricsText === 'string' ? song.lyricsText : '',
     arrangement: song.arrangement || '',
     leaderNote: song.leaderNote || '',
     youtubeUrl: song.youtubeUrl || '',
@@ -81,9 +136,10 @@ export function archiveSongsIntoLibrary(existingLibrary, songs, meta = {}) {
     byKey.set(snap.libraryKey, {
       ...prev,
       ...snap,
-      // Keep the most recent non-empty YouTube URL / arrangement if the new snapshot left it empty
+      // Keep the most recent non-empty YouTube URL / arrangement / lyricsText if new snapshot left it empty
       youtubeUrl: snap.youtubeUrl || prev?.youtubeUrl || '',
       arrangement: snap.arrangement || prev?.arrangement || '',
+      lyricsText: (snap.lyricsText && snap.lyricsText.trim()) ? snap.lyricsText : prev?.lyricsText || '',
       lastUsedDate:
         snap.lastUsedDate && (!prev?.lastUsedDate || snap.lastUsedDate >= prev.lastUsedDate)
           ? snap.lastUsedDate
@@ -101,6 +157,25 @@ export function removeLibraryItem(existingLibrary, libraryKey) {
   )
 }
 
+export function findCachedLyricsInLibrary(song, librarySongs = []) {
+  if (!song || !Array.isArray(librarySongs) || librarySongs.length === 0) return ''
+  const exactKey = buildSongLibraryKey(song)
+  const exactMatch = librarySongs.find(
+    (item) => item.libraryKey === exactKey && typeof item.lyricsText === 'string' && item.lyricsText.trim()
+  )
+  if (exactMatch) return exactMatch.lyricsText.trim()
+
+  const normTitle = normalizeSongTitleKey(song.title)
+  if (!normTitle) return ''
+  const titleMatch = librarySongs.find(
+    (item) =>
+      normalizeSongTitleKey(item.title) === normTitle &&
+      typeof item.lyricsText === 'string' &&
+      item.lyricsText.trim()
+  )
+  return titleMatch ? titleMatch.lyricsText.trim() : ''
+}
+
 // Combines ALL songs across live synced contis + persisted archive so team members & leaders
 // automatically get an up-to-date Team Sheet Library with exact usage history & last-used dates!
 export function buildTeamSongLibrary(contis = [], savedLibrary = [], teams = []) {
@@ -114,6 +189,7 @@ export function buildTeamSongLibrary(contis = [], savedLibrary = [], teams = [])
     byKey.set(key, {
       ...item,
       libraryKey: key,
+      lyricsText: typeof item.lyricsText === 'string' ? item.lyricsText : '',
       usageCount: 0,
       usedInContis: [],
       teamName: item.teamId ? teamNameById.get(item.teamId) || '' : '',
@@ -169,11 +245,17 @@ export function buildTeamSongLibrary(contis = [], savedLibrary = [], teams = [])
                 sourceContiTitle: contiTitle,
               })
             : {}),
-          // Always pick up non-empty YouTube URL / imageUrl / arrangement if present on any copy
+          // Always pick up non-empty YouTube URL / imageUrl / arrangement / lyricsText if present on any copy
           youtubeUrl: existing.youtubeUrl || song.youtubeUrl || '',
           imageUrl: existing.imageUrl || song.imageUrl || null,
           arrangement: existing.arrangement || song.arrangement || '',
           leaderNote: existing.leaderNote || song.leaderNote || '',
+          lyricsText:
+            (existing.lyricsText && existing.lyricsText.trim())
+              ? existing.lyricsText
+              : typeof song.lyricsText === 'string' && song.lyricsText.trim()
+                ? song.lyricsText
+                : '',
           teamId: existing.teamId || contiTeamId,
           teamName: existing.teamName || contiTeamName,
           lastUsedDate: nextDate,
@@ -210,6 +292,7 @@ export function cloneLibrarySongForConti(librarySong) {
     fallbackImageUrl: librarySong.fallbackImageUrl || null,
     sections: librarySong.sections || null,
     chordChartText: librarySong.chordChartText || undefined,
+    lyricsText: librarySong.lyricsText || '',
     arrangement: librarySong.arrangement || '',
     leaderNote: librarySong.leaderNote || '',
     youtubeUrl: librarySong.youtubeUrl || '',

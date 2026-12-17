@@ -5,11 +5,13 @@ import {
   CheckSquare,
   ClipboardPaste,
   FileMusic,
+  FileText,
   FolderHeart,
   Image as ImageIcon,
   Layers,
   Link2,
   Loader2,
+  Maximize2,
   Music2,
   Plus,
   Search,
@@ -20,6 +22,7 @@ import {
   CirclePlay,
   ZoomIn,
 } from 'lucide-react'
+import SheetMusicRenderer from './SheetMusicRenderer'
 import { createBlankSong, WORSHIP_CATALOG } from '../data/worshipCatalog'
 import { cloneLibrarySongForConti, formatLastUsedLabel } from '../utils/songLibrary'
 import { buildApiUrl } from '../utils/supabaseClient'
@@ -104,6 +107,7 @@ export default function SearchAddSongModal({
   // Team Library Tab Filter State
   const [libraryFilter, setLibraryFilter] = useState('')
   const [libraryKeyFilter, setLibraryKeyFilter] = useState('')
+  const [libraryPreviewSong, setLibraryPreviewSong] = useState(null)
 
   // Live Image Search State
   const [searching, setSearching] = useState(false)
@@ -540,15 +544,33 @@ export default function SearchAddSongModal({
                 <div className="library-grid modal-library-grid">
                   {filteredLibrary.map((item) => (
                     <article key={item.libraryKey} className="library-card">
-                      <div className="library-card-main">
+                      <div
+                        className="library-card-main library-card-clickable"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setLibraryPreviewSong(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            setLibraryPreviewSong(item)
+                          }
+                        }}
+                        title="눌러서 악보 크게 미리보기"
+                      >
                         {item.imageUrl ? (
                           <div className="library-thumb-wrap">
                             <img src={item.imageUrl} alt={item.title} loading="lazy" />
+                            <span className="library-thumb-zoom-hint" aria-hidden="true">
+                              <Maximize2 size={11} />
+                            </span>
                           </div>
                         ) : (
                           <div className="library-thumb-placeholder">
                             <Music2 size={18} />
                             <span>{item.sheetType === 'vector' ? '벡터' : '코드'}</span>
+                            <span className="library-thumb-zoom-hint" aria-hidden="true">
+                              <Maximize2 size={11} />
+                            </span>
                           </div>
                         )}
                         <div className="library-card-info">
@@ -568,6 +590,12 @@ export default function SearchAddSongModal({
                             {item.usageCount > 0 && (
                               <span className="library-count-chip">{item.usageCount}회</span>
                             )}
+                            {typeof item.lyricsText === 'string' && item.lyricsText.trim() && (
+                              <span className="library-lyrics-chip">
+                                <FileText size={10} />
+                                <span>가사 ✓</span>
+                              </span>
+                            )}
                             {item.youtubeUrl && (
                               <span className="library-yt-chip">
                                 <CirclePlay size={11} />
@@ -580,6 +608,14 @@ export default function SearchAddSongModal({
                       <div className="library-card-footer">
                         <button
                           type="button"
+                          className="btn-library-preview"
+                          onClick={() => setLibraryPreviewSong(item)}
+                        >
+                          <Maximize2 size={13} />
+                          <span>크게 보기</span>
+                        </button>
+                        <button
+                          type="button"
                           className="btn-library-add"
                           onClick={() => {
                             onAddSong(cloneLibrarySongForConti(item))
@@ -587,7 +623,7 @@ export default function SearchAddSongModal({
                           }}
                         >
                           <Plus size={13} />
-                          <span>이 악보 바로 추가</span>
+                          <span>바로 추가</span>
                         </button>
                       </div>
                     </article>
@@ -1138,6 +1174,69 @@ export default function SearchAddSongModal({
                 >
                   <Plus size={16} />
                   <span>이 악보 콘티에 바로 넣기</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Full-Size A4 Sheet Preview for Team Library Tab */}
+        {libraryPreviewSong && (
+          <div
+            className="library-preview-backdrop"
+            onClick={() => setLibraryPreviewSong(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${libraryPreviewSong.title} 악보 크게 보기`}
+          >
+            <div className="library-preview-dialog" onClick={(e) => e.stopPropagation()}>
+              <div className="library-preview-head">
+                <div className="library-preview-title">
+                  <h3>{libraryPreviewSong.title}</h3>
+                  <span className="library-key-badge">{libraryPreviewSong.key} Key</span>
+                  <span className="library-preview-bpm">{libraryPreviewSong.bpm || 76} BPM</span>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn-subtle"
+                  onClick={() => setLibraryPreviewSong(null)}
+                  aria-label="미리보기 닫기"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="library-preview-stage">
+                <div className="library-preview-a4-wrap" style={{ width: 'min(100%, 660px)' }}>
+                  <div className="a4-paper-frame">
+                    <SheetMusicRenderer
+                      song={libraryPreviewSong}
+                      songIndex={0}
+                      totalSongs={1}
+                      contiTitle="우리 팀 악보 보관함"
+                      contiDate={libraryPreviewSong.lastUsedDate || ''}
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="library-preview-foot">
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setLibraryPreviewSong(null)}
+                >
+                  닫기
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary-sm"
+                  onClick={() => {
+                    onAddSong(cloneLibrarySongForConti(libraryPreviewSong))
+                    setLibraryPreviewSong(null)
+                    onClose()
+                  }}
+                >
+                  <Plus size={14} />
+                  <span>이 악보 콘티에 바로 추가</span>
                 </button>
               </div>
             </div>

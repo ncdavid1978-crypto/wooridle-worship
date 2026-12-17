@@ -1215,16 +1215,16 @@ async function discoverGeminiVisionModels(apiKey) {
       let score = 0
       const verMatch = name.match(/^gemini-(\d+(?:\.\d+)?)/)
       if (verMatch) score += parseFloat(verMatch[1]) * 100
-      if (name.includes('flash') && !name.includes('lite')) score += 40
-      else if (name.includes('pro')) score += 25
-      else if (name.includes('lite')) score += 10
-      if (name.endsWith('-latest')) score += 15
+      if (name.includes('flash-lite')) score += 55
+      else if (name.includes('flash')) score += 40
+      else if (name.includes('pro')) score += 20
+      if (name.endsWith('-latest')) score += 10
       if (/preview|exp/i.test(name)) score -= 8
       return score
     }
 
     candidates.sort((a, b) => scoreModel(b) - scoreModel(a))
-    const top = candidates.slice(0, 4)
+    const top = candidates.slice(0, 3)
     if (top.length > 0) {
       DISCOVERED_MODELS_CACHE.models = top
       DISCOVERED_MODELS_CACHE.expiresAt = Date.now() + 30 * 60 * 1000
@@ -1628,39 +1628,71 @@ function resolveGeminiApiKey() {
   return String(rawApiKey).trim().replace(/^["']|["']$/g, '')
 }
 
+function cleanExtractedLyricsText(rawText = '') {
+  const cleaned = String(rawText || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/^```(?:json|text|markdown)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim()
+
+  if (!cleaned || /^NO_LYRICS$/i.test(cleaned)) return ''
+
+  // If the model still replied with JSON despite plain-text request, unwrap it safely
+  if (cleaned.startsWith('{') && cleaned.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(cleaned)
+      if (typeof parsed?.lyrics === 'string') {
+        return parsed.lyrics.replace(/\r\n/g, '\n').trim()
+      }
+    } catch {
+      // fall through as plain text
+    }
+  }
+
+  return cleaned
+    .split('\n')
+    .map((line) => line.replace(/\s{2,}/g, ' ').trim())
+    .filter((line) => {
+      if (!line) return true
+      // Strip pure chord-only rows that occasionally leak from lead sheets
+      const tokens = line.split(/\s+/)
+      if (tokens.length > 0 && tokens.every((t) => CHORD_TOKEN_RE.test(t) || t === '|' || t === '/')) {
+        return false
+      }
+      return true
+    })
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint = '' } = {}) {
-  const prompt = `당신은 한국 교회 찬양팀 방송실 가사 자막 전사 전문가입니다.
-첨부된 악보 이미지에서 **실제로 인쇄된 찬양 가사만** 정확하게 추출하여 JSON으로 반환하세요.
-
+  const prompt = `한국 교회 찬양 악보 이미지에서 인쇄된 노래 가사만 정확히 추출하세요.
 규칙:
-1. 코드(G, D/F#, Em7 등), 마디 번호, 템포, 박자, 작사/작곡가, 저작권 문구, 악보 기호는 모두 제외하고 **노래 가사만** 추출하세요.
-2. **절대 가사를 창작하거나 다른 찬양 가사로 바꾸지 말고**, 악보에 적힌 한국어/영어 가사를 있는 그대로 자연스럽게 띄어쓰기하여 전사하세요.
-3. 예배 PPT 자막으로 바로 쓰기 좋도록 자연스러운 호흡 단위(한 줄 12~24자 내외)로 줄바꿈하고, 절/후렴/브릿지 사이에는 빈 줄을 1줄 넣어 구분하세요.
-4. 구간이 구분되면 구간 시작 위에 [Verse 1], [Pre-Chorus], [Chorus], [Bridge]처럼 대괄호 구간 표기를 넣어도 됩니다.
-5. 1절과 2절 가사가 오선지 아래에 두 줄로 나란히 적혀 있으면 1절을 먼저 끝까지 적고, 빈 줄 후 2절을 이어서 정리하세요.
-6. 곡명 힌트: "${titleHint || '없음'}". 반드시 이미지에 적힌 가사가 최우선입니다.
-7. 반드시 유효한 JSON 객체만 출력하세요:
-{
-  "title": "악보에 적힌 곡 제목",
-  "lyrics": "[Verse 1]\\n첫 번째 가사 줄\\n두 번째 가사 줄\\n\\n[Chorus]\\n후렴 첫 번째 줄\\n후렴 두 번째 줄"
-}`
+- 코드(G, D/F#, Em7 등), 마디번호, 박자, 템포, 작곡가, 저작권 문구 제외. 오직 노래 가사만 출력.
+- 절대 창작하지 말고 이미지에 적힌 한글/영문 가사 그대로 띄어쓰기하여 전사.
+- PPT 자막용으로 한 줄 12~22자 내외 자연스러운 호흡으로 줄바꿈, 절/후렴/브릿지 사이는 빈 줄 1줄.
+- 1절·2절이 오선지 아래 두 줄로 나란히 있으면 1절 끝까지 적고 빈 줄 뒤 2절 작성.
+- 가사가 전혀 안 보이면 정확히 NO_LYRICS 만 출력.
+- 설명·코드블록 없이 가사 본문만 출력.${titleHint ? `\n- 곡명 참고: ${titleHint}` : ''}`
 
-  const primaryModels = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-3.8-flash']
-  let models = [...primaryModels]
+  // Ultra-fast lite model first (typically 1.5~4s), single standard flash fallback
+  const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash']
   let discoveredTried = false
   let lastError = '악보 이미지에서 가사를 추출하지 못했습니다.'
+  const overallDeadline = Date.now() + 24000
 
-  const callOnce = async (model, thinkingBudget) => {
+  const callOnce = async (model, includeThinkingZero, timeoutMs) => {
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 24000)
+    const timeout = setTimeout(() => controller.abort(), timeoutMs)
     try {
       const generationConfig = {
         temperature: 0.05,
-        maxOutputTokens: 4096,
-        responseMimeType: 'application/json',
+        maxOutputTokens: 1400,
+        responseMimeType: 'text/plain',
       }
-      if (thinkingBudget !== null) {
-        generationConfig.thinkingConfig = { thinkingBudget }
+      if (includeThinkingZero) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 }
       }
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
       const res = await fetch(endpoint, {
@@ -1686,17 +1718,34 @@ async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint
     }
   }
 
-  for (let i = 0; i < models.length; i++) {
+  for (let i = 0; i < models.length && i < 3; i++) {
+    const remainingMs = overallDeadline - Date.now()
+    if (remainingMs < 3000) break
+
     const model = models[i]
+    const attemptTimeout = Math.min(11500, remainingMs)
     try {
-      let { res, data } = await callOnce(model, 0)
+      let { res, data } = await callOnce(model, true, attemptTimeout)
       if (!res.ok && res.status === 400 && /thinking/i.test(String(data?.error?.message || ''))) {
-        ;({ res, data } = await callOnce(model, null))
+        const retryRemain = overallDeadline - Date.now()
+        if (retryRemain >= 3000) {
+          ;({ res, data } = await callOnce(model, false, Math.min(10000, retryRemain)))
+        }
       }
 
       if (!res.ok) {
-        lastError = data?.error?.message || `Gemini API 오류 (${res.status})`
-        if (!discoveredTried && (res.status === 404 || /no longer available|not found/i.test(lastError))) {
+        const errMsg = String(data?.error?.message || `Gemini API 오류 (${res.status})`)
+        lastError = errMsg
+
+        // Fail fast on API key or quota errors instead of wasting 30+ seconds retrying
+        if (res.status === 401 || res.status === 403) {
+          throw new Error('Vercel에 등록된 GEMINI_API_KEY가 올바르지 않거나 권한이 없습니다. API 키를 확인해 주세요.')
+        }
+        if (res.status === 429 || /quota|rate limit|resource_exhausted/i.test(errMsg)) {
+          throw new Error('무료 AI 호출 한도에 잠시 도달했습니다. 1분 뒤 다시 시도하거나 [가사 검색]으로 붙여넣어 주세요.')
+        }
+
+        if (!discoveredTried && (res.status === 404 || /no longer available|not found/i.test(errMsg))) {
           discoveredTried = true
           const live = await discoverGeminiVisionModels(apiKey)
           for (const m of live) {
@@ -1706,20 +1755,35 @@ async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint
         continue
       }
 
-      const parsed = extractJsonFromGeminiResponse(data)
-      const lyrics = String(parsed?.lyrics || '')
-        .replace(/\r\n/g, '\n')
+      const rawText = (data?.candidates?.[0]?.content?.parts || [])
+        .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+        .join('\n')
         .trim()
+
+      if (/^NO_LYRICS$/i.test(rawText)) {
+        // Model clearly saw the image and found no lyrics — don't waste time retrying slower models
+        throw new Error('악보 이미지에서 가사를 읽지 못했습니다. [가사 검색]으로 복사해 붙여넣거나 더 선명한 악보를 사용해 주세요.')
+      }
+
+      const lyrics = cleanExtractedLyricsText(rawText)
       if (!lyrics) {
-        lastError = '악보 이미지에서 가사를 찾지 못했습니다. 더 선명한 악보로 시도하거나 직접 입력해 주세요.'
+        lastError = '악보 이미지에서 가사를 찾지 못했습니다. [가사 검색]을 이용하거나 더 선명한 악보로 시도해 주세요.'
         continue
       }
+
       return {
-        title: String(parsed?.title || titleHint || '').trim(),
+        title: String(titleHint || '').trim(),
         lyrics,
+        modelUsed: model,
       }
     } catch (err) {
-      lastError = err?.name === 'AbortError' ? '가사 추출 시간이 초과되었습니다. 다시 시도해 주세요.' : err.message || lastError
+      if (err?.message && (err.message.includes('GEMINI_API_KEY') || err.message.includes('한도') || err.message.includes('읽지 못했습니다'))) {
+        throw err
+      }
+      lastError =
+        err?.name === 'AbortError'
+          ? '응답이 지연되었습니다. 잠시 후 다시 누르거나 [가사 검색]으로 바로 붙여넣어 주세요.'
+          : err.message || lastError
     }
   }
 
