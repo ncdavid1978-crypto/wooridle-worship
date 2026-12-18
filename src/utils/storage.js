@@ -211,6 +211,64 @@ export function isDefaultSampleContiId(contiId) {
   return DEFAULT_SAMPLE_CONTI_IDS.has(String(contiId || ''))
 }
 
+export const SONGBOOK_COVERS = [
+  { id: 'teal', label: '딥 틸', accent: '#0f766e', soft: 'rgba(15, 118, 110, 0.12)' },
+  { id: 'navy', label: '로얄 네이비', accent: '#1d4ed8', soft: 'rgba(29, 78, 216, 0.12)' },
+  { id: 'amber', label: '웜 앰버', accent: '#b45309', soft: 'rgba(180, 83, 9, 0.12)' },
+  { id: 'burgundy', label: '버건디', accent: '#9f1239', soft: 'rgba(159, 18, 57, 0.12)' },
+  { id: 'forest', label: '포레스트', accent: '#15803d', soft: 'rgba(21, 128, 61, 0.12)' },
+  { id: 'slate', label: '차콜 슬레이트', accent: '#334155', soft: 'rgba(51, 65, 85, 0.14)' },
+]
+
+export function isSongbookRecord(record) {
+  if (!record || typeof record !== 'object') return false
+  return record.kind === 'songbook' || String(record.id || '').startsWith('songbook-')
+}
+
+export function getSongbookCoverId(record) {
+  const m = String(record?.notes || '').match(/__cover:([a-z]+)/i)
+  const id = m?.[1]?.toLowerCase() || ''
+  return SONGBOOK_COVERS.some((c) => c.id === id) ? id : 'teal'
+}
+
+export function getSongbookCover(record) {
+  const id = getSongbookCoverId(record)
+  return SONGBOOK_COVERS.find((c) => c.id === id) || SONGBOOK_COVERS[0]
+}
+
+export function encodeSongbookCoverNote(coverId = 'teal', extraNotes = '') {
+  const safeCover = SONGBOOK_COVERS.some((c) => c.id === coverId) ? coverId : 'teal'
+  const cleaned = String(extraNotes || '')
+    .replace(/__cover:[a-z]+\s*/gi, '')
+    .trim()
+  return cleaned ? `__cover:${safeCover}\n${cleaned}` : `__cover:${safeCover}`
+}
+
+export function createSongbookRecord({
+  title = '나만의 찬양 악보집',
+  subtitle = '',
+  coverId = 'teal',
+  ownerId = null,
+  ownerName = '',
+  songs = [],
+} = {}) {
+  const uidTag = ownerId ? String(ownerId).slice(0, 6) : 'u'
+  const id = `songbook-${uidTag}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
+  return {
+    id,
+    kind: 'songbook',
+    ownerId: ownerId || null,
+    teamId: null,
+    title: String(title || '').trim() || '나만의 찬양 악보집',
+    date: '나만의 악보집',
+    leader: String(ownerName || '').trim() || '나만의 악보집',
+    theme: String(subtitle || '').trim(),
+    notes: encodeSongbookCoverNote(coverId),
+    songs: Array.isArray(songs) ? songs : [],
+    updatedAt: new Date().toISOString(),
+  }
+}
+
 function emptyAnnotationLayer() {
   return { strokes: [], stamps: [], texts: [] }
 }

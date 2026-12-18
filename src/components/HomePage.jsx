@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import {
   Bell,
+  BookMarked,
   BookOpen,
   Check,
   ChevronRight,
@@ -31,6 +32,7 @@ import { InstallAppBanner } from './InstallAppGuide'
 
 export default function HomePage({
   contis,
+  songbooks = [],
   activeConti,
   user,
   teams = [],
@@ -53,6 +55,7 @@ export default function HomePage({
   onOpenViewer,
   onOpenSearch,
   onOpenLibrary,
+  onOpenSongbooks,
   onOpenRecommended,
   onOpenLyricsPpt,
   onOpenShare,
@@ -76,13 +79,13 @@ export default function HomePage({
         ? `${window.location.origin}${window.location.pathname || '/'}`
         : 'https://wooridle-worship-ukjf.vercel.app/'
     const shareTitle = '워십북 (Worship-Book) · 찬양팀 예배 앱'
-    const shareText = `📖 워십북 (Worship-Book)\n찬양 콘티 · 코드별 선곡집(${recommendedCount || 1255}곡) · 악보 보관함 · 애플 펜슬 필기 · PPT 가사 제작까지 한 번에!\n👉 ${shareUrl}`
+    const shareText = `📖 워십북 (Worship-Book)\n찬양 콘티 · 코드별 선곡집(${recommendedCount || 1255}곡) · 나만의 악보집 · 애플 펜슬 필기 · PPT 가사 제작까지 한 번에!\n👉 ${shareUrl}`
 
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
           title: shareTitle,
-          text: `찬양 콘티 · 코드별 선곡집(${recommendedCount || 1255}곡) · 악보 필기 앱`,
+          text: `찬양 콘티 · 코드별 선곡집(${recommendedCount || 1255}곡) · 나만의 악보집 앱`,
           url: shareUrl,
         })
         return
@@ -144,6 +147,17 @@ export default function HomePage({
       icon: Search,
       tone: 'amber',
       onClick: onOpenSearch,
+    },
+    {
+      id: 'menu-songbooks',
+      title: '나만의 악보집',
+      description: user
+        ? '맞춤 악보집 제작 · 코드 정렬 · 뷰어 · 책자 인쇄'
+        : '로그인 후 나만의 맞춤 찬양 악보집 만들기',
+      icon: BookMarked,
+      tone: 'amber',
+      badge: user && songbooks.length > 0 ? `${songbooks.length}권` : null,
+      onClick: onOpenSongbooks,
     },
     {
       id: 'menu-library',

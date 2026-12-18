@@ -35,6 +35,7 @@ import HomePage from './components/HomePage'
 import { InstallAppModal, usePwaInstall } from './components/InstallAppGuide'
 import LyricsPptModal from './components/LyricsPptModal'
 import MobileBottomNav from './components/MobileBottomNav'
+import MySongbooksModal from './components/MySongbooksModal'
 import PencilToolbar, { WORSHIP_STAMPS } from './components/PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './components/PrintView'
 import RecommendedSongsModal from './components/RecommendedSongsModal'
@@ -75,11 +76,13 @@ import {
   saveSavedLibrarySongs,
 } from './utils/songLibrary'
 import {
+  createSongbookRecord,
   decodeCompactPayload,
   deleteContiFromCloud,
   fetchSharedConti,
   getCloudSyncDiagnostics,
   hydratePersonalAnnotationsOnContis,
+  isSongbookRecord,
   loadContisFromCloud,
   loadContisFromLocal,
   mergeRemoteAndLocalContis,
@@ -267,6 +270,7 @@ export default function App() {
   const [userGuideOpen, setUserGuideOpen] = useState(false)
   const [searchModalOpen, setSearchModalOpen] = useState(false)
   const [libraryModalOpen, setLibraryModalOpen] = useState(false)
+  const [songbookModalOpen, setSongbookModalOpen] = useState(false)
   const [lyricsPptModalOpen, setLyricsPptModalOpen] = useState(false)
   const [shareModalOpen, setShareModalOpen] = useState(false)
   const [printModalOpen, setPrintModalOpen] = useState(false)
@@ -395,6 +399,7 @@ export default function App() {
       setSavedLibrary([])
       setHistoryMap({})
       setLibraryModalOpen(false)
+      setSongbookModalOpen(false)
       setLyricsPptModalOpen(false)
       setShareModalOpen(false)
       setPrintModalOpen(false)
@@ -953,9 +958,157 @@ export default function App() {
     [commitLocalContis, isContiOwner, teams, user?.id]
   )
 
+  const regularContis = useMemo(
+    () => contis.filter((c) => !isSongbookRecord(c)),
+    [contis]
+  )
+
+  const songbooks = useMemo(
+    () => contis.filter((c) => isSongbookRecord(c)),
+    [contis]
+  )
+
   const teamLibrarySongs = useMemo(
     () => buildTeamSongLibrary(contis, savedLibrary, teams),
     [contis, savedLibrary, teams]
+  )
+
+  const handleCreateSongbook = useCallback(
+    ({ title, subtitle, coverId }) => {
+      if (!user?.id) {
+        setSongbookModalOpen(false)
+        setTeamModalOpen(true)
+        return ''
+      }
+      const newBook = createSongbookRecord({
+        title,
+        subtitle,
+        coverId,
+        ownerId: user.id,
+        ownerName: user.name || '나만의 악보집',
+        songs: [],
+      })
+      commitLocalContis((prev) => [newBook, ...prev], { immediate: true })
+      return newBook.id
+    },
+    [commitLocalContis, user?.id, user?.name]
+  )
+
+  const handleUpdateSongbook = useCallback(
+    (bookId, updater) => {
+      if (!bookId || typeof updater !== 'function') return
+      commitLocalContis(
+        (prev) => prev.map((c) => (c.id === bookId ? updater(c) : c)),
+        { immediate: true }
+      )
+    },
+    [commitLocalContis]
+  )
+
+  const handleAddSongsToSongbook = useCallback(
+    (bookId, songsToAdd = []) => {
+      if (!bookId || !Array.isArray(songsToAdd) || songsToAdd.length === 0) return
+      const nowIso = new Date().toISOString()
+      const stamped = songsToAdd.map((s, idx) => ({
+        ...s,
+        id: s.id || `sb-song-${Date.now().toString(36)}-${idx}`,
+      }))
+      commitLocalContis(
+        (prev) =>
+          prev.map((c) =>
+            c.id === bookId
+              ? { ...c, songs: [...(c.songs || []), ...stamped], updatedAt: nowIso }
+              : c
+          ),
+        { immediate: true }
+      )
+    },
+    [commitLocalContis]
+  )
+
+  const handleOpenSongbookInMode = useCallback(
+    (bookId, targetPage = 'viewer', songId = '') => {
+      const found = contis.find((c) => c.id === bookId)
+      if (!found) return
+      setActiveContiId(found.id)
+      const resolvedSongId = songId || found.songs?.[0]?.id || ''
+      setActiveSongId(resolvedSongId)
+      setSongbookModalOpen(false)
+      if (targetPage === 'viewer') {
+        setIsPreviewViewer(true)
+        setActivePage('viewer')
+      } else {
+        setIsPreviewViewer(false)
+        setActivePage('editor')
+      }
+    },
+    [contis]
+  )
+
+  const handlePrintSongbook = useCallback(
+    (bookId) => {
+      const found = contis.find((c) => c.id === bookId)
+      if (!found) return
+      setActiveContiId(found.id)
+      setActiveSongId(found.songs?.[0]?.id || '')
+      setSongbookModalOpen(false)
+      setPrintModalOpen(true)
+    },
+    [contis]
+  )
+
+  const handleShareSongbook = useCallback(
+    (bookId) => {
+      const found = contis.find((c) => c.id === bookId)
+      if (!found) return
+      setActiveContiId(found.id)
+      setActiveSongId(found.songs?.[0]?.id || '')
+      setSongbookModalOpen(false)
+      setShareModalOpen(true)
+    },
+    [contis]
+  )
+
+  const handleSearchSheetForSongbook = useCallback(
+    (bookId) => {
+      const found = contis.find((c) => c.id === bookId)
+      if (!found) return
+      setActiveContiId(found.id)
+      setActiveSongId(found.songs?.[0]?.id || '')
+      setSongbookModalOpen(false)
+      setActivePage('editor')
+      setSearchPrefill({ query: '', key: '' })
+      setSearchModalOpen(true)
+    },
+    [contis]
+  )
+
+  const handleCopySongbookToConti = useCallback(
+    (book) => {
+      if (!book) return
+      const today = new Date().toISOString().slice(0, 10)
+      const nowIso = new Date().toISOString()
+      const clonedSongs = (book.songs || []).map((s, idx) => ({
+        ...s,
+        id: `song-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+      }))
+      const newConti = {
+        id: `conti-${Date.now()}`,
+        ownerId: user?.id || null,
+        teamId: activeTeamIdRef.current || null,
+        title: `${book.title} (예배 콘티)`,
+        date: today,
+        leader: user?.name || '찬양 인도자',
+        theme: book.theme || '',
+        notes: '',
+        songs: clonedSongs,
+        updatedAt: nowIso,
+      }
+      commitLocalContis((prev) => [newConti, ...prev], { immediate: true })
+      setActiveContiId(newConti.id)
+      setActiveSongId(clonedSongs[0]?.id || '')
+    },
+    [commitLocalContis, user?.id, user?.name]
   )
 
   const archiveSongsToLibraryState = useCallback(
@@ -1757,6 +1910,23 @@ export default function App() {
         librarySongs={teamLibrarySongs}
         onUpdateSong={handleUpdateSong}
       />
+      <MySongbooksModal
+        isOpen={songbookModalOpen}
+        onClose={() => setSongbookModalOpen(false)}
+        user={user}
+        songbooks={songbooks}
+        librarySongs={teamLibrarySongs}
+        onOpenAuth={() => setTeamModalOpen(true)}
+        onCreateSongbook={handleCreateSongbook}
+        onUpdateSongbook={handleUpdateSongbook}
+        onDeleteSongbook={handleDeleteConti}
+        onAddSongsToSongbook={handleAddSongsToSongbook}
+        onOpenSongbookInMode={handleOpenSongbookInMode}
+        onPrintSongbook={handlePrintSongbook}
+        onShareSongbook={handleShareSongbook}
+        onSearchSheetForSongbook={handleSearchSheetForSongbook}
+        onCopySongbookToConti={handleCopySongbookToConti}
+      />
       <InstallAppModal
         isOpen={installGuideOpen}
         onClose={() => setInstallGuideOpen(false)}
@@ -1779,7 +1949,8 @@ export default function App() {
     return (
       <>
         <HomePage
-          contis={contis}
+          contis={regularContis}
+          songbooks={songbooks}
           activeConti={activeConti}
           user={user}
           teams={teams}
@@ -1802,6 +1973,7 @@ export default function App() {
           onOpenViewer={openPreviewViewer}
           onOpenSearch={handleOpenSearchModal}
           onOpenLibrary={() => setLibraryModalOpen(true)}
+          onOpenSongbooks={() => setSongbookModalOpen(true)}
           onOpenRecommended={() => setRecommendedModalOpen(true)}
           onOpenLyricsPpt={() => setLyricsPptModalOpen(true)}
           onOpenShare={() => setShareModalOpen(true)}
