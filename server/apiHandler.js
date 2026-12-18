@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
+import { isValidLiveWorshipSong } from '../src/utils/worshipVideoFilter.js'
 
 const IS_VERCEL = Boolean(process.env.VERCEL)
 const DATA_DIR = IS_VERCEL ? path.join(os.tmpdir(), 'selah-conti-data') : path.resolve(process.cwd(), 'data')
@@ -1886,9 +1887,19 @@ function parseYoutubeAtomFeed(xml = '', team) {
     const videoId = (block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/) || [])[1]?.trim()
     const rawTitle = (block.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || ''
     const published = (block.match(/<published>([^<]+)<\/published>/) || [])[1]?.trim() || ''
+    const linkHref =
+      (block.match(/<link[^>]+rel=["']alternate["'][^>]+href=["']([^"']+)["']/i) ||
+        block.match(/<link[^>]+href=["']([^"']+)["']/i) ||
+        [])[1]?.trim() || ''
+    const rawDesc = (block.match(/<media:description>([\s\S]*?)<\/media:description>/) || [])[1] || ''
     if (!videoId || !rawTitle) continue
 
     const title = decodeXmlEntities(rawTitle)
+    const description = decodeXmlEntities(rawDesc)
+    if (!isValidLiveWorshipSong({ title, linkHref, description })) {
+      continue
+    }
+
     const detectedKey = detectKeyFromVideoTitle(title)
     entries.push({
       id: `yt-${team.id}-${videoId}`,
@@ -1908,31 +1919,56 @@ function parseYoutubeAtomFeed(xml = '', team) {
   return entries
 }
 
-async function fetchSingleTeamFeed(team) {
-  const cid = team.channelId || (await resolveChannelIdFromHandle(team.handle))
-  if (!cid) return { teamId: team.id, teamName: team.name, channelId: '', items: [] }
-
+async function fetchYoutubeFeedXml(feedUrl) {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 4500)
   try {
-    const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(cid)}`, {
+    const res = await fetch(feedUrl, {
       signal: controller.signal,
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; WorshipBookBot/1.0)',
       },
     })
-    if (!res.ok) return { teamId: team.id, teamName: team.name, channelId: cid, items: [] }
-    const xml = await res.text()
-    return {
-      teamId: team.id,
-      teamName: team.name,
-      channelId: cid,
-      items: parseYoutubeAtomFeed(xml, team),
-    }
+    if (!res.ok) return ''
+    return await res.text()
   } catch {
-    return { teamId: team.id, teamName: team.name, channelId: cid, items: [] }
+    return ''
   } finally {
     clearTimeout(timeout)
+  }
+}
+
+async function fetchSingleTeamFeed(team) {
+  const cid = team.channelId || (await resolveChannelIdFromHandle(team.handle))
+  if (!cid) return { teamId: team.id, teamName: team.name, channelId: '', items: [] }
+
+  // Prefer YouTube's official long-form-only playlist (UULF = regular videos only, excludes Shorts & raw livestreams)
+  let items = []
+  if (cid.startsWith('UC') && cid.length > 2) {
+    const longFormPlaylistId = `UULF${cid.slice(2)}`
+    const uulfXml = await fetchYoutubeFeedXml(
+      `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(longFormPlaylistId)}`
+    )
+    if (uulfXml) {
+      items = parseYoutubeAtomFeed(uulfXml, team)
+    }
+  }
+
+  // Fallback to standard channel feed (still strictly filtered against Shorts & non-song titles)
+  if (items.length === 0) {
+    const channelXml = await fetchYoutubeFeedXml(
+      `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(cid)}`
+    )
+    if (channelXml) {
+      items = parseYoutubeAtomFeed(channelXml, team)
+    }
+  }
+
+  return {
+    teamId: team.id,
+    teamName: team.name,
+    channelId: cid,
+    items,
   }
 }
 

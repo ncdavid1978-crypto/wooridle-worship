@@ -1,30 +1,62 @@
 // Client-side fetcher & localStorage cache for auto-updating live YouTube worship releases
 import { buildApiUrl } from './supabaseClient'
+import { isValidLiveWorshipSong } from './worshipVideoFilter'
 
-const WORSHIP_UPDATES_CACHE_KEY = 'wooridle_worship_updates_cache_v1'
+const LEGACY_CACHE_KEY = 'wooridle_worship_updates_cache_v1'
+const WORSHIP_UPDATES_CACHE_KEY = 'wooridle_worship_updates_cache_v2'
 export const WORSHIP_UPDATES_TTL_MS = 15 * 60 * 1000 // 15 minutes
+
+export function sanitizeWorshipUpdatesPayload(payload) {
+  if (!payload || typeof payload !== 'object' || !Array.isArray(payload.latestSongs)) {
+    return null
+  }
+  const keepItem = (item) =>
+    Boolean(
+      item &&
+        isValidLiveWorshipSong({
+          title: item.title,
+          youtubeUrl: item.youtubeUrl,
+          linkHref: item.linkHref,
+          description: item.description,
+        })
+    )
+
+  const latestSongs = payload.latestSongs.filter(keepItem)
+  const rawByTeam = payload.byTeam && typeof payload.byTeam === 'object' ? payload.byTeam : {}
+  const byTeam = {}
+  for (const [teamId, list] of Object.entries(rawByTeam)) {
+    byTeam[teamId] = Array.isArray(list) ? list.filter(keepItem) : []
+  }
+
+  return {
+    ...payload,
+    byTeam,
+    latestSongs,
+    totalCount: latestSongs.length,
+  }
+}
 
 export function loadCachedWorshipUpdates() {
   try {
+    // Purge legacy v1 cache that could contain unfiltered Shorts or non-song worship service videos
+    window.localStorage.removeItem(LEGACY_CACHE_KEY)
     const raw = window.localStorage.getItem(WORSHIP_UPDATES_CACHE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.latestSongs)) {
-      return null
-    }
-    return parsed
+    return sanitizeWorshipUpdatesPayload(parsed)
   } catch {
     return null
   }
 }
 
 export function saveCachedWorshipUpdates(payload) {
-  if (!payload || !Array.isArray(payload.latestSongs)) return
+  const clean = sanitizeWorshipUpdatesPayload(payload)
+  if (!clean) return
   try {
     window.localStorage.setItem(
       WORSHIP_UPDATES_CACHE_KEY,
       JSON.stringify({
-        ...payload,
+        ...clean,
         cachedAt: Date.now(),
       })
     )
@@ -95,8 +127,9 @@ export async function fetchWorshipUpdates({ forceRefresh = false } = {}) {
     if (!contentType.includes('application/json')) {
       throw new Error('실시간 업데이트 API는 배포 서버(Vercel)에서 자동 동기화됩니다.')
     }
-    const payload = await res.json()
-    if (!payload || !Array.isArray(payload.latestSongs)) {
+    const rawPayload = await res.json()
+    const payload = sanitizeWorshipUpdatesPayload(rawPayload)
+    if (!payload) {
       throw new Error('최신 찬양 데이터 형식이 올바르지 않습니다.')
     }
     if (payload.latestSongs.length > 0) {
