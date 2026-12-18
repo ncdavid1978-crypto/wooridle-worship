@@ -1797,11 +1797,14 @@ export default function App() {
         librarySongs={teamLibrarySongs}
         user={user}
         teams={teams}
-        editableContis={contis.filter((c) => isContiOwner(c))}
+        editableContis={regularContis.filter((c) => isContiOwner(c))}
+        songbooks={songbooks}
         activeConti={activeConti}
         canAddToActiveConti={canEditActiveConti}
         onAddSongToConti={handleAddSong}
         onAddSongToTargetConti={handleAddSongToTargetConti}
+        onAddSongsToTargetConti={handleAddSongsToTargetConti}
+        onAddSongsToSongbook={handleAddSongsToSongbook}
         onCreateContiWithSong={handleCreateContiWithSong}
         onOpenTargetConti={(contiId) => {
           if (contiId && contiId !== '__NEW__') {
@@ -1921,6 +1924,7 @@ export default function App() {
         onUpdateSongbook={handleUpdateSongbook}
         onDeleteSongbook={handleDeleteConti}
         onAddSongsToSongbook={handleAddSongsToSongbook}
+        onArchiveUploadedSongs={handleImportSongsToMyLibrary}
         onOpenSongbookInMode={handleOpenSongbookInMode}
         onPrintSongbook={handlePrintSongbook}
         onShareSongbook={handleShareSongbook}

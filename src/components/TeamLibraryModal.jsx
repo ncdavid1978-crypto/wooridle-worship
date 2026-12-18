@@ -3,8 +3,10 @@ import QRCode from 'qrcode'
 import {
   ArrowRight,
   ArrowUpDown,
+  BookMarked,
   Calendar,
   Check,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   CirclePlay,
@@ -15,6 +17,7 @@ import {
   FileText,
   FolderHeart,
   Globe,
+  ImagePlus,
   KeyRound,
   Layers,
   Link2,
@@ -27,6 +30,7 @@ import {
   Plus,
   Search,
   Share2,
+  Square,
   Star,
   Trash2,
   Upload,
@@ -35,6 +39,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
+import QuickSheetBatchUploader from './QuickSheetBatchUploader'
 import SheetMusicRenderer from './SheetMusicRenderer'
 import YoutubeReferenceBar from './YoutubeReferenceBar'
 import {
@@ -71,10 +76,13 @@ export default function TeamLibraryModal({
   user = null,
   teams = [],
   editableContis = [],
+  songbooks = [],
   activeConti,
   canAddToActiveConti = true,
   onAddSongToConti,
   onAddSongToTargetConti,
+  onAddSongsToTargetConti,
+  onAddSongsToSongbook,
   onCreateContiWithSong,
   onOpenTargetConti,
   onRemoveArchivedSong,
@@ -92,6 +100,10 @@ export default function TeamLibraryModal({
   const [addedToast, setAddedToast] = useState('')
   const [sessionAddedCount, setSessionAddedCount] = useState(0)
 
+  // Direct batch upload & multi-select state
+  const [uploadPanelOpen, setUploadPanelOpen] = useState(false)
+  const [selectedLibKeys, setSelectedLibKeys] = useState(() => new Set())
+
   // My Library Share Panel state
   const [sharePanelOpen, setSharePanelOpen] = useState(false)
   const [shareTitle, setShareTitle] = useState('')
@@ -106,12 +118,16 @@ export default function TeamLibraryModal({
   const [shareCopied, setShareCopied] = useState('') // 'url' | 'kakao' | ''
   const importFileInputRef = useRef(null)
 
-  // Target Conti Selector state ('__NEW__' or an editable conti ID)
+  // Target Selector state ('__NEW__', an editable conti ID, or 'songbook:<id>')
   const defaultTargetId = useMemo(() => {
-    if (canAddToActiveConti && activeConti?.id) return activeConti.id
+    if (canAddToActiveConti && activeConti?.id) {
+      if (editableContis.some((c) => c.id === activeConti.id)) return activeConti.id
+      if (songbooks.some((b) => b.id === activeConti.id)) return `songbook:${activeConti.id}`
+    }
     if (editableContis.length > 0) return editableContis[0].id
+    if (songbooks.length > 0) return `songbook:${songbooks[0].id}`
     return '__NEW__'
-  }, [canAddToActiveConti, activeConti?.id, editableContis])
+  }, [canAddToActiveConti, activeConti?.id, editableContis, songbooks])
 
   const [selectedTargetContiId, setSelectedTargetContiId] = useState(defaultTargetId)
   const wasOpenRef = useRef(false)
@@ -121,6 +137,8 @@ export default function TeamLibraryModal({
       setSelectedTargetContiId(defaultTargetId)
       setAddedToast('')
       setSessionAddedCount(0)
+      setUploadPanelOpen(false)
+      setSelectedLibKeys(new Set())
       setSharePanelOpen(false)
       setShareError('')
       setShareResult(null)
@@ -132,16 +150,26 @@ export default function TeamLibraryModal({
 
   const effectiveTargetId = useMemo(() => {
     if (selectedTargetContiId === '__NEW__') return '__NEW__'
+    if (selectedTargetContiId.startsWith('songbook:')) {
+      const bookId = selectedTargetContiId.slice('songbook:'.length)
+      if (songbooks.some((b) => b.id === bookId)) return selectedTargetContiId
+    }
     if (editableContis.some((c) => c.id === selectedTargetContiId)) return selectedTargetContiId
     return defaultTargetId
-  }, [selectedTargetContiId, editableContis, defaultTargetId])
+  }, [selectedTargetContiId, editableContis, songbooks, defaultTargetId])
+
+  const selectedTargetSongbook = useMemo(() => {
+    if (!effectiveTargetId.startsWith('songbook:')) return null
+    const bookId = effectiveTargetId.slice('songbook:'.length)
+    return songbooks.find((b) => b.id === bookId) || null
+  }, [effectiveTargetId, songbooks])
 
   const selectedTargetConti = useMemo(
     () =>
-      effectiveTargetId === '__NEW__'
+      effectiveTargetId === '__NEW__' || selectedTargetSongbook
         ? null
         : editableContis.find((c) => c.id === effectiveTargetId) || null,
-    [effectiveTargetId, editableContis]
+    [effectiveTargetId, editableContis, selectedTargetSongbook]
   )
 
   // Large Sheet Preview Modal state
@@ -313,14 +341,25 @@ export default function TeamLibraryModal({
 
   if (!isOpen) return null
 
-  const addActionLabel = selectedTargetConti
-    ? `「${selectedTargetConti.title.slice(0, 11)}」에 추가`
-    : '새 콘티 만들어 추가'
+  const shortTargetLabel = (title = '', max = 10) => {
+    const t = String(title || '').trim()
+    return t.length > max ? `${t.slice(0, max - 1).trim()}…` : t
+  }
+
+  const addActionLabel = selectedTargetSongbook
+    ? `📖「${shortTargetLabel(selectedTargetSongbook.title, 10)}」에 담기`
+    : selectedTargetConti
+      ? `「${shortTargetLabel(selectedTargetConti.title, 11)}」에 추가`
+      : '새 콘티 만들어 추가'
 
   const handleReuse = (item, e) => {
     if (e) e.stopPropagation()
     const freshSong = cloneLibrarySongForConti(item)
-    if (onAddSongToTargetConti) {
+    if (selectedTargetSongbook && onAddSongsToSongbook) {
+      onAddSongsToSongbook(selectedTargetSongbook.id, [freshSong])
+      setAddedToast(`📖「${selectedTargetSongbook.title}」 악보집에 「${item.title}」을 담았습니다!`)
+      setSessionAddedCount((c) => c + 1)
+    } else if (onAddSongToTargetConti) {
       const resolvedId = onAddSongToTargetConti(effectiveTargetId, freshSong)
       if (resolvedId) {
         if (effectiveTargetId === '__NEW__') {
@@ -339,6 +378,73 @@ export default function TeamLibraryModal({
     }
     setJustAddedKey(item.libraryKey)
     setTimeout(() => setJustAddedKey(''), 1500)
+  }
+
+  const toggleSelectLibSong = (libraryKey, e) => {
+    if (e) e.stopPropagation()
+    setSelectedLibKeys((prev) => {
+      const next = new Set(prev)
+      if (next.has(libraryKey)) next.delete(libraryKey)
+      else next.add(libraryKey)
+      return next
+    })
+  }
+
+  const handleSelectAllFiltered = () => {
+    const visibleKeys = filtered.map((s) => s.libraryKey)
+    if (visibleKeys.length === 0) return
+    setSelectedLibKeys((prev) => {
+      const allChecked = visibleKeys.every((k) => prev.has(k))
+      const next = new Set(prev)
+      if (allChecked) {
+        visibleKeys.forEach((k) => next.delete(k))
+      } else {
+        visibleKeys.forEach((k) => next.add(k))
+      }
+      return next
+    })
+  }
+
+  const handleBatchSendSelected = () => {
+    if (selectedLibKeys.size === 0) return
+    const pickedSongs = librarySongs
+      .filter((s) => selectedLibKeys.has(s.libraryKey))
+      .map((s) => cloneLibrarySongForConti(s))
+    if (pickedSongs.length === 0) return
+
+    if (selectedTargetSongbook && onAddSongsToSongbook) {
+      onAddSongsToSongbook(selectedTargetSongbook.id, pickedSongs)
+      setAddedToast(
+        `선택한 ${pickedSongs.length}곡을 📖「${selectedTargetSongbook.title}」 악보집에 한꺼번에 담았습니다!`
+      )
+      setSessionAddedCount((c) => c + pickedSongs.length)
+    } else if (onAddSongsToTargetConti) {
+      const resolvedId = onAddSongsToTargetConti(effectiveTargetId, pickedSongs)
+      if (resolvedId) {
+        if (effectiveTargetId === '__NEW__') {
+          setSelectedTargetContiId(resolvedId)
+          setAddedToast(`새 콘티를 만들고 선택한 ${pickedSongs.length}곡을 한꺼번에 담았습니다!`)
+        } else {
+          const targetName = selectedTargetConti?.title || '선택한 콘티'
+          setAddedToast(`「${targetName}」에 선택한 ${pickedSongs.length}곡을 한꺼번에 담았습니다!`)
+        }
+        setSessionAddedCount((c) => c + pickedSongs.length)
+      }
+    } else {
+      pickedSongs.forEach((song) => {
+        if (onAddSongToTargetConti) onAddSongToTargetConti(effectiveTargetId, song)
+        else onAddSongToConti?.(song)
+      })
+      setSessionAddedCount((c) => c + pickedSongs.length)
+    }
+    setSelectedLibKeys(new Set())
+  }
+
+  const handleCommitDirectLibraryUpload = (songs) => {
+    if (!Array.isArray(songs) || songs.length === 0) return
+    const saved = onImportSongsToMyLibrary?.(songs, { sourceTitle: '직접 올린 악보' })
+    setUploadPanelOpen(false)
+    setAddedToast(`악보 ${saved || songs.length}곡을 내 악보 보관함에 한꺼번에 저장했습니다!`)
   }
 
   const handlePublishMyLibrary = async () => {
@@ -441,11 +547,15 @@ export default function TeamLibraryModal({
     const ytWatch = buildYoutubeWatchUrl(item.youtubeUrl)
     const isJustAdded = justAddedKey === item.libraryKey
     const isFav = favoriteKeys.has(item.libraryKey)
+    const isSelected = selectedLibKeys.has(item.libraryKey)
     const hasLyrics = Boolean(typeof item.lyricsText === 'string' && item.lyricsText.trim())
     const tempo = getTempoCategory(item.bpm)
 
     return (
-      <article key={item.libraryKey} className={`library-card ${isFav ? 'is-fav' : ''}`}>
+      <article
+        key={item.libraryKey}
+        className={`library-card ${isFav ? 'is-fav' : ''} ${isSelected ? 'is-selected' : ''}`}
+      >
         <div
           className="library-card-main library-card-clickable"
           role="button"
@@ -478,7 +588,19 @@ export default function TeamLibraryModal({
 
           <div className="library-card-info">
             <div className="library-card-top">
-              <strong className="library-card-title">{item.title}</strong>
+              <div className="library-card-title-row">
+                <button
+                  type="button"
+                  className={`batch-check-btn library-card-check ${isSelected ? 'checked' : ''}`}
+                  onClick={(e) => toggleSelectLibSong(item.libraryKey, e)}
+                  aria-pressed={isSelected}
+                  aria-label={`${item.title} 일괄 선택`}
+                  title={isSelected ? '선택 해제' : '여러 곡 한꺼번에 담기 선택'}
+                >
+                  {isSelected ? <CheckSquare size={15} /> : <Square size={15} />}
+                </button>
+                <strong className="library-card-title">{item.title}</strong>
+              </div>
               <div className="library-card-top-right">
                 <button
                   type="button"
@@ -596,16 +718,32 @@ export default function TeamLibraryModal({
               </h2>
             </div>
             <p className="modal-subtitle">
-              내가 모은 악보를 코드·제목·템포별로 정리해 콘티에 바로 넣고, 링크·QR·파일로 다른 분께 공유할 수 있습니다.
+              악보 사진 여러 장을 한꺼번에 올리고, 코드·제목별로 정리해 예배 콘티나 나만의 악보집에 바로 담으세요.
             </p>
           </div>
           <div className="library-header-actions">
+            {user && onImportSongsToMyLibrary && (
+              <button
+                id="btn-open-library-upload"
+                type="button"
+                className={`btn-primary-sm btn-library-upload-toggle ${uploadPanelOpen ? 'active' : ''}`}
+                onClick={() => {
+                  setUploadPanelOpen((v) => !v)
+                  setSharePanelOpen(false)
+                }}
+                title="악보 이미지 여러 장을 선택·드래그·붙여넣기로 한꺼번에 보관함에 저장합니다"
+              >
+                <ImagePlus size={14} />
+                <span>{uploadPanelOpen ? '추가 닫기' : '+ 악보 바로 추가'}</span>
+              </button>
+            )}
             <button
               id="btn-open-library-share"
               type="button"
               className={`btn-library-share-toggle ${sharePanelOpen ? 'active' : ''}`}
               onClick={() => {
                 setSharePanelOpen((v) => !v)
+                setUploadPanelOpen(false)
                 setShareError('')
               }}
               title="내 악보 보관함을 링크·QR·카카오톡·파일로 공유합니다"
@@ -641,6 +779,14 @@ export default function TeamLibraryModal({
         </header>
 
         <div className="modal-body team-library-body">
+          {/* Direct Multi-Image Sheet Uploader */}
+          {uploadPanelOpen && user && onImportSongsToMyLibrary && (
+            <QuickSheetBatchUploader
+              targetLabel="내 악보 보관함"
+              onCommitSongs={handleCommitDirectLibraryUpload}
+              onClose={() => setUploadPanelOpen(false)}
+            />
+          )}
           {/* Expandable My Library Share Panel */}
           {sharePanelOpen && (
             <section id="library-share-panel" className="library-share-panel" aria-label="내 악보 보관함 공유">
@@ -922,42 +1068,57 @@ export default function TeamLibraryModal({
             </section>
           )}
 
-          {/* Target Conti Picker Bar */}
+          {/* Target Conti / Songbook Picker Bar */}
           <div id="library-target-conti-bar" className="library-target-conti-bar">
             <div className="library-target-conti-left">
               <span className="library-target-label">
-                <ListMusic size={14} />
-                <span>추가할 콘티</span>
+                {selectedTargetSongbook ? <BookMarked size={14} /> : <ListMusic size={14} />}
+                <span>담을 곳</span>
               </span>
               <select
                 id="select-library-target-conti"
                 className="library-target-select"
                 value={effectiveTargetId}
                 onChange={(e) => setSelectedTargetContiId(e.target.value)}
-                aria-label="악보를 추가할 대상 콘티 선택"
+                aria-label="악보를 담을 대상 콘티 또는 악보집 선택"
               >
-                {editableContis.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.date ? `${c.date} · ` : ''}
-                    {c.title} ({c.songs?.length || 0}곡)
-                  </option>
-                ))}
-                <option value="__NEW__">+ 새 콘티 새로 만들어서 추가</option>
+                <optgroup label="📋 예배 콘티">
+                  {editableContis.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.date ? `${c.date} · ` : ''}
+                      {c.title} ({c.songs?.length || 0}곡)
+                    </option>
+                  ))}
+                  <option value="__NEW__">+ 새 콘티 새로 만들어서 추가</option>
+                </optgroup>
+                {songbooks.length > 0 && (
+                  <optgroup label="📖 나만의 악보집">
+                    {songbooks.map((b) => (
+                      <option key={`sb-${b.id}`} value={`songbook:${b.id}`}>
+                        📖 {b.title} ({b.songs?.length || 0}곡)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
 
             <div className="library-target-conti-right">
               {sessionAddedCount > 0 && (
-                <span className="library-session-count">+{sessionAddedCount}곡 추가됨</span>
+                <span className="library-session-count">+{sessionAddedCount}곡 담김</span>
               )}
-              {selectedTargetConti && onOpenTargetConti && (
+              {(selectedTargetConti || selectedTargetSongbook) && onOpenTargetConti && (
                 <button
                   id="btn-library-open-target-conti"
                   type="button"
                   className="btn-library-open-conti"
-                  onClick={() => onOpenTargetConti(selectedTargetConti.id)}
+                  onClick={() =>
+                    onOpenTargetConti(
+                      selectedTargetSongbook ? selectedTargetSongbook.id : selectedTargetConti.id
+                    )
+                  }
                 >
-                  <span>이 콘티 열기</span>
+                  <span>{selectedTargetSongbook ? '이 악보집 열기' : '이 콘티 열기'}</span>
                   <ArrowRight size={13} />
                 </button>
               )}
@@ -1076,6 +1237,60 @@ export default function TeamLibraryModal({
             </div>
           </div>
 
+          {/* Multi-Select Batch Action Bar */}
+          {filtered.length > 0 && (
+            <div
+              id="library-batch-bar"
+              className={`library-batch-bar ${selectedLibKeys.size > 0 ? 'has-selection' : ''}`}
+            >
+              <div className="library-batch-left">
+                <button
+                  id="btn-library-select-all"
+                  type="button"
+                  className="btn-secondary-sm"
+                  onClick={handleSelectAllFiltered}
+                >
+                  <CheckSquare size={13} />
+                  <span>표시된 {filtered.length}곡 전체 선택</span>
+                </button>
+                {selectedLibKeys.size > 0 && (
+                  <button
+                    type="button"
+                    className="btn-secondary-sm"
+                    onClick={() => setSelectedLibKeys(new Set())}
+                  >
+                    선택 해제 ({selectedLibKeys.size})
+                  </button>
+                )}
+                {selectedLibKeys.size === 0 && (
+                  <span className="batch-hint-inline">
+                    카드 왼쪽 체크박스로 여러 악보를 고르면 콘티나 나만의 악보집에 한꺼번에 담을 수 있습니다
+                  </span>
+                )}
+              </div>
+              <button
+                id="btn-library-batch-send"
+                type="button"
+                className="btn-primary-sm"
+                disabled={selectedLibKeys.size === 0}
+                onClick={handleBatchSendSelected}
+              >
+                <Plus size={13} />
+                <span>
+                  {selectedLibKeys.size > 0
+                    ? `선택한 ${selectedLibKeys.size}곡 ${
+                        selectedTargetSongbook
+                          ? `📖「${shortTargetLabel(selectedTargetSongbook.title, 10)}」에 담기`
+                          : selectedTargetConti
+                            ? `「${shortTargetLabel(selectedTargetConti.title, 10)}」에 담기`
+                            : '새 콘티에 담기'
+                      }`
+                    : '여러 곡 체크 후 한꺼번에 담기'}
+                </span>
+              </button>
+            </div>
+          )}
+
           {/* Grouped or Flat Library Grid */}
           {filtered.length === 0 ? (
             <div className="library-empty">
@@ -1083,27 +1298,43 @@ export default function TeamLibraryModal({
               <strong>
                 {!user
                   ? '로그인 후 내 악보 보관함을 확인하세요'
-                  : '조건에 맞는 보관 악보가 없습니다'}
+                  : librarySongs.length === 0
+                    ? '아직 내 악보 보관함에 저장된 악보가 없습니다'
+                    : '조건에 맞는 보관 악보가 없습니다'}
               </strong>
               <p>
                 {!user
                   ? '로그인이 되지 않은 상태에서는 이전 작업 악보가 표시되지 않습니다. 로그인하면 저장해 둔 내 악보 보관함이 바로 불러와집니다.'
-                  : '필터를 초기화하거나 콘티에 악보를 추가하면 자동으로 내 악보 보관함에 정리되어 다음 예배 때도 바로 꺼내 쓸 수 있습니다.'}
+                  : librarySongs.length === 0
+                    ? '악보 사진 여러 장을 한꺼번에 올리면 제목과 원곡 키가 자동 정리되어 언제든 콘티와 악보집에 꺼내 쓸 수 있습니다.'
+                    : '필터를 초기화하거나 악보 사진 여러 장을 바로 추가해 보관함을 채워보세요.'}
               </p>
-              {(quickFilter !== 'all' || keyFilter || teamFilter || query) && (
-                <button
-                  type="button"
-                  className="btn-secondary-sm"
-                  onClick={() => {
-                    setQuickFilter('all')
-                    setKeyFilter('')
-                    setTeamFilter('')
-                    setQuery('')
-                  }}
-                >
-                  필터 전체 초기화
-                </button>
-              )}
+              <div className="songbook-empty-quick-actions">
+                {user && onImportSongsToMyLibrary && !uploadPanelOpen && (
+                  <button
+                    type="button"
+                    className="btn-primary-sm"
+                    onClick={() => setUploadPanelOpen(true)}
+                  >
+                    <ImagePlus size={14} />
+                    <span>+ 악보 사진 여러 장 바로 올리기</span>
+                  </button>
+                )}
+                {(quickFilter !== 'all' || keyFilter || teamFilter || query) && (
+                  <button
+                    type="button"
+                    className="btn-secondary-sm"
+                    onClick={() => {
+                      setQuickFilter('all')
+                      setKeyFilter('')
+                      setTeamFilter('')
+                      setQuery('')
+                    }}
+                  >
+                    필터 전체 초기화
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="library-sections-wrap">

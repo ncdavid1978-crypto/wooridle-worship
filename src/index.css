@@ -11974,3 +11974,318 @@ html:-webkit-full-screen #root {
   }
 }
 
+
+/* ============================================================
+   Quick Batch Sheet Uploader & Multi-Select Add UX
+   ============================================================ */
+.btn-library-upload-toggle {
+  white-space: nowrap;
+}
+
+.songbook-add-tab.is-quick-upload {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.songbook-add-tab.is-quick-upload:hover {
+  filter: brightness(1.06);
+}
+
+.songbook-add-tab.is-quick-upload.active {
+  background: #0b5d56;
+  border-color: #0b5d56;
+  color: #ffffff;
+}
+
+.batch-uploader-panel {
+  border: 1.5px solid rgba(15, 118, 110, 0.35);
+  background: linear-gradient(180deg, rgba(15, 118, 110, 0.06), rgba(15, 118, 110, 0.02));
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.batch-uploader-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.batch-uploader-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.batch-uploader-head p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+
+.batch-uploader-head code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--teal);
+}
+
+.batch-dropzone {
+  border: 1.5px dashed rgba(15, 118, 110, 0.45);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.batch-dropzone.is-drag {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.batch-dropzone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.batch-dropzone-hint {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.batch-queue-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.batch-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batch-queue-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--ink-primary);
+}
+
+.batch-queue-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.batch-draft-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.batch-draft-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.batch-draft-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-muted);
+  min-width: 18px;
+  text-align: center;
+}
+
+.batch-draft-thumb {
+  width: 38px;
+  height: 50px;
+  object-fit: cover;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  flex-shrink: 0;
+}
+
+.batch-draft-fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.batch-draft-title-input {
+  width: 100%;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+}
+
+.batch-draft-title-input:focus {
+  outline: none;
+  border-color: var(--teal);
+}
+
+.batch-draft-auto-tag {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--teal);
+  background: var(--teal-soft);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.batch-draft-key-select {
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+
+.batch-queue-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Multi-select checkboxes & batch action bars */
+.library-batch-bar,
+.songbook-picker-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  margin-bottom: 10px;
+}
+
+.library-batch-bar.has-selection {
+  border-color: rgba(15, 118, 110, 0.45);
+  background: rgba(15, 118, 110, 0.08);
+}
+
+.library-batch-left,
+.songbook-picker-batch-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batch-hint-inline {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.batch-check-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  padding: 2px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.12s ease, transform 0.12s ease;
+}
+
+.batch-check-btn:hover {
+  color: var(--teal);
+}
+
+.batch-check-btn.checked {
+  color: var(--teal);
+}
+
+.library-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.library-card.is-selected {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.22);
+}
+
+.songbook-picker-item.is-checked {
+  border-color: var(--teal);
+  background: rgba(15, 118, 110, 0.08);
+}
+
+.songbook-picker-hit {
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.songbook-empty-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}

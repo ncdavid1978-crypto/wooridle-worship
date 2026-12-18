@@ -7,12 +7,14 @@ import {
   BookMarked,
   BookOpen,
   Check,
+  CheckSquare,
   Copy,
   Edit3,
   Eye,
   FileImage,
   FileText,
   FolderHeart,
+  ImagePlus,
   Lock,
   LogIn,
   Music2,
@@ -22,9 +24,11 @@ import {
   Search,
   Share2,
   Sparkles,
+  Square,
   Trash2,
   X,
 } from 'lucide-react'
+import QuickSheetBatchUploader from './QuickSheetBatchUploader'
 import { createBlankSong } from '../data/worshipCatalog'
 import { FULL_WORSHIP_SONG_INDEX } from '../data/worshipSongIndex'
 import { cloneLibrarySongForConti, sortLibrarySongs } from '../utils/songLibrary'
@@ -82,6 +86,7 @@ export default function MySongbooksModal({
   onUpdateSongbook,
   onDeleteSongbook,
   onAddSongsToSongbook,
+  onArchiveUploadedSongs,
   onOpenSongbookInMode,
   onPrintSongbook,
   onShareSongbook,
@@ -100,9 +105,10 @@ export default function MySongbooksModal({
   const [editSubtitle, setEditSubtitle] = useState('')
   const [editCoverId, setEditCoverId] = useState('teal')
 
-  const [addSourceTab, setAddSourceTab] = useState('') // '' | 'library' | 'recommended'
+  const [addSourceTab, setAddSourceTab] = useState('') // '' | 'upload' | 'library' | 'recommended'
   const [pickerQuery, setPickerQuery] = useState('')
   const [pickerKey, setPickerKey] = useState('')
+  const [selectedPickerIds, setSelectedPickerIds] = useState(() => new Set())
   const [bookSortBy, setBookSortBy] = useState('custom')
   const [bookSearchQuery, setBookSearchQuery] = useState('')
   const [toastMsg, setToastMsg] = useState('')
@@ -160,7 +166,14 @@ export default function MySongbooksModal({
     setToastMsg(msg)
     setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? '' : cur))
-    }, 2400)
+    }, 2600)
+  }
+
+  const switchAddSourceTab = (nextTab) => {
+    setAddSourceTab((cur) => (cur === nextTab ? '' : nextTab))
+    setPickerQuery('')
+    setPickerKey('')
+    setSelectedPickerIds(new Set())
   }
 
   const handleCreateSubmit = (e) => {
@@ -179,8 +192,9 @@ export default function MySongbooksModal({
     if (createdId) {
       setSelectedBookId(createdId)
       setAddSourceTab('')
+      setSelectedPickerIds(new Set())
       setBookSortBy('custom')
-      showToast(`「${trimmed}」 악보집을 만들었습니다! 원하는 곡을 담아보세요.`)
+      showToast(`「${trimmed}」 악보집을 만들었습니다! 원하는 곡을 한꺼번에 담아보세요.`)
     }
   }
 
@@ -190,6 +204,7 @@ export default function MySongbooksModal({
     setAddSourceTab('')
     setPickerQuery('')
     setPickerKey('')
+    setSelectedPickerIds(new Set())
     setBookSearchQuery('')
     setBookSortBy('custom')
     setToastMsg('')
@@ -218,16 +233,8 @@ export default function MySongbooksModal({
     showToast('악보집 표지 정보를 저장했습니다.')
   }
 
-  const handleAddFromLibrary = (libSong) => {
-    if (!activeBook) return
-    const cloned = cloneLibrarySongForConti(libSong)
-    onAddSongsToSongbook?.(activeBook.id, [cloned])
-    showToast(`「${libSong.title} (${libSong.key || 'G'})」을 악보집에 담았습니다.`)
-  }
-
-  const handleAddFromRecommended = (item) => {
-    if (!activeBook) return
-    const draft = createBlankSong({
+  const buildRecommendedDraft = (item) =>
+    createBlankSong({
       title: item.title,
       key: item.key || 'G',
       bpm: item.bpm || 76,
@@ -237,8 +244,74 @@ export default function MySongbooksModal({
       chordChartText: `${item.alias ? `[참고] ${item.alias}\n\n` : ''}(※ 스튜디오에서 [악보 추가]로 악보 이미지를 연결하거나 코드를 입력해 주세요)`,
       leaderNote: item.alias || item.artist || '',
     })
-    onAddSongsToSongbook?.(activeBook.id, [draft])
+
+  const handleAddFromLibrary = (libSong) => {
+    if (!activeBook) return
+    const cloned = cloneLibrarySongForConti(libSong)
+    onAddSongsToSongbook?.(activeBook.id, [cloned])
+    showToast(`「${libSong.title} (${libSong.key || 'G'})」을 악보집에 담았습니다.`)
+  }
+
+  const handleAddFromRecommended = (item) => {
+    if (!activeBook) return
+    onAddSongsToSongbook?.(activeBook.id, [buildRecommendedDraft(item)])
     showToast(`「${item.title} (${item.key || 'G'})」을 악보집에 담았습니다.`)
+  }
+
+  const togglePickerSelect = (id) => {
+    setSelectedPickerIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const handleSelectAllVisiblePicker = () => {
+    const visibleIds =
+      addSourceTab === 'library'
+        ? filteredLibraryPicker.map((s) => s.libraryKey)
+        : filteredRecommendedPicker.map((s) => s.id)
+    if (visibleIds.length === 0) return
+    setSelectedPickerIds((prev) => {
+      const allSelected = visibleIds.every((id) => prev.has(id))
+      if (allSelected) {
+        const next = new Set(prev)
+        visibleIds.forEach((id) => next.delete(id))
+        return next
+      }
+      const next = new Set(prev)
+      visibleIds.forEach((id) => next.add(id))
+      return next
+    })
+  }
+
+  const handleBatchAddPicked = () => {
+    if (!activeBook || selectedPickerIds.size === 0) return
+    let songsToAdd = []
+    if (addSourceTab === 'library') {
+      songsToAdd = librarySongs
+        .filter((s) => selectedPickerIds.has(s.libraryKey))
+        .map((s) => cloneLibrarySongForConti(s))
+    } else if (addSourceTab === 'recommended') {
+      songsToAdd = FULL_WORSHIP_SONG_INDEX
+        .filter((s) => selectedPickerIds.has(s.id))
+        .map((s) => buildRecommendedDraft(s))
+    }
+    if (songsToAdd.length === 0) return
+    onAddSongsToSongbook?.(activeBook.id, songsToAdd)
+    setSelectedPickerIds(new Set())
+    showToast(`선택한 ${songsToAdd.length}곡을 「${activeBook.title}」에 한꺼번에 담았습니다!`)
+  }
+
+  const handleCommitQuickUploadedSongs = (uploadedSongs) => {
+    if (!activeBook || !Array.isArray(uploadedSongs) || uploadedSongs.length === 0) return
+    onAddSongsToSongbook?.(activeBook.id, uploadedSongs)
+    onArchiveUploadedSongs?.(uploadedSongs, { sourceTitle: activeBook.title })
+    setAddSourceTab('')
+    showToast(
+      `악보 ${uploadedSongs.length}곡을 「${activeBook.title}」에 저장하고 내 악보 보관함에도 자동 보관했습니다!`
+    )
   }
 
   const handleMoveSong = (songId, direction) => {
@@ -705,7 +778,7 @@ export default function MySongbooksModal({
                 </form>
               )}
 
-              {/* 3 Ways to Add Songs into This Songbook */}
+              {/* 4 Ways to Add Songs into This Songbook */}
               <div className="songbook-add-bar">
                 <span className="songbook-add-label">
                   <Plus size={14} />
@@ -713,14 +786,19 @@ export default function MySongbooksModal({
                 </span>
                 <div className="songbook-add-buttons">
                   <button
+                    id="btn-songbook-quick-upload"
+                    type="button"
+                    className={`songbook-add-tab is-quick-upload ${addSourceTab === 'upload' ? 'active' : ''}`}
+                    onClick={() => switchAddSourceTab('upload')}
+                  >
+                    <ImagePlus size={13} />
+                    <span>사진 여러 장 바로 올리기</span>
+                  </button>
+                  <button
                     id="btn-songbook-add-library"
                     type="button"
                     className={`songbook-add-tab ${addSourceTab === 'library' ? 'active' : ''}`}
-                    onClick={() => {
-                      setAddSourceTab((t) => (t === 'library' ? '' : 'library'))
-                      setPickerQuery('')
-                      setPickerKey('')
-                    }}
+                    onClick={() => switchAddSourceTab('library')}
                   >
                     <FolderHeart size={13} />
                     <span>내 악보 보관함 ({librarySongs.length})</span>
@@ -729,11 +807,7 @@ export default function MySongbooksModal({
                     id="btn-songbook-add-recommended"
                     type="button"
                     className={`songbook-add-tab ${addSourceTab === 'recommended' ? 'active' : ''}`}
-                    onClick={() => {
-                      setAddSourceTab((t) => (t === 'recommended' ? '' : 'recommended'))
-                      setPickerQuery('')
-                      setPickerKey('')
-                    }}
+                    onClick={() => switchAddSourceTab('recommended')}
                   >
                     <BookOpen size={13} />
                     <span>추천 선곡집 ({FULL_WORSHIP_SONG_INDEX.length}곡)</span>
@@ -745,13 +819,22 @@ export default function MySongbooksModal({
                     onClick={() => onSearchSheetForSongbook?.(activeBook.id)}
                   >
                     <Search size={13} />
-                    <span>악보 검색 · 사진/PDF 추가</span>
+                    <span>웹 악보 검색 · PDF</span>
                   </button>
                 </div>
               </div>
 
-              {/* Inline Song Picker Drawer (Library or 1,255-Song Index) */}
-              {addSourceTab && (
+              {/* Direct Multi-Photo Batch Uploader Inside Songbook */}
+              {addSourceTab === 'upload' && (
+                <QuickSheetBatchUploader
+                  targetLabel={activeBook.title}
+                  onCommitSongs={handleCommitQuickUploadedSongs}
+                  onClose={() => setAddSourceTab('')}
+                />
+              )}
+
+              {/* Inline Multi-Select Song Picker Drawer (Library or 1,255-Song Index) */}
+              {(addSourceTab === 'library' || addSourceTab === 'recommended') && (
                 <section id="songbook-picker-drawer" className="songbook-picker-drawer">
                   <div className="songbook-picker-head">
                     <div className="library-search-box songbook-picker-search">
@@ -781,7 +864,7 @@ export default function MySongbooksModal({
                     <button
                       type="button"
                       className="btn-secondary-sm"
-                      onClick={() => setAddSourceTab('')}
+                      onClick={() => switchAddSourceTab('')}
                     >
                       닫기
                     </button>
@@ -807,12 +890,56 @@ export default function MySongbooksModal({
                     ))}
                   </div>
 
+                  {/* Multi-select batch action bar */}
+                  {((addSourceTab === 'library' && filteredLibraryPicker.length > 0) ||
+                    (addSourceTab === 'recommended' && filteredRecommendedPicker.length > 0)) && (
+                    <div id="songbook-picker-batch-bar" className="songbook-picker-batch-bar">
+                      <div className="songbook-picker-batch-left">
+                        <button
+                          id="btn-songbook-picker-select-all"
+                          type="button"
+                          className="btn-secondary-sm"
+                          onClick={handleSelectAllVisiblePicker}
+                        >
+                          <CheckSquare size={13} />
+                          <span>표시된 곡 전체 선택</span>
+                        </button>
+                        {selectedPickerIds.size > 0 && (
+                          <button
+                            type="button"
+                            className="btn-secondary-sm"
+                            onClick={() => setSelectedPickerIds(new Set())}
+                          >
+                            선택 해제 ({selectedPickerIds.size})
+                          </button>
+                        )}
+                        <span className="batch-hint-inline">
+                          체크박스로 여러 곡을 고른 뒤 한꺼번에 담거나, 오른쪽 [담기]로 바로 추가하세요
+                        </span>
+                      </div>
+                      <button
+                        id="btn-songbook-batch-add-picked"
+                        type="button"
+                        className="btn-primary-sm"
+                        disabled={selectedPickerIds.size === 0}
+                        onClick={handleBatchAddPicked}
+                      >
+                        <Plus size={13} />
+                        <span>
+                          {selectedPickerIds.size > 0
+                            ? `선택한 ${selectedPickerIds.size}곡 한꺼번에 담기`
+                            : '여러 곡 체크 후 한꺼번에 담기'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
                   {addSourceTab === 'library' ? (
                     filteredLibraryPicker.length === 0 ? (
                       <div className="songbook-picker-empty">
                         <span>
                           {librarySongs.length === 0
-                            ? '아직 내 악보 보관함에 저장된 악보가 없습니다. [악보 검색 · 사진/PDF 추가]로 첫 악보를 넣어보세요!'
+                            ? '아직 내 악보 보관함에 저장된 악보가 없습니다. [사진 여러 장 바로 올리기]로 악보를 한꺼번에 올려보세요!'
                             : '검색 조건에 맞는 보관함 악보가 없습니다.'}
                         </span>
                       </div>
@@ -820,16 +947,33 @@ export default function MySongbooksModal({
                       <ul className="songbook-picker-list">
                         {filteredLibraryPicker.map((s) => {
                           const alreadyIn = activeBookTitleNorms.has(normalizeKeyTitle(s.title))
+                          const isChecked = selectedPickerIds.has(s.libraryKey)
                           return (
-                            <li key={s.libraryKey} className="songbook-picker-item">
+                            <li
+                              key={s.libraryKey}
+                              className={`songbook-picker-item ${isChecked ? 'is-checked' : ''}`}
+                            >
+                              <button
+                                type="button"
+                                className={`batch-check-btn ${isChecked ? 'checked' : ''}`}
+                                onClick={() => togglePickerSelect(s.libraryKey)}
+                                aria-pressed={isChecked}
+                                aria-label={`${s.title} 선택`}
+                              >
+                                {isChecked ? <CheckSquare size={16} /> : <Square size={16} />}
+                              </button>
                               <span className="rec-index-key">{s.key || 'G'}</span>
-                              <div className="songbook-picker-text">
+                              <button
+                                type="button"
+                                className="songbook-picker-text songbook-picker-hit"
+                                onClick={() => togglePickerSelect(s.libraryKey)}
+                              >
                                 <strong>{s.title}</strong>
                                 <span>
                                   {s.sheetType === 'image' ? '이미지 악보' : '코드 악보'}
                                   {s.artist ? ` · ${s.artist}` : ''}
                                 </span>
-                              </div>
+                              </button>
                               <button
                                 type="button"
                                 className={`rec-act-add ${alreadyIn ? 'added' : ''}`}
@@ -847,16 +991,33 @@ export default function MySongbooksModal({
                     <ul className="songbook-picker-list">
                       {filteredRecommendedPicker.map((s) => {
                         const alreadyIn = activeBookTitleNorms.has(normalizeKeyTitle(s.title))
+                        const isChecked = selectedPickerIds.has(s.id)
                         return (
-                          <li key={s.id} className="songbook-picker-item">
+                          <li
+                            key={s.id}
+                            className={`songbook-picker-item ${isChecked ? 'is-checked' : ''}`}
+                          >
+                            <button
+                              type="button"
+                              className={`batch-check-btn ${isChecked ? 'checked' : ''}`}
+                              onClick={() => togglePickerSelect(s.id)}
+                              aria-pressed={isChecked}
+                              aria-label={`${s.title} 선택`}
+                            >
+                              {isChecked ? <CheckSquare size={16} /> : <Square size={16} />}
+                            </button>
                             <span className="rec-index-key">{s.key || 'G'}</span>
-                            <div className="songbook-picker-text">
+                            <button
+                              type="button"
+                              className="songbook-picker-text songbook-picker-hit"
+                              onClick={() => togglePickerSelect(s.id)}
+                            >
                               <strong>
                                 {s.title}
                                 {s.alias ? ` (${s.alias})` : ''}
                               </strong>
                               <span>{s.isLatest ? '★ 최신 추천 찬양' : '코드별 찬양 선곡집'}</span>
-                            </div>
+                            </button>
                             <button
                               type="button"
                               className={`rec-act-add ${alreadyIn ? 'added' : ''}`}
@@ -919,9 +1080,36 @@ export default function MySongbooksModal({
                   <Music2 size={28} />
                   <strong>아직 이 악보집에 담긴 곡이 없습니다</strong>
                   <p>
-                    위 버튼으로 <strong>내 악보 보관함</strong>, <strong>추천 선곡집(1,255곡)</strong>, 또는{' '}
-                    <strong>악보 검색 · 사진/PDF 업로드</strong>에서 원하는 찬양을 담아보세요.
+                    악보 사진을 여러 장 한꺼번에 올리거나, 보관함·추천 선곡집에서 여러 곡을 체크해서 한 번에 담아보세요.
                   </p>
+                  <div className="songbook-empty-quick-actions">
+                    <button
+                      type="button"
+                      className="btn-primary-sm"
+                      onClick={() => switchAddSourceTab('upload')}
+                    >
+                      <ImagePlus size={14} />
+                      <span>사진 여러 장 바로 올리기</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary-sm"
+                      onClick={() => switchAddSourceTab('recommended')}
+                    >
+                      <BookOpen size={14} />
+                      <span>추천 선곡집에서 여러 곡 담기</span>
+                    </button>
+                    {librarySongs.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn-secondary-sm"
+                        onClick={() => switchAddSourceTab('library')}
+                      >
+                        <FolderHeart size={14} />
+                        <span>내 악보 보관함에서 담기</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <ol id="songbook-songs-list" className="songbook-songs-list">
