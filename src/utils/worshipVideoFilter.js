@@ -3,10 +3,16 @@
 
 const SHORTS_TEXT_RE = /(?:#\s*shorts?\b|#\s*쇼츠|\bshorts\b|유튜브\s*쇼츠|쇼츠\s*영상)/i
 
+const PODCAST_TITLE_RE =
+  /(?:\bpodcasts?\b|#\s*podcasts?\b|팟캐스트|#\s*팟캐스트|보이는\s*라디오|라디오\s*방송|\bep\.?\s*0?\d+\b|\bepisode\s*0?\d+\b|에피소드\s*\d+)/i
+
+const PODCAST_DESC_RE = /(?:\bpodcasts?\b|#\s*podcasts?\b|팟캐스트|#\s*팟캐스트)/i
+
 const NON_SONG_TITLE_RE = new RegExp(
   [
-    // Shorts, teasers, trailers, promos, announcements
+    // Shorts, podcasts, teasers, trailers, promos, announcements
     '(?:#\\s*shorts?\\b|#\\s*쇼츠|\\bshorts\\b|쇼츠)',
+    '(?:\\bpodcasts?\\b|#\\s*podcasts?\\b|팟캐스트|보이는\\s*라디오|라디오\\s*방송|\\bep\\.?\\s*0?\\d+\\b|\\bepisode\\s*0?\\d+\\b|에피소드\\s*\\d+)',
     '(?:티저|\\bteaser\\b|트레일러|\\btrailer\\b|예고편?|프리뷰|\\bpreview\\b|미리듣기|하이라이트\\s*영상)',
     '(?:공지|안내|초대영상|초대장|모집|신청\\s*안내|예매|티켓|\\bD-\\d+\\b|카운트다운|홍보|포스터|캠페인|후원\\s*안내|굿즈|오디션|스태프\\s*모집|봉사자|참가자)',
     // Sermons, messages, talks, interviews, vlogs, behind-the-scenes, tutorials
@@ -67,11 +73,19 @@ export function isYoutubeShortsEntry({ title = '', linkHref = '', youtubeUrl = '
   return false
 }
 
+export function isYoutubePodcastEntry({ title = '', linkHref = '', youtubeUrl = '', description = '' } = {}) {
+  const urlStr = `${linkHref || ''} ${youtubeUrl || ''}`
+  if (/\/podcasts?\//i.test(urlStr)) return true
+  if (PODCAST_TITLE_RE.test(String(title || ''))) return true
+  if (PODCAST_DESC_RE.test(String(description || ''))) return true
+  return false
+}
+
 export function hasRealWorshipSongTitle(title = '') {
   const raw = String(title || '').trim()
   if (!raw) return false
 
-  // Reject Shorts markers and non-song announcements/sermons/vlogs/clickbait
+  // Reject Shorts, podcasts, and non-song announcements/sermons/vlogs/clickbait
   if (NON_SONG_TITLE_RE.test(raw)) return false
 
   // Reject clickbait/Q&A/variety questions (e.g. "정기예배에서 ... 불러준다면?")
@@ -99,6 +113,9 @@ export function hasRealWorshipSongTitle(title = '') {
 
 export function isValidLiveWorshipSong({ title = '', linkHref = '', youtubeUrl = '', description = '' } = {}) {
   if (isYoutubeShortsEntry({ title, linkHref, youtubeUrl, description })) {
+    return false
+  }
+  if (isYoutubePodcastEntry({ title, linkHref, youtubeUrl, description })) {
     return false
   }
   return hasRealWorshipSongTitle(title)

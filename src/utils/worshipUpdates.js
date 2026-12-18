@@ -2,8 +2,8 @@
 import { buildApiUrl } from './supabaseClient'
 import { isValidLiveWorshipSong } from './worshipVideoFilter'
 
-const LEGACY_CACHE_KEY = 'wooridle_worship_updates_cache_v1'
-const WORSHIP_UPDATES_CACHE_KEY = 'wooridle_worship_updates_cache_v2'
+const LEGACY_CACHE_KEYS = ['wooridle_worship_updates_cache_v1', 'wooridle_worship_updates_cache_v2']
+const WORSHIP_UPDATES_CACHE_KEY = 'wooridle_worship_updates_cache_v3'
 export const WORSHIP_UPDATES_TTL_MS = 15 * 60 * 1000 // 15 minutes
 
 export function sanitizeWorshipUpdatesPayload(payload) {
@@ -38,8 +38,10 @@ export function sanitizeWorshipUpdatesPayload(payload) {
 
 export function loadCachedWorshipUpdates() {
   try {
-    // Purge legacy v1 cache that could contain unfiltered Shorts or non-song worship service videos
-    window.localStorage.removeItem(LEGACY_CACHE_KEY)
+    // Purge legacy caches that could contain unfiltered Shorts, Podcasts, or non-song worship service videos
+    for (const legacyKey of LEGACY_CACHE_KEYS) {
+      window.localStorage.removeItem(legacyKey)
+    }
     const raw = window.localStorage.getItem(WORSHIP_UPDATES_CACHE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)

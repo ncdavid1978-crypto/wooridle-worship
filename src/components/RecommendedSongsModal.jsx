@@ -1289,7 +1289,7 @@ export default function RecommendedSongsModal({
                   <div>
                     <strong>10개 인기 예배팀 공식 유튜브 최신 신곡 피드</strong>
                     <p>
-                      쇼츠·설교·공지·예배 풀영상은 자동 제외되고 찬양 제목이 있는 신곡만 업데이트됩니다.
+                      쇼츠·팟캐스트·설교·공지·예배 풀영상은 자동 제외되고 찬양 제목이 있는 신곡만 업데이트됩니다.
                       {liveUpdates?.updatedAt
                         ? ` (최근 동기화: ${formatLastSyncedTime(liveUpdates.updatedAt)} · ${liveUpdates.totalCount || 0}곡)`
                         : ''}
