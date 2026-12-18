@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import QRCode from 'qrcode'
 import {
   ArrowRight,
   ArrowUpDown,
   BookOpen,
   Check,
   CirclePlay,
+  Copy,
   ExternalLink,
   Headphones,
   Layers,
@@ -16,6 +18,7 @@ import {
   Radio,
   RefreshCw,
   Search,
+  Share2,
   Sparkles,
   Users,
   X,
@@ -78,6 +81,7 @@ function isMinorKey(k = '') {
 export default function RecommendedSongsModal({
   isOpen,
   onClose,
+  initialDeepLink = null,
   editableContis = [],
   activeConti,
   canAddToActiveConti = true,
@@ -89,16 +93,27 @@ export default function RecommendedSongsModal({
   liveError = '',
   onRefreshLiveUpdates,
 }) {
-  const [activeTab, setActiveTab] = useState('teams') // 'teams' | 'index' | 'latest' | 'songs' | 'sets'
-  const [selectedTeamId, setSelectedTeamId] = useState(POPULAR_WORSHIP_TEAMS[0].id)
+  const [activeTab, setActiveTab] = useState(() => initialDeepLink?.tab || 'teams') // 'teams' | 'index' | 'latest' | 'songs' | 'sets'
+  const [selectedTeamId, setSelectedTeamId] = useState(
+    () =>
+      (initialDeepLink?.team &&
+        POPULAR_WORSHIP_TEAMS.some((t) => t.id === initialDeepLink.team) &&
+        initialDeepLink.team) ||
+      POPULAR_WORSHIP_TEAMS[0].id
+  )
   const [latestTeamFilter, setLatestTeamFilter] = useState('all')
   const [playingSong, setPlayingSong] = useState(null)
 
   // Dedicated Song Title Index ("곡목록만 보기") state
-  const [indexViewMode, setIndexViewMode] = useState('key') // 'key' | 'initial' | 'latest'
+  const [indexViewMode, setIndexViewMode] = useState(() => initialDeepLink?.mode || 'key') // 'key' | 'initial' | 'latest'
   const [indexQuery, setIndexQuery] = useState('')
-  const [indexKeyFilter, setIndexKeyFilter] = useState('')
+  const [indexKeyFilter, setIndexKeyFilter] = useState(() => initialDeepLink?.key || '')
   const [indexInitialFilter, setIndexInitialFilter] = useState('')
+
+  // Share Panel state (Link / QR / Native Share / KakaoTalk list copy)
+  const [sharePanelOpen, setSharePanelOpen] = useState(false)
+  const [shareQrDataUrl, setShareQrDataUrl] = useState('')
+  const [copiedShareType, setCopiedShareType] = useState('')
 
   // Detailed Directory ("가사·주제별 상세") state
   const [query, setQuery] = useState('')
@@ -126,9 +141,12 @@ export default function RecommendedSongsModal({
       setSelectedTargetContiId(defaultTargetId)
       setToastMsg('')
       setSessionAddedCount(0)
+      setSharePanelOpen(false)
+      setCopiedShareType('')
     }
     if (!isOpen && wasOpenRef.current) {
       setPlayingSong(null)
+      setSharePanelOpen(false)
     }
     wasOpenRef.current = isOpen
   }, [isOpen, defaultTargetId])
@@ -358,7 +376,170 @@ export default function RecommendedSongsModal({
     return sections
   }, [filteredSongs, groupBy])
 
+  const shareContext = useMemo(() => {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin}${window.location.pathname || '/'}`
+        : 'https://wooridle-worship-ukjf.vercel.app/'
+    const params = new URLSearchParams()
+    params.set('recommended', '1')
+    params.set('tab', activeTab)
+
+    let viewTitle = `워십북 추천 찬양 선곡집 (${fullSongIndex.length}곡)`
+    let viewLabel = `전체 ${fullSongIndex.length}곡`
+    let songLines = []
+
+    if (activeTab === 'index') {
+      params.set('mode', indexViewMode)
+      if (indexKeyFilter) params.set('key', indexKeyFilter)
+      const keyName = indexKeyFilter
+        ? indexKeyFilter === 'minor'
+          ? '단조(Am·Bm·Dm·Em)'
+          : `${indexKeyFilter}코드`
+        : ''
+      if (indexViewMode === 'latest') {
+        viewLabel = `★ 최신 CCM·워십${keyName ? ` · ${keyName}` : ''} (${filteredIndexSongs.length}곡)`
+      } else if (keyName) {
+        viewLabel = `코드별 곡목록 · ${keyName} (${filteredIndexSongs.length}곡)`
+      } else {
+        viewLabel = `코드별 전체 곡목록 (${filteredIndexSongs.length}곡)`
+      }
+      if (filteredIndexSongs.length <= 120) {
+        songLines = filteredIndexSongs.map(
+          (s) => `• [${s.key}] ${s.title}${s.alias ? ` (${s.alias})` : ''}${s.isLatest ? ' ★' : ''}`
+        )
+      } else {
+        const preview = filteredIndexSongs.slice(0, 40)
+        songLines = [
+          ...preview.map(
+            (s) => `• [${s.key}] ${s.title}${s.alias ? ` (${s.alias})` : ''}${s.isLatest ? ' ★' : ''}`
+          ),
+          `... 외 ${filteredIndexSongs.length - preview.length}곡 더 보기 (아래 링크에서 전체 ${filteredIndexSongs.length}곡 확인)`,
+        ]
+      }
+    } else if (activeTab === 'teams') {
+      params.set('team', selectedTeam.id)
+      const teamSongs = [...selectedTeamLiveSongs.slice(0, 5), ...selectedTeam.songs]
+      viewLabel = `인기 예배팀 · ${selectedTeam.name} (${teamSongs.length}곡)`
+      songLines = teamSongs.map((s) => `• ${s.key ? `[${s.key}] ` : ''}${s.title}`)
+    } else if (activeTab === 'latest') {
+      const items = latestFeedItems.length > 0 ? latestFeedItems : fallbackCuratedShowcase
+      viewLabel = `실시간 최신 신곡 (${items.length}곡)`
+      songLines = items.slice(0, 30).map((s) => `• ${s.teamName ? `[${s.teamName}] ` : ''}${s.title}`)
+    } else if (activeTab === 'songs') {
+      viewLabel = `가사·주제별 추천 찬양 (${filteredSongs.length}곡)`
+      songLines = filteredSongs.slice(0, 50).map((s) => `• [${s.key}] ${s.title} - ${s.artist}`)
+    } else if (activeTab === 'sets') {
+      viewLabel = `4곡 추천 콘티 세트 (${RECOMMENDED_CONTI_SETS.length}종)`
+      songLines = RECOMMENDED_CONTI_SETS.map((set) => `• ${set.title} (${set.keyFlow})`)
+    }
+
+    const shareUrl = `${origin}?${params.toString()}`
+    const shareText = [
+      `📖 ${viewTitle}`,
+      `📌 ${viewLabel}`,
+      '',
+      ...songLines,
+      '',
+      `👉 바로 열기: ${shareUrl}`,
+    ].join('\n')
+
+    return {
+      shareUrl,
+      viewTitle,
+      viewLabel,
+      shareText,
+    }
+  }, [
+    activeTab,
+    fullSongIndex.length,
+    indexViewMode,
+    indexKeyFilter,
+    filteredIndexSongs,
+    selectedTeam,
+    selectedTeamLiveSongs,
+    latestFeedItems,
+    fallbackCuratedShowcase,
+    filteredSongs,
+  ])
+
+  useEffect(() => {
+    if (!isOpen || !sharePanelOpen || !shareContext.shareUrl) return
+    let cancelled = false
+    QRCode.toDataURL(shareContext.shareUrl, { width: 180, margin: 1 })
+      .then((url) => {
+        if (!cancelled) setShareQrDataUrl(url)
+      })
+      .catch(() => {
+        if (!cancelled) setShareQrDataUrl('')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen, sharePanelOpen, shareContext.shareUrl])
+
   if (!isOpen) return null
+
+  const copyTextSafe = async (text) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        return true
+      }
+    } catch {
+      // fall back to textarea copy
+    }
+    try {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      const ok = document.execCommand('copy')
+      document.body.removeChild(ta)
+      return ok
+    } catch {
+      return false
+    }
+  }
+
+  const handleCopyShareLink = async () => {
+    const ok = await copyTextSafe(shareContext.shareUrl)
+    if (ok) {
+      setCopiedShareType('link')
+      setToastMsg('선곡집 바로가기 링크를 복사했습니다! 카톡방에 붙여넣어 공유하세요.')
+      setTimeout(() => setCopiedShareType(''), 1800)
+    }
+  }
+
+  const handleCopyShareListText = async () => {
+    const ok = await copyTextSafe(shareContext.shareText)
+    if (ok) {
+      setCopiedShareType('text')
+      setToastMsg('현재 선곡집 목록과 링크를 복사했습니다! 카톡·메모장에 붙여넣으세요.')
+      setTimeout(() => setCopiedShareType(''), 1800)
+    }
+  }
+
+  const handleNativeShareSongbook = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: shareContext.viewTitle,
+          text: `${shareContext.viewTitle} · ${shareContext.viewLabel}`,
+          url: shareContext.shareUrl,
+        })
+        setCopiedShareType('native')
+        setToastMsg('찬양 선곡집을 공유했습니다!')
+        setTimeout(() => setCopiedShareType(''), 1800)
+        return
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+      }
+    }
+    await handleCopyShareListText()
+  }
 
   const handlePlayInApp = (item) => {
     if (!item?.youtubeUrl) return
@@ -544,12 +725,95 @@ export default function RecommendedSongsModal({
               인기 예배팀 대표 찬양 바로 듣기, 가나다·코드별 전체 곡목록만 보기, 실시간 최신 신곡까지 한곳에서 선곡하세요.
             </p>
           </div>
-          <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
-            <X size={20} />
-          </button>
+          <div className="library-header-actions">
+            <button
+              id="btn-open-rec-share"
+              type="button"
+              className={`btn-library-share-toggle ${sharePanelOpen ? 'active' : ''}`}
+              onClick={() => setSharePanelOpen((v) => !v)}
+              title="현재 보고 있는 찬양 선곡집을 링크·QR·카카오톡으로 공유합니다"
+            >
+              <Share2 size={14} />
+              <span>{sharePanelOpen ? '공유 닫기' : '선곡집 공유'}</span>
+            </button>
+            <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
+              <X size={20} />
+            </button>
+          </div>
         </header>
 
         <div className="modal-body rec-modal-body">
+          {/* Expandable Songbook Share Panel (Deep Link + QR + Native Share + KakaoTalk List Copy) */}
+          {sharePanelOpen && (
+            <section id="rec-share-panel" className="library-share-panel" aria-label="찬양 선곡집 공유">
+              <div className="library-share-head">
+                <div>
+                  <h3>
+                    <Share2 size={15} />
+                    <span>찬양 선곡집 공유하기</span>
+                  </h3>
+                  <p>
+                    지금 보고 있는 <strong>{shareContext.viewLabel}</strong> 화면을 링크·QR 코드·카톡 메시지로 바로 보낼 수 있습니다.
+                  </p>
+                </div>
+              </div>
+
+              <div className="library-share-result">
+                {shareQrDataUrl && (
+                  <div className="library-share-qr">
+                    <img src={shareQrDataUrl} alt="추천 찬양 선곡집 공유 QR 코드" />
+                    <span>QR 스캔으로 열기</span>
+                  </div>
+                )}
+                <div className="library-share-result-info">
+                  <span className="library-share-result-badge">
+                    <BookOpen size={13} />
+                    <span>{shareContext.viewLabel}</span>
+                  </span>
+                  <div className="library-share-url-row">
+                    <input
+                      id="input-rec-share-url"
+                      type="text"
+                      readOnly
+                      value={shareContext.shareUrl}
+                      onFocus={(e) => e.target.select()}
+                      aria-label="찬양 선곡집 공유 주소"
+                    />
+                    <button
+                      id="btn-rec-copy-link"
+                      type="button"
+                      className="btn-secondary-sm"
+                      onClick={handleCopyShareLink}
+                    >
+                      {copiedShareType === 'link' ? <Check size={13} /> : <Copy size={13} />}
+                      <span>{copiedShareType === 'link' ? '복사됨 ✓' : '링크 복사'}</span>
+                    </button>
+                  </div>
+                  <div className="library-share-result-actions">
+                    <button
+                      id="btn-rec-native-share"
+                      type="button"
+                      className="btn-primary-sm"
+                      onClick={handleNativeShareSongbook}
+                    >
+                      {copiedShareType === 'native' ? <Check size={13} /> : <Share2 size={13} />}
+                      <span>{copiedShareType === 'native' ? '공유 완료!' : '바로 공유하기'}</span>
+                    </button>
+                    <button
+                      id="btn-rec-copy-text"
+                      type="button"
+                      className="btn-secondary-sm"
+                      onClick={handleCopyShareListText}
+                    >
+                      {copiedShareType === 'text' ? <Check size={13} /> : <Copy size={13} />}
+                      <span>{copiedShareType === 'text' ? '목록 복사됨 ✓' : '카톡 · 목록 텍스트 복사'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* Target Conti Picker Bar */}
           <div id="rec-target-conti-bar" className="library-target-conti-bar">
             <div className="library-target-conti-left">

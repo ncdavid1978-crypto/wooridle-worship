@@ -1,7 +1,8 @@
-import React from 'react'
+import React, { useState } from 'react'
 import {
   Bell,
   BookOpen,
+  Check,
   ChevronRight,
   Cloud,
   Download,
@@ -67,6 +68,58 @@ export default function HomePage({
   onChangeContiTeam,
   onSelectContiAndOpen,
 }) {
+  const [appShareCopied, setAppShareCopied] = useState(false)
+
+  const handleShareApp = async () => {
+    const shareUrl =
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin}${window.location.pathname || '/'}`
+        : 'https://wooridle-worship-ukjf.vercel.app/'
+    const shareTitle = '워십북 (Worship-Book) · 찬양팀 예배 앱'
+    const shareText = `📖 워십북 (Worship-Book)\n찬양 콘티 · 코드별 선곡집(${recommendedCount || 1255}곡) · 악보 보관함 · 애플 펜슬 필기 · PPT 가사 제작까지 한 번에!\n👉 ${shareUrl}`
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: shareTitle,
+          text: `찬양 콘티 · 코드별 선곡집(${recommendedCount || 1255}곡) · 악보 필기 앱`,
+          url: shareUrl,
+        })
+        return
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+      }
+    }
+
+    let ok = false
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareText)
+        ok = true
+      }
+    } catch {
+      ok = false
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea')
+        ta.value = shareText
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        ok = document.execCommand('copy')
+        document.body.removeChild(ta)
+      } catch {
+        ok = false
+      }
+    }
+    if (ok) {
+      setAppShareCopied(true)
+      setTimeout(() => setAppShareCopied(false), 2000)
+    }
+  }
+
   const menuItems = [
     {
       id: 'menu-studio',
@@ -403,6 +456,16 @@ export default function HomePage({
                   </button>
                 </>
               )}
+              <button
+                id="btn-home-share-app"
+                type="button"
+                className="btn-secondary home-quick-btn"
+                onClick={handleShareApp}
+                title="워십북 앱 주소를 카카오톡·문자로 팀원들에게 바로 공유합니다"
+              >
+                {appShareCopied ? <Check size={15} /> : <Share2 size={15} />}
+                <span>{appShareCopied ? '공유 링크 복사됨 ✓' : '앱 공유'}</span>
+              </button>
             </div>
           </section>
 

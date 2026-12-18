@@ -127,6 +127,25 @@ function readInitialLibraryParam() {
   }
 }
 
+function readInitialRecommendedParam() {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    if (!params.get('recommended')) return null
+    const rawTab = params.get('tab') || ''
+    const validTabs = ['teams', 'index', 'latest', 'songs', 'sets']
+    const rawMode = params.get('mode') || ''
+    const validModes = ['key', 'initial', 'latest']
+    return {
+      tab: validTabs.includes(rawTab) ? rawTab : 'index',
+      mode: validModes.includes(rawMode) ? rawMode : 'key',
+      key: params.get('key') || '',
+      team: params.get('team') || '',
+    }
+  } catch {
+    return null
+  }
+}
+
 export default function App() {
   // Hybrid Auth & Multi-Team State (hydrated synchronously from localStorage cache for zero-flicker reload)
   const initialAuth = useMemo(() => readCachedAuth(), [])
@@ -166,6 +185,7 @@ export default function App() {
   const [activePage, setActivePage] = useState('home')
   const [viewerShareId, setViewerShareId] = useState(() => readInitialViewParam())
   const [sharedLibraryId, setSharedLibraryId] = useState(() => readInitialLibraryParam())
+  const [recommendedDeepLink, setRecommendedDeepLink] = useState(() => readInitialRecommendedParam())
   const [isPreviewViewer, setIsPreviewViewer] = useState(false)
 
   // Viewport & Display Optimization Modes
@@ -177,7 +197,9 @@ export default function App() {
   const [chordChartEditOpen, setChordChartEditOpen] = useState(false)
   const [songFormPanelOpen, setSongFormPanelOpen] = useState(false)
   const [youtubePanelOpen, setYoutubePanelOpen] = useState(false)
-  const [recommendedModalOpen, setRecommendedModalOpen] = useState(false)
+  const [recommendedModalOpen, setRecommendedModalOpen] = useState(
+    () => Boolean(readInitialRecommendedParam() && !readInitialViewParam() && !readInitialLibraryParam())
+  )
   const [searchPrefill, setSearchPrefill] = useState({ query: '', key: '' })
 
   // Apple Pencil / Annotation State
@@ -1660,7 +1682,24 @@ export default function App() {
       />
       <RecommendedSongsModal
         isOpen={recommendedModalOpen}
-        onClose={() => setRecommendedModalOpen(false)}
+        initialDeepLink={recommendedDeepLink}
+        onClose={() => {
+          setRecommendedModalOpen(false)
+          if (recommendedDeepLink) {
+            setRecommendedDeepLink(null)
+            try {
+              const url = new URL(window.location.href)
+              url.searchParams.delete('recommended')
+              url.searchParams.delete('tab')
+              url.searchParams.delete('mode')
+              url.searchParams.delete('key')
+              url.searchParams.delete('team')
+              window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+            } catch {
+              // ignore history cleanup failures
+            }
+          }
+        }}
         editableContis={contis.filter((c) => isContiOwner(c))}
         activeConti={activeConti}
         canAddToActiveConti={canEditActiveConti}
