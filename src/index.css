@@ -10592,6 +10592,16 @@ html:-webkit-full-screen #root {
   color: var(--ink-muted);
 }
 
+.rec-index-section-note {
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
 .rec-index-grid {
   list-style: none;
   margin: 0;

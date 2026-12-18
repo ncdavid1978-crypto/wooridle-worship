@@ -31,7 +31,11 @@ import {
   RECOMMENDED_WORSHIP_SONGS,
   WORSHIP_THEMES,
 } from '../data/recommendedWorshipSongs'
-import { FULL_WORSHIP_SONG_INDEX } from '../data/worshipSongIndex'
+import {
+  FULL_WORSHIP_SONG_INDEX,
+  INDEX_KEY_NOTES,
+  INDEX_KEY_ORDER,
+} from '../data/worshipSongIndex'
 import { createBlankSong } from '../data/worshipCatalog'
 import {
   getKoreanInitialGroup,
@@ -57,7 +61,7 @@ const REC_SORT_OPTIONS = [
 ]
 
 const KEY_RIBBON_ORDER = ['C', 'D', 'Eb', 'E', 'F', 'G', 'A', 'Bb', 'B', 'Db', 'Ab', 'F#']
-const INDEX_KEY_RIBBON = ['A', 'Bb', 'B', 'C', 'D', 'Eb', 'E', 'F', 'G', 'Ab', 'minor']
+const INDEX_KEY_RIBBON = ['A', 'Ab', 'B', 'Bb', 'C', 'D', 'E', 'Eb', 'F', 'G', 'minor']
 const INDEX_INITIAL_ORDER = ['ㄱ', 'ㄴ', 'ㄷ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅅ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ', 'A-Z']
 
 function normalizeSongTitleKey(title = '') {
@@ -91,7 +95,7 @@ export default function RecommendedSongsModal({
   const [playingSong, setPlayingSong] = useState(null)
 
   // Dedicated Song Title Index ("곡목록만 보기") state
-  const [indexViewMode, setIndexViewMode] = useState('initial') // 'initial' | 'key' | 'latest'
+  const [indexViewMode, setIndexViewMode] = useState('key') // 'key' | 'initial' | 'latest'
   const [indexQuery, setIndexQuery] = useState('')
   const [indexKeyFilter, setIndexKeyFilter] = useState('')
   const [indexInitialFilter, setIndexInitialFilter] = useState('')
@@ -152,37 +156,30 @@ export default function RecommendedSongsModal({
     return map
   }, [])
 
-  // Merge FULL_WORSHIP_SONG_INDEX + live auto-updated YouTube releases so the Song Index stays auto-updated!
+  // Preserve the exact curated 366-song chord index verbatim, enriching matching titles with live YouTube links if available
   const fullSongIndex = useMemo(() => {
-    const byNorm = new Map()
-    for (const s of FULL_WORSHIP_SONG_INDEX) {
-      byNorm.set(normalizeSongTitleKey(s.title), s)
-    }
     const liveList = Array.isArray(liveUpdates?.latestSongs) ? liveUpdates.latestSongs : []
+    if (liveList.length === 0) return FULL_WORSHIP_SONG_INDEX
+
+    const liveByNorm = new Map()
     for (const live of liveList) {
+      if (!live?.youtubeUrl) continue
       const norm = normalizeSongTitleKey(live.title)
-      if (!norm) continue
-      if (!byNorm.has(norm)) {
-        byNorm.set(norm, {
-          id: `idx-live-${live.id}`,
-          title: live.title,
-          key: live.key || '',
-          alias: live.publishedDate || '',
-          artist: live.teamName || '',
-          bpm: 76,
-          youtubeUrl: live.youtubeUrl || '',
-          isLatest: true,
-          isLiveUpdate: true,
-          publishedAt: live.publishedAt || '',
-        })
-      } else {
-        const existing = byNorm.get(norm)
-        if (!existing.youtubeUrl && live.youtubeUrl) {
-          byNorm.set(norm, { ...existing, youtubeUrl: live.youtubeUrl, isLatest: true })
-        }
+      if (norm && !liveByNorm.has(norm)) {
+        liveByNorm.set(norm, live)
       }
     }
-    return Array.from(byNorm.values()).sort((a, b) => a.title.localeCompare(b.title, 'ko'))
+
+    return FULL_WORSHIP_SONG_INDEX.map((item) => {
+      if (item.youtubeUrl) return item
+      const matched = liveByNorm.get(normalizeSongTitleKey(item.title))
+      if (!matched) return item
+      return {
+        ...item,
+        youtubeUrl: matched.youtubeUrl,
+        artist: item.artist || matched.teamName || '',
+      }
+    })
   }, [liveUpdates])
 
   const indexKeyCounts = useMemo(() => {
@@ -233,46 +230,32 @@ export default function RecommendedSongsModal({
 
   const groupedIndexSections = useMemo(() => {
     const buckets = new Map()
-    if (indexViewMode === 'key') {
+    if (indexViewMode === 'key' || indexViewMode === 'latest') {
       for (const item of filteredIndexSongs) {
-        const k = item.key ? (isMinorKey(item.key) ? '단조 (Minor)' : `${item.key} Key`) : '키 미지정'
-        if (!buckets.has(k)) buckets.set(k, { id: k, title: k, items: [] })
+        const k = item.key || '기타'
+        if (!buckets.has(k)) {
+          buckets.set(k, {
+            id: k,
+            title: k === '기타' ? '키 미지정' : `${k}코드`,
+            note: indexViewMode === 'key' ? INDEX_KEY_NOTES[k] || '' : '',
+            items: [],
+          })
+        }
         buckets.get(k).items.push(item)
       }
-      const keyOrder = ['A Key', 'Bb Key', 'B Key', 'C Key', 'Db Key', 'D Key', 'Eb Key', 'E Key', 'F Key', 'F# Key', 'G Key', 'Ab Key', '단조 (Minor)', '키 미지정']
       return Array.from(buckets.values()).sort((a, b) => {
-        const ia = keyOrder.indexOf(a.id)
-        const ib = keyOrder.indexOf(b.id)
+        const ia = INDEX_KEY_ORDER.indexOf(a.id)
+        const ib = INDEX_KEY_ORDER.indexOf(b.id)
         return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
       })
     }
 
-    if (indexViewMode === 'latest') {
-      const liveItems = filteredIndexSongs.filter((s) => s.isLiveUpdate)
-      const curatedLatest = filteredIndexSongs.filter((s) => !s.isLiveUpdate)
-      const sections = []
-      if (liveItems.length > 0) {
-        sections.push({
-          id: 'live-latest',
-          title: '실시간 유튜브 자동 업데이트 신곡',
-          items: liveItems,
-        })
-      }
-      if (curatedLatest.length > 0) {
-        sections.push({
-          id: 'curated-latest',
-          title: '2023~2026 최신 인기 찬양 곡목록',
-          items: curatedLatest,
-        })
-      }
-      return sections
-    }
-
-    // Default: 가나다 초성별 (ㄱ. ㄴ. ㄷ. ... A-Z)
-    for (const item of filteredIndexSongs) {
+    // 가나다 초성별 (ㄱ. ㄴ. ㄷ. ... A-Z)
+    const sortedAlpha = [...filteredIndexSongs].sort((a, b) => a.title.localeCompare(b.title, 'ko'))
+    for (const item of sortedAlpha) {
       const g = getKoreanInitialGroup(item.title)
       const label = g === 'A-Z' ? 'A ~ Z' : `${g}.`
-      if (!buckets.has(g)) buckets.set(g, { id: g, title: label, items: [] })
+      if (!buckets.has(g)) buckets.set(g, { id: g, title: label, note: '', items: [] })
       buckets.get(g).items.push(item)
     }
     return Array.from(buckets.values()).sort((a, b) => {
@@ -803,14 +786,6 @@ export default function RecommendedSongsModal({
               <div className="rec-index-top-bar">
                 <div className="rec-index-mode-group" role="group" aria-label="곡목록 분류 기준">
                   <button
-                    id="btn-index-mode-initial"
-                    type="button"
-                    className={`rec-index-mode-btn ${indexViewMode === 'initial' ? 'active' : ''}`}
-                    onClick={() => setIndexViewMode('initial')}
-                  >
-                    가나다순 (ㄱ~ㅎ)
-                  </button>
-                  <button
                     id="btn-index-mode-key"
                     type="button"
                     className={`rec-index-mode-btn ${indexViewMode === 'key' ? 'active' : ''}`}
@@ -822,6 +797,14 @@ export default function RecommendedSongsModal({
                     코드(Key)별
                   </button>
                   <button
+                    id="btn-index-mode-initial"
+                    type="button"
+                    className={`rec-index-mode-btn ${indexViewMode === 'initial' ? 'active' : ''}`}
+                    onClick={() => setIndexViewMode('initial')}
+                  >
+                    가나다순 (ㄱ~ㅎ)
+                  </button>
+                  <button
                     id="btn-index-mode-latest"
                     type="button"
                     className={`rec-index-mode-btn ${indexViewMode === 'latest' ? 'active' : ''}`}
@@ -830,7 +813,7 @@ export default function RecommendedSongsModal({
                       setIndexInitialFilter('')
                     }}
                   >
-                    최신 찬양만 ({indexLatestCount})
+                    ★ 최신 찬양만 ({indexLatestCount})
                   </button>
                 </div>
 
@@ -841,7 +824,7 @@ export default function RecommendedSongsModal({
                     type="text"
                     value={indexQuery}
                     onChange={(e) => setIndexQuery(e.target.value)}
-                    placeholder="제목, 첫소절, 찬송가 번호(예: 찬 252), 팀명 빠른 찾기..."
+                    placeholder="제목, 첫소절, 찬송가 번호(예: 찬 252), 영문제목 빠른 찾기..."
                   />
                   {indexQuery && (
                     <button
@@ -907,7 +890,7 @@ export default function RecommendedSongsModal({
               {/* Compact Summary Line */}
               <div className="rec-index-meta-bar">
                 <span>
-                  표시 중 <strong>{filteredIndexSongs.length}곡</strong> · 클래식 예배 찬양 + 2023~2026 최신 인기 찬양
+                  표시 중 <strong>{filteredIndexSongs.length}곡</strong> · 코드별 찬양선곡집 + ★ 최신 CCM·워십 {indexLatestCount}곡
                 </span>
                 {(indexQuery || indexKeyFilter || indexInitialFilter) && (
                   <button
@@ -924,7 +907,7 @@ export default function RecommendedSongsModal({
                 )}
               </div>
 
-              {/* Pure Compact Song Title List (3-Column Songbook Index!) */}
+              {/* Pure Compact Song Title List */}
               {filteredIndexSongs.length === 0 ? (
                 <div className="library-empty">
                   <List size={26} />
@@ -949,6 +932,7 @@ export default function RecommendedSongsModal({
                         <strong>{sec.title}</strong>
                         <span>{sec.items.length}곡</span>
                       </div>
+                      {sec.note && <p className="rec-index-section-note">{sec.note}</p>}
                       <ul className="rec-index-grid">
                         {sec.items.map((item) => {
                           const isAdded = justAddedId === item.id
@@ -970,7 +954,7 @@ export default function RecommendedSongsModal({
                                   <strong>{item.title}</strong>
                                   {item.alias && <em>({item.alias})</em>}
                                 </span>
-                                {item.isLatest && <span className="rec-index-new-tag">최신</span>}
+                                {item.isLatest && <span className="rec-index-new-tag">★ 최신</span>}
                               </button>
                               <div className="rec-index-mini-actions">
                                 <button
