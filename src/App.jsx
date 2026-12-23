@@ -83,10 +83,12 @@ import {
   removeLibraryItem,
   saveSavedLibrarySongs,
 } from './utils/songLibrary'
+import { buildSongHistoryMap } from './utils/songHistory'
 import {
   createSongbookRecord,
   decodeCompactPayload,
   deleteContiFromCloud,
+  getContiStageMeta,
   getTrashDaysLeft,
   isContiTrashed,
   markContiTrashed,
@@ -104,6 +106,7 @@ import {
   saveContisToLocal,
   savePersonalAnnotationsForSong,
   saveSharedSongAnnotationsToCloud,
+  setContiStageMeta,
   subscribeContisUpdates,
   TEAM_SYNC_MIGRATION_SQL,
 } from './utils/storage'
@@ -1074,6 +1077,8 @@ export default function App() {
     [contis, savedLibrary, teams]
   )
 
+  const songHistoryMap = useMemo(() => buildSongHistoryMap(regularContis), [regularContis])
+
   const handleCreateSongbook = useCallback(
     ({ title, subtitle, coverId }) => {
       if (!user?.id) {
@@ -1264,17 +1269,21 @@ export default function App() {
     }
   }, [])
 
-  const handleCreateConti = () => {
+  const handleCreateConti = (template = null) => {
     const today = new Date().toISOString().slice(0, 10)
     const nowIso = new Date().toISOString()
+    const presetTitle =
+      typeof template === 'string' && template.trim()
+        ? `${today} ${template.trim()}`
+        : '새 예배 찬양 콘티'
     const newConti = {
       id: `conti-${Date.now()}`,
       ownerId: user?.id || null,
       teamId: activeTeamIdRef.current || null,
-      title: '새 예배 찬양 콘티',
+      title: presetTitle,
       date: today,
       leader: user?.name || '찬양 인도자',
-      theme: '',
+      theme: typeof template === 'string' && template.trim() ? template.trim() : '',
       notes: '',
       songs: [],
       updatedAt: nowIso,
@@ -1284,6 +1293,72 @@ export default function App() {
     setActiveSongId('')
     setActivePage('editor')
     setSearchModalOpen(true)
+  }
+
+  const handleDuplicateConti = (contiId) => {
+    const src = contis.find((c) => c.id === contiId)
+    if (!src) return
+    const today = new Date().toISOString().slice(0, 10)
+    const nowIso = new Date().toISOString()
+    const clone = {
+      ...src,
+      id: `conti-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      ownerId: user?.id || null,
+      teamId: activeTeamIdRef.current || src.teamId || null,
+      title: `${src.title || '예배 콘티'} (복사본)`,
+      date: today,
+      leader: user?.name || src.leader || '찬양 인도자',
+      notes: '',
+      songs: (src.songs || []).map((s, idx) => ({
+        ...s,
+        id: `song-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        annotations: {
+          shared: s.annotations?.shared || emptyLayer(),
+          personal: emptyLayer(),
+        },
+      })),
+      updatedAt: nowIso,
+    }
+    commitLocalContis((prev) => [clone, ...prev], { immediate: true })
+    setActiveContiId(clone.id)
+    setActiveSongId(clone.songs[0]?.id || '')
+    setSharedNotice(`「${src.title}」 콘티를 복제했습니다.`)
+  }
+
+  const handleTogglePracticeCheck = (contiId) => {
+    if (!user?.name && !user?.id) return
+    const actorName = user?.name || user?.email?.split('@')[0] || '팀원'
+    const actorKey = user?.id || actorName
+    commitLocalContis(
+      (prev) =>
+        prev.map((c) => {
+          if (c.id !== contiId) return c
+          const meta = getContiStageMeta(c)
+          const exists = meta.practiced.some((p) => (p.id || p.name) === actorKey || p.name === actorName)
+          const nextPracticed = exists
+            ? meta.practiced.filter((p) => (p.id || p.name) !== actorKey && p.name !== actorName)
+            : [...meta.practiced, { id: actorKey, name: actorName, at: new Date().toISOString() }]
+          return setContiStageMeta(c, { ...meta, practiced: nextPracticed })
+        }),
+      { immediate: true }
+    )
+  }
+
+  const handleUpdateContiRoster = (contiId, nextRoster) => {
+    const target = contis.find((c) => c.id === contiId)
+    if (target && !isContiOwner(target)) {
+      setSharedNotice('봉사자 배정은 콘티를 만든 인도자만 수정할 수 있습니다.')
+      return
+    }
+    commitLocalContis(
+      (prev) =>
+        prev.map((c) => {
+          if (c.id !== contiId) return c
+          const meta = getContiStageMeta(c)
+          return setContiStageMeta(c, { ...meta, roster: nextRoster })
+        }),
+      { immediate: true }
+    )
   }
 
   const handleCreateContiWithSong = (song, { keepLibraryOpen = false } = {}) => {
@@ -1944,6 +2019,7 @@ export default function App() {
       />
       <RecommendedSongsModal
         isOpen={recommendedModalOpen}
+        songHistoryMap={songHistoryMap}
         initialDeepLink={recommendedDeepLink}
         onClose={() => {
           setRecommendedModalOpen(false)
@@ -2152,6 +2228,9 @@ export default function App() {
           onApproveAllPending={handleApproveAllPending}
           onRefreshTeams={handleRefreshTeams}
           onCreateConti={handleCreateConti}
+          onDuplicateConti={handleDuplicateConti}
+          onTogglePracticeCheck={handleTogglePracticeCheck}
+          onUpdateContiRoster={handleUpdateContiRoster}
           onDeleteConti={handleDeleteConti}
           onChangeContiTeam={handleChangeContiTeam}
           onSelectContiAndOpen={handleSelectContiAndOpen}

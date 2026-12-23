@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  Activity,
   ArrowLeft,
   BookOpen,
   Calendar,
@@ -43,6 +44,7 @@ import AnnotationCanvas, { eraseNearNormalizedPoint } from './AnnotationCanvas'
 import PencilToolbar, { WORSHIP_STAMPS } from './PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './PrintView'
 import SheetMusicRenderer from './SheetMusicRenderer'
+import StageToolsBar from './StageToolsBar'
 import ViewerRolePanel from './ViewerRolePanel'
 import YoutubeReferenceBar from './YoutubeReferenceBar'
 import {
@@ -68,7 +70,7 @@ import {
 } from '../utils/offlineCache'
 import { loadPedalPrefs, resolvePageTurnKey, savePedalPrefs } from '../utils/pedalTurner'
 import { createStageSyncRoom, LIVE_STAGE_CUES } from '../utils/liveStageSync'
-import { saveSharedLinkAnnotationsToCloud } from '../utils/storage'
+import { getCleanContiNotes, saveSharedLinkAnnotationsToCloud } from '../utils/storage'
 
 function emptyLayer() {
   return { strokes: [], stamps: [], texts: [] }
@@ -118,6 +120,7 @@ export default function ViewerPage({
   const [stageDark, setStageDark] = useState(false)
   const [focusMode, setFocusMode] = useState(true)
   const [youtubeOpen, setYoutubeOpen] = useState(false)
+  const [stageToolsOpen, setStageToolsOpen] = useState(false)
   const [nativeFullscreen, setNativeFullscreen] = useState(() => isNativeFullscreenActive())
   const [showIosPwaTip, setShowIosPwaTip] = useState(false)
   const canUseNativeFullscreen = isNativeFullscreenSupported()
@@ -1140,6 +1143,17 @@ export default function ViewerPage({
           </div>
 
           <button
+            id="btn-viewer-stage-tools"
+            type="button"
+            className={`viewer-toggle-chip ${stageToolsOpen ? 'active-amber' : ''}`}
+            onClick={() => setStageToolsOpen((v) => !v)}
+            title="비주얼 메트로놈 · 탭 템포 · 12키 워십 패드 · 기타 카포 계산기"
+          >
+            <Activity size={14} />
+            <span>패드·박자·카포</span>
+          </button>
+
+          <button
             id="btn-viewer-pedal"
             type="button"
             className={`viewer-toggle-chip ${pedalPrefs.enabled ? 'on' : ''}`}
@@ -1235,6 +1249,12 @@ export default function ViewerPage({
         </div>
       )}
 
+      <StageToolsBar
+        song={currentSong}
+        isOpen={stageToolsOpen && !focusMode}
+        onClose={() => setStageToolsOpen(false)}
+      />
+
       {stageSyncRole === 'leader' && !focusMode && (
         <div className="stage-leader-cue-bar no-print" role="toolbar" aria-label="팀원에게 실시간 사인 보내기">
           <span className="stage-cue-label">
@@ -1327,7 +1347,9 @@ export default function ViewerPage({
                 <span>총 {songs.length}곡 (A4 {songs.length}p)</span>
               </div>
               {activeConti.theme && <div className="overview-theme-box">주제: {activeConti.theme}</div>}
-              {activeConti.notes && <p className="overview-notes">{activeConti.notes}</p>}
+              {getCleanContiNotes(activeConti) && (
+                <p className="overview-notes">{getCleanContiNotes(activeConti)}</p>
+              )}
             </div>
 
             <div className="overview-song-grid">

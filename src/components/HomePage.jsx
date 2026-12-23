@@ -1,12 +1,15 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
   Bell,
   BookMarked,
   BookOpen,
   Check,
+  CheckCircle2,
   ChevronRight,
+  ClipboardList,
   Cloud,
   CloudOff,
+  Copy,
   Download,
   Eye,
   FolderHeart,
@@ -30,7 +33,19 @@ import {
   UserX,
 } from 'lucide-react'
 import { isSupabaseConfigured } from '../utils/authApi'
+import { getContiStageMeta } from '../utils/storage'
 import { InstallAppBanner } from './InstallAppGuide'
+
+const ROSTER_ROLES = [
+  { key: 'leader', label: '인도' },
+  { key: 'keys', label: '건반' },
+  { key: 'guitar', label: '기타' },
+  { key: 'bass', label: '베이스' },
+  { key: 'drums', label: '드럼' },
+  { key: 'vocal', label: '싱어' },
+]
+
+const CONTI_TEMPLATES = ['주일예배', '금요기도회', '청년·학생부']
 
 export default function HomePage({
   contis,
@@ -70,6 +85,9 @@ export default function HomePage({
   onApproveAllPending,
   onRefreshTeams,
   onCreateConti,
+  onDuplicateConti,
+  onTogglePracticeCheck,
+  onUpdateContiRoster,
   onDeleteConti,
   trashCount = 0,
   onOpenTrash,
@@ -78,6 +96,9 @@ export default function HomePage({
   onSelectContiAndOpen,
 }) {
   const [appShareCopied, setAppShareCopied] = useState(false)
+  const [contiQuery, setContiQuery] = useState('')
+  const [openRosterId, setOpenRosterId] = useState('')
+  const [rosterDraft, setRosterDraft] = useState({})
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine !== false
   )
@@ -93,19 +114,35 @@ export default function HomePage({
     }
   }, [])
 
+  const filteredContis = useMemo(() => {
+    const q = contiQuery.trim().toLowerCase()
+    if (!q) return contis
+    return contis.filter((c) => {
+      const hay = [
+        c.title,
+        c.date,
+        c.leader,
+        c.theme,
+        ...(c.songs || []).map((s) => `${s.title} ${s.key}`),
+      ]
+        .join(' ')
+        .toLowerCase()
+      return hay.includes(q)
+    })
+  }, [contis, contiQuery])
+
   const handleShareApp = async () => {
     const shareUrl =
       typeof window !== 'undefined' && window.location?.origin
-        ? `${window.location.origin}${window.location.pathname || '/'}`
+        ? `${window.location.origin}${window.location.pathname}`
         : 'https://wooridle-worship-ukjf.vercel.app/'
-    const shareTitle = '워십북 (Worship-Book) · 찬양팀 예배 앱'
-    const shareText = `📖 워십북 (Worship-Book)\n찬양 콘티 · 코드별 선곡집(${recommendedCount || 1255}곡) · 나만의 악보집 · 애플 펜슬 필기 · PPT 가사 제작까지 한 번에!\n👉 ${shareUrl}`
+    const shareText = `📖 워십북 (Worship-Book)\n찬양 콘티 · 코드별 선곡집(${recommendedCount || 1994}곡) · 나만의 악보집 · 애플 펜슬 필기 · PPT 가사 제작까지 한 번에!\n👉 ${shareUrl}`
 
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: shareTitle,
-          text: `찬양 콘티 · 코드별 선곡집(${recommendedCount || 1255}곡) · 나만의 악보집 앱`,
+          title: '워십북 (Worship-Book) — 찬양팀 예배 콘티·악보 앱',
+          text: `찬양 콘티 · 코드별 선곡집(${recommendedCount || 1994}곡) · 나만의 악보집 앱`,
           url: shareUrl,
         })
         return
@@ -127,6 +164,7 @@ export default function HomePage({
       try {
         const ta = document.createElement('textarea')
         ta.value = shareText
+        ta.setAttribute('readonly', '')
         ta.style.position = 'fixed'
         ta.style.opacity = '0'
         document.body.appendChild(ta)
@@ -143,11 +181,12 @@ export default function HomePage({
     }
   }
 
-  const menuItems = [
+  // Balanced 2-group launcher (4 + 6 = 10 items — even rows on mobile/tablet/desktop, zero duplicate Team tile)
+  const worshipMenuItems = [
     {
       id: 'menu-studio',
       title: '악보 스튜디오',
-      description: '콘티 편집 · 키 이조 · 애플 펜슬 필기',
+      description: '콘티 편집 · 송폼 · 애플 펜슬 필기',
       icon: PenTool,
       tone: 'ink',
       onClick: onOpenEditor,
@@ -155,7 +194,7 @@ export default function HomePage({
     {
       id: 'menu-viewer',
       title: '예배 전용 뷰어',
-      description: '패드 · 핸드폰 무대 보기 & 팀/개인 필기',
+      description: '오프라인 · 발판 · 인도자 동기화 · 역할별 뷰',
       icon: Eye,
       tone: 'teal',
       onClick: onOpenViewer,
@@ -172,17 +211,20 @@ export default function HomePage({
       id: 'menu-songbooks',
       title: '나만의 악보집',
       description: user
-        ? '맞춤 악보집 제작 · 코드 정렬 · 뷰어 · 책자 인쇄'
+        ? '맞춤 악보집 제작 · 코드 정렬 · 책자 인쇄'
         : '로그인 후 나만의 맞춤 찬양 악보집 만들기',
       icon: BookMarked,
       tone: 'amber',
       badge: user && songbooks.length > 0 ? `${songbooks.length}권` : null,
       onClick: onOpenSongbooks,
     },
+  ]
+
+  const discoveryMenuItems = [
     {
       id: 'menu-library',
       title: '내 악보 보관함',
-      description: '저장된 악보 정리 · 코드/제목 정렬 · 보관함 공유',
+      description: '다중 업로드 · 코드/제목 정렬 · 보관함 공유',
       icon: FolderHeart,
       tone: 'teal',
       badge: user && libraryCount > 0 ? libraryCount : null,
@@ -191,7 +233,7 @@ export default function HomePage({
     {
       id: 'menu-recommended',
       title: '추천 찬양 선곡집',
-      description: `인기 예배팀 바로 듣기 · 코드별 곡목록(${recommendedCount}곡)`,
+      description: `인기 예배팀 · 코드별 곡목록(${recommendedCount}곡)`,
       icon: BookOpen,
       tone: 'ink',
       badge: recommendedCount > 0 ? recommendedCount : null,
@@ -200,7 +242,7 @@ export default function HomePage({
     {
       id: 'menu-live-worship',
       title: '실시간 찬양 · 베스트',
-      description: '유튜브 신곡 · 주간 베스트 · 월간 베스트',
+      description: '유튜브 신곡 · 주간/월간 베스트 · 앱 플레이어',
       icon: Radio,
       tone: 'teal',
       badge: newReleaseCount > 0 ? `NEW ${newReleaseCount}` : null,
@@ -209,7 +251,7 @@ export default function HomePage({
     {
       id: 'menu-lyrics-ppt',
       title: '가사 · PPT 생성',
-      description: '콘티 가사 고속 추출 · 방송실 PPT 자동 제작',
+      description: '콘티 가사 추출 · 방송실 PPT 자동 제작',
       icon: Presentation,
       tone: 'amber',
       onClick: onOpenLyricsPpt,
@@ -230,27 +272,400 @@ export default function HomePage({
       tone: 'ink',
       onClick: onOpenPrint,
     },
-    {
-      id: 'menu-team',
-      title: '찬양팀 · 계정',
-      description: user
-        ? `${activeTeam?.name || user.name} 팀원 및 권한 관리`
-        : '이메일 회원가입 · 로그인 · 팀 생성',
-      icon: Users,
-      tone: 'amber',
-      badge: pendingCount > 0 ? pendingCount : null,
-      onClick: onOpenTeam,
-    },
   ]
+
+  const openRosterEditor = (conti) => {
+    if (openRosterId === conti.id) {
+      setOpenRosterId('')
+      return
+    }
+    const meta = getContiStageMeta(conti)
+    setRosterDraft(meta.roster || {})
+    setOpenRosterId(conti.id)
+  }
+
+  const saveRosterEditor = (contiId) => {
+    onUpdateContiRoster?.(contiId, rosterDraft)
+    setOpenRosterId('')
+  }
+
+  const renderContisSection = () => (
+    <section className="home-section" aria-labelledby="home-contis-heading">
+      <div className="home-section-head home-contis-head">
+        <div>
+          <h2 id="home-contis-heading">
+            내 예배 콘티 {user ? `(${contis.length})` : ''}
+          </h2>
+          <p>
+            {user
+              ? '이번 주 예배 콘티를 바로 열거나 복제·연습 체크·봉사자 배정을 관리하세요'
+              : '로그인하시면 내 콘티와 팀 공유 콘티가 안전하게 표시됩니다'}
+          </p>
+        </div>
+        {user && (
+          <div className="home-contis-head-actions">
+            {onOpenTrash && (
+              <button
+                id="btn-home-trash"
+                type="button"
+                className="btn-secondary-sm"
+                onClick={onOpenTrash}
+                title="삭제한 콘티·악보집을 30일간 보관하는 휴지통"
+              >
+                <Trash2 size={14} />
+                <span>휴지통 ({trashCount})</span>
+              </button>
+            )}
+            <button
+              id="btn-home-new-conti"
+              type="button"
+              className="btn-primary-sm home-new-btn"
+              onClick={() => onCreateConti?.()}
+            >
+              <Plus size={15} />
+              <span>새 콘티</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Quick Search + Worship Templates (when logged in) */}
+      {user && (
+        <div className="home-conti-toolbar">
+          <div className="home-conti-search">
+            <Search size={14} />
+            <input
+              id="input-home-conti-search"
+              type="search"
+              value={contiQuery}
+              onChange={(e) => setContiQuery(e.target.value)}
+              placeholder="콘티 제목 · 날짜 · 수록곡으로 빠른 검색..."
+            />
+          </div>
+          <div className="home-template-pills" role="group" aria-label="예배 템플릿으로 바로 만들기">
+            {CONTI_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl}
+                type="button"
+                className="home-template-pill"
+                onClick={() => onCreateConti?.(tpl)}
+                title={`오늘 날짜의 「${tpl}」 콘티 바로 만들기`}
+              >
+                + {tpl}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!user ? (
+        <div id="home-login-gate-card" className="home-empty-contis home-login-gate-card">
+          <Lock size={26} />
+          <strong>로그인 후 내 콘티와 팀 공유 콘티를 확인하세요</strong>
+          <p>
+            비로그인 상태에서는 개인정보 보호를 위해 이전 작업과 보관함이 표시되지 않습니다.
+          </p>
+        </div>
+      ) : filteredContis.length === 0 ? (
+        <div className="home-empty-contis">
+          <Music2 size={28} />
+          <strong>{contiQuery ? '검색 결과가 없습니다' : '아직 저장된 예배 콘티가 없습니다'}</strong>
+          <p>
+            {contiQuery
+              ? '다른 제목이나 곡명으로 검색해 보세요.'
+              : '새 콘티를 만들고 찬양 악보를 추가해 팀원들과 공유해 보세요.'}
+          </p>
+          {!contiQuery && (
+            <button type="button" className="btn-primary" onClick={() => onCreateConti?.()}>
+              <Plus size={16} />
+              <span>첫 예배 콘티 만들기</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="home-conti-grid">
+          {filteredContis.map((conti) => {
+            const isCurrent = conti.id === activeConti?.id
+            const sharedTeam = teams.find((t) => t.id === conti.teamId) || null
+            const isReadOnlyTeamConti = Boolean(user?.id && conti.ownerId && conti.ownerId !== user.id)
+            const stageMeta = getContiStageMeta(conti)
+            const practicedList = stageMeta.practiced || []
+            const myPracticed = Boolean(
+              user &&
+                practicedList.some(
+                  (p) => (p.id && p.id === user.id) || (p.name && p.name === user.name)
+                )
+            )
+            const rosterEntries = ROSTER_ROLES.filter((r) => String(stageMeta.roster?.[r.key] || '').trim())
+            const isRosterOpen = openRosterId === conti.id
+
+            return (
+              <article
+                key={conti.id}
+                className={`home-conti-card ${isCurrent ? 'is-active' : ''}`}
+              >
+                <div className="home-conti-card-top">
+                  <span className="home-conti-date">{conti.date || '날짜 미정'}</span>
+                  <span className="home-conti-count">{conti.songs.length}곡</span>
+                </div>
+                <h3 className="home-conti-title">{conti.title}</h3>
+                <div className="home-conti-song-pills">
+                  {conti.songs.slice(0, 4).map((song) => (
+                    <span key={song.id} className="home-song-pill">
+                      <em>{song.key}</em> {song.title}
+                    </span>
+                  ))}
+                  {conti.songs.length > 4 && (
+                    <span className="home-song-pill more">+{conti.songs.length - 4}곡</span>
+                  )}
+                </div>
+
+                {/* Practice Check-in + Weekly Roster Summary Row */}
+                <div className="home-conti-collab-row">
+                  {onTogglePracticeCheck && (
+                    <button
+                      type="button"
+                      className={`home-practice-chip ${myPracticed ? 'is-checked' : ''}`}
+                      onClick={() => onTogglePracticeCheck(conti.id)}
+                      title={
+                        practicedList.length > 0
+                          ? `연습 완료: ${practicedList.map((p) => p.name).join(', ')}`
+                          : '악보 확인 및 연습 완료 체크'
+                      }
+                    >
+                      <CheckCircle2 size={13} />
+                      <span>
+                        {myPracticed ? '연습 완료 ✓' : '연습 체크'}
+                        {practicedList.length > 0 ? ` (${practicedList.length})` : ''}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className={`home-roster-chip ${rosterEntries.length > 0 ? 'has-data' : ''}`}
+                    onClick={() => openRosterEditor(conti)}
+                    title="주차별 봉사자(인도·건반·기타·베이스·드럼·싱어) 배정표 보기/수정"
+                  >
+                    <ClipboardList size={13} />
+                    <span>
+                      {rosterEntries.length > 0 ? `봉사자 ${rosterEntries.length}파트` : '봉사자 배정'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Compact Roster Badges (when assigned) */}
+                {rosterEntries.length > 0 && !isRosterOpen && (
+                  <div className="home-roster-summary">
+                    {rosterEntries.map((r) => (
+                      <span key={r.key} className="home-roster-tag">
+                        <em>{r.label}</em> {stageMeta.roster[r.key]}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Inline Roster Editor Pop-down */}
+                {isRosterOpen && (
+                  <div className="home-roster-editor">
+                    <div className="home-roster-grid">
+                      {ROSTER_ROLES.map((r) => (
+                        <label key={r.key} className="home-roster-field">
+                          <span>{r.label}</span>
+                          <input
+                            type="text"
+                            disabled={isReadOnlyTeamConti}
+                            value={rosterDraft[r.key] || ''}
+                            onChange={(e) =>
+                              setRosterDraft((prev) => ({ ...prev, [r.key]: e.target.value }))
+                            }
+                            placeholder="이름"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <div className="home-roster-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary-sm"
+                        onClick={() => setOpenRosterId('')}
+                      >
+                        닫기
+                      </button>
+                      {!isReadOnlyTeamConti && (
+                        <button
+                          type="button"
+                          className="btn-primary-sm"
+                          onClick={() => saveRosterEditor(conti.id)}
+                        >
+                          배정 저장
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Per-Conti Team Share Selector */}
+                <div className="home-conti-team-row">
+                  <span className="home-conti-team-label">
+                    <Users size={12} /> 공유 팀
+                  </span>
+                  {isReadOnlyTeamConti ? (
+                    <span className="home-conti-team-badge is-shared">
+                      {sharedTeam ? `${sharedTeam.name} 공유 콘티` : '팀 공유 콘티'} · 열람·노트
+                    </span>
+                  ) : teams.length > 0 ? (
+                    <select
+                      className="home-conti-team-select"
+                      value={conti.teamId || ''}
+                      onChange={(e) => onChangeContiTeam?.(conti.id, e.target.value || null)}
+                      aria-label={`${conti.title} 공유할 찬양팀 선택`}
+                    >
+                      <option value="">🔒 나만 보기 (개인 콘티)</option>
+                      {teams.map((t) => {
+                        const approvedCount = (t.members || []).filter((m) => m.status === 'approved').length
+                        return (
+                          <option key={t.id} value={t.id}>
+                            👥 {t.name} ({approvedCount}명)
+                          </option>
+                        )
+                      })}
+                    </select>
+                  ) : (
+                    <button
+                      type="button"
+                      className="home-conti-team-setup"
+                      onClick={onOpenTeam}
+                    >
+                      찬양팀 만들고 공유
+                    </button>
+                  )}
+                </div>
+
+                <div className={`home-conti-footer ${isReadOnlyTeamConti ? '' : 'has-delete'}`}>
+                  <button
+                    type="button"
+                    className="home-conti-action primary"
+                    onClick={() => onSelectContiAndOpen(conti.id, 'editor')}
+                  >
+                    <PenTool size={13} />
+                    <span>{isReadOnlyTeamConti ? '노트 · 열기' : '편집'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="home-conti-action"
+                    onClick={() => onSelectContiAndOpen(conti.id, 'viewer')}
+                  >
+                    <Eye size={13} />
+                    <span>뷰어</span>
+                  </button>
+                  {onDuplicateConti && (
+                    <button
+                      type="button"
+                      className="home-conti-action"
+                      onClick={() => onDuplicateConti(conti.id)}
+                      title="이 콘티를 복사해 새 예배 콘티 만들기"
+                    >
+                      <Copy size={13} />
+                      <span>복제</span>
+                    </button>
+                  )}
+                  {!isReadOnlyTeamConti && (
+                    <button
+                      type="button"
+                      className="home-conti-action danger"
+                      onClick={() => onDeleteConti(conti.id)}
+                      title="휴지통으로 이동 (30일 보관)"
+                      aria-label={`${conti.title} 삭제`}
+                    >
+                      <Trash2 size={13} />
+                      <span>삭제</span>
+                    </button>
+                  )}
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+
+  const renderMenuSection = () => (
+    <section className="home-section" aria-labelledby="home-menu-heading">
+      <div className="home-section-head">
+        <div>
+          <h2 id="home-menu-heading">예배 · 악보 메뉴</h2>
+          <p>자주 쓰는 핵심 기능과 선곡·방송실 도구를 정리했습니다</p>
+        </div>
+      </div>
+
+      <div className="home-launcher-grid home-grid-4">
+        {worshipMenuItems.map((item) => {
+          const Icon = item.icon
+          return (
+            <button
+              key={item.id}
+              id={item.id}
+              type="button"
+              className={`home-launcher-tile tone-${item.tone}`}
+              onClick={item.onClick}
+            >
+              <div className="home-tile-top">
+                <span className="home-tile-icon" aria-hidden="true">
+                  <Icon size={22} />
+                </span>
+                <div className="home-tile-top-right">
+                  {item.badge != null && <span className="home-menu-badge">{item.badge}</span>}
+                  <ChevronRight size={17} className="home-menu-arrow" aria-hidden="true" />
+                </div>
+              </div>
+              <strong className="home-tile-title">{item.title}</strong>
+              <span className="home-tile-desc">{item.description}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="home-menu-sublabel">선곡 · 공유 · 방송실 도구</div>
+
+      <div className="home-launcher-grid home-grid-3">
+        {discoveryMenuItems.map((item) => {
+          const Icon = item.icon
+          return (
+            <button
+              key={item.id}
+              id={item.id}
+              type="button"
+              className={`home-launcher-tile tone-${item.tone}`}
+              onClick={item.onClick}
+            >
+              <div className="home-tile-top">
+                <span className="home-tile-icon" aria-hidden="true">
+                  <Icon size={22} />
+                </span>
+                <div className="home-tile-top-right">
+                  {item.badge != null && <span className="home-menu-badge">{item.badge}</span>}
+                  <ChevronRight size={17} className="home-menu-arrow" aria-hidden="true" />
+                </div>
+              </div>
+              <strong className="home-tile-title">{item.title}</strong>
+              <span className="home-tile-desc">{item.description}</span>
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
 
   return (
     <div className={`app-shell home-shell ${stageDark ? 'stage-dark' : ''}`}>
-      {/* Clean App Topbar */}
+      {/* Slimmer, Uncluttered App Topbar */}
       <header className="app-topbar home-topbar no-print">
         <div className="topbar-left">
           <div className="brand-lockup">
             <span className="brand-mark brand-mark-logo" aria-hidden="true">
-              <img src="./logo.png" alt="워십북 로고" className="brand-logo-img" />
+              <img src="/logo.png" alt="워십북 로고" className="brand-logo-img" />
             </span>
             <div className="brand-text">
               <span className="brand-title-text">워십북</span>
@@ -283,18 +698,6 @@ export default function HomePage({
             </button>
           )}
 
-          {user && onOpenTrash && (
-            <button
-              id="btn-home-trash"
-              type="button"
-              className="btn-secondary-sm"
-              onClick={onOpenTrash}
-              title="삭제한 콘티·악보집을 30일간 보관하는 휴지통"
-            >
-              <span>🗑 휴지통 ({trashCount})</span>
-            </button>
-          )}
-
           <button
             id="btn-home-guide"
             type="button"
@@ -306,16 +709,18 @@ export default function HomePage({
             <span>사용설명서</span>
           </button>
 
-          <button
-            id="btn-home-install"
-            type="button"
-            className="btn-secondary-sm btn-home-install"
-            onClick={onOpenInstallGuide}
-            title="홈 화면에 무료 앱으로 설치하거나 찬양팀원에게 설치 방법 공유"
-          >
-            <Download size={14} />
-            <span>{pwa?.isStandalone ? '설치 안내' : '앱 설치'}</span>
-          </button>
+          {!pwa?.isStandalone && (
+            <button
+              id="btn-home-install"
+              type="button"
+              className="btn-secondary-sm btn-home-install"
+              onClick={onOpenInstallGuide}
+              title="홈 화면에 무료 앱으로 설치하거나 찬양팀원에게 설치 방법 공유"
+            >
+              <Download size={14} />
+              <span>앱 설치</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -387,7 +792,7 @@ export default function HomePage({
 
           <InstallAppBanner pwa={pwa} onOpenGuide={onOpenInstallGuide} />
 
-          {/* 1-Tap Pending Team Join Approvals Card (Live Auto-Synced) */}
+          {/* 1-Tap Pending Team Join Approvals Card */}
           {pendingRequests.length > 0 && (
             <section
               id="home-pending-approvals"
@@ -470,10 +875,10 @@ export default function HomePage({
             </section>
           )}
 
-          {/* App Welcome Header */}
+          {/* Streamlined Welcome Hero (Zero duplicate CTAs) */}
           <section className="home-welcome-card" aria-label="워십북 시작 화면">
             <div className="home-welcome-brand-row">
-              <img src="./logo.png" alt="워십북 (Worship-Book) 로고" className="home-welcome-logo" />
+              <img src="/logo.png" alt="워십북 (Worship-Book) 로고" className="home-welcome-logo" />
               <div className="home-welcome-text">
                 <span className="home-eyebrow">워십북 · WORSHIP-BOOK</span>
                 <h1 className="home-welcome-title">
@@ -482,13 +887,24 @@ export default function HomePage({
                 <p className="home-welcome-sub">
                   {user && activeTeam
                     ? `${activeTeam.church ? `${activeTeam.church} · ` : ''}${activeTeam.name} 찬양팀 공간`
-                    : '모든 찬양팀을 위한 예배 콘티 · A4 악보 · 추천 선곡집 · 애플 펜슬 필기'}
+                    : '모든 찬양팀을 위한 예배 콘티 · A4 악보 · 1,994곡 선곡집 · 실시간 동기화'}
                 </p>
               </div>
             </div>
 
             <div className="home-welcome-actions">
-              {!user ? (
+              {user && activeConti ? (
+                <button
+                  id="btn-home-quick-viewer"
+                  type="button"
+                  className="btn-primary home-quick-btn"
+                  onClick={onOpenViewer}
+                  title={`최근 콘티 「${activeConti.title}」를 예배 뷰어로 바로 열기`}
+                >
+                  <Eye size={15} />
+                  <span>최근 콘티 뷰어 열기</span>
+                </button>
+              ) : !user ? (
                 <button
                   id="btn-home-auth-cta"
                   type="button"
@@ -498,28 +914,8 @@ export default function HomePage({
                   <LogIn size={15} />
                   <span>로그인 · 회원가입</span>
                 </button>
-              ) : (
-                <>
-                  <button
-                    id="btn-home-new-conti-top"
-                    type="button"
-                    className="btn-primary home-quick-btn"
-                    onClick={onCreateConti}
-                  >
-                    <Plus size={15} />
-                    <span>새 예배 콘티 만들기</span>
-                  </button>
-                  <button
-                    id="btn-home-open-editor"
-                    type="button"
-                    className="btn-secondary home-quick-btn"
-                    onClick={onOpenEditor}
-                  >
-                    <PenTool size={15} />
-                    <span>스튜디오 열기</span>
-                  </button>
-                </>
-              )}
+              ) : null}
+
               <button
                 id="btn-home-share-app"
                 type="button"
@@ -533,213 +929,18 @@ export default function HomePage({
             </div>
           </section>
 
-          {/* Representative App Menu Tiles (Front & Center) */}
-          <section className="home-section" aria-labelledby="home-menu-heading">
-            <div className="home-section-head">
-              <div>
-                <h2 id="home-menu-heading">대표 메뉴</h2>
-                <p>원하는 메뉴를 눌러 바로 들어가세요</p>
-              </div>
-            </div>
-
-            <div className="home-launcher-grid">
-              {menuItems.map((item) => {
-                const Icon = item.icon
-                return (
-                  <button
-                    key={item.id}
-                    id={item.id}
-                    type="button"
-                    className={`home-launcher-tile tone-${item.tone}`}
-                    onClick={item.onClick}
-                  >
-                    <div className="home-tile-top">
-                      <span className="home-tile-icon" aria-hidden="true">
-                        <Icon size={22} />
-                      </span>
-                      <div className="home-tile-top-right">
-                        {item.badge != null && <span className="home-menu-badge">{item.badge}</span>}
-                        <ChevronRight size={17} className="home-menu-arrow" aria-hidden="true" />
-                      </div>
-                    </div>
-                    <strong className="home-tile-title">{item.title}</strong>
-                    <span className="home-tile-desc">{item.description}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </section>
-
-          {/* Saved Worship Contis List (Hidden when logged out for privacy!) */}
-          <section className="home-section" aria-labelledby="home-contis-heading">
-            <div className="home-section-head">
-              <div>
-                <h2 id="home-contis-heading">
-                  내 예배 콘티 {user ? `(${contis.length})` : ''}
-                </h2>
-                <p>
-                  {user
-                    ? '콘티를 선택해 악보를 편집하거나 예배 뷰어로 바로 열 수 있습니다'
-                    : '로그인하시면 이전에 작업했던 내 콘티와 팀 공유 콘티가 안전하게 표시됩니다'}
-                </p>
-              </div>
-              {user && (
-                <button
-                  id="btn-home-new-conti"
-                  type="button"
-                  className="btn-secondary-sm home-new-btn"
-                  onClick={onCreateConti}
-                >
-                  <Plus size={15} />
-                  <span>새 콘티</span>
-                </button>
-              )}
-            </div>
-
-            {!user ? (
-              <div id="home-login-gate-card" className="home-empty-contis home-login-gate-card">
-                <Lock size={28} />
-                <strong>로그인 후 내 작업 내용을 확인하세요</strong>
-                <p>
-                  로그인이 되지 않은 상태에서는 개인정보 보호를 위해 이전에 작업했던 콘티와 악보 보관함이 표시되지 않습니다.
-                  로그인하면 기존에 작업하던 콘티가 그대로 불러와집니다.
-                </p>
-                <div className="home-login-gate-actions">
-                  <button
-                    id="btn-home-login-to-view"
-                    type="button"
-                    className="btn-primary"
-                    onClick={onOpenTeam}
-                  >
-                    <LogIn size={16} />
-                    <span>로그인 · 회원가입</span>
-                  </button>
-                </div>
-              </div>
-            ) : contis.length === 0 ? (
-              <div className="home-empty-contis">
-                <Music2 size={28} />
-                <strong>아직 저장된 예배 콘티가 없습니다</strong>
-                <p>새 콘티를 만들고 찬양 악보를 추가해 팀원들과 공유해 보세요.</p>
-                <button type="button" className="btn-primary" onClick={onCreateConti}>
-                  <Plus size={16} />
-                  <span>첫 예배 콘티 만들기</span>
-                </button>
-              </div>
-            ) : (
-              <div className="home-conti-grid">
-                {contis.map((conti) => {
-                  const isSelected = activeConti?.id === conti.id
-                  const isReadOnlyTeamConti = Boolean(
-                    user?.id && conti.ownerId && conti.ownerId !== user.id
-                  )
-                  const sharedTeam = teams.find((t) => t.id === conti.teamId) || null
-                  return (
-                    <article
-                      key={conti.id}
-                      className={`home-conti-card ${isSelected ? 'is-active' : ''}`}
-                    >
-                      <button
-                        type="button"
-                        className="home-conti-main-hit"
-                        onClick={() => onSelectContiAndOpen(conti.id, 'editor')}
-                      >
-                        <div className="home-conti-top">
-                          <span className="home-conti-date">{conti.date || '날짜 미정'}</span>
-                          <span className="home-conti-count">{conti.songs.length}곡</span>
-                        </div>
-                        <h3 className="home-conti-title">{conti.title}</h3>
-                        <p className="home-conti-meta">
-                          {conti.leader || '찬양 인도자'}
-                          {conti.theme ? ` · ${conti.theme}` : ''}
-                        </p>
-                        {conti.songs.length > 0 && (
-                          <div className="home-conti-keys">
-                            {conti.songs.slice(0, 5).map((song, idx) => (
-                              <span key={song.id} className="home-mini-key">
-                                {idx + 1}. {song.title} <em>{song.key}</em>
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </button>
-
-                      {/* Per-Conti Worship Team Share Selector */}
-                      <div className={`home-conti-team-row ${sharedTeam ? 'is-shared' : ''}`}>
-                        <span className="home-conti-team-label">
-                          {sharedTeam || isReadOnlyTeamConti ? <Users size={12} /> : <Lock size={12} />}
-                          <span>공유 팀</span>
-                        </span>
-                        {isReadOnlyTeamConti ? (
-                          <span className="home-conti-team-readonly">
-                            {sharedTeam?.name || '팀 공유 콘티'} (공유받음)
-                          </span>
-                        ) : teams.length > 0 ? (
-                          <select
-                            className="home-conti-team-select"
-                            value={conti.teamId || ''}
-                            onChange={(e) => onChangeContiTeam?.(conti.id, e.target.value || null)}
-                            aria-label={`${conti.title} 공유할 찬양팀 선택`}
-                          >
-                            <option value="">🔒 나만 보기 (개인)</option>
-                            {teams.map((t) => {
-                              const approvedCount = (t.members || []).filter(
-                                (m) => m.status === 'approved'
-                              ).length
-                              return (
-                                <option key={t.id} value={t.id}>
-                                  👥 {t.name} ({approvedCount}명)
-                                </option>
-                              )
-                            })}
-                          </select>
-                        ) : (
-                          <button
-                            type="button"
-                            className="home-conti-team-setup"
-                            onClick={onOpenTeam}
-                          >
-                            {user ? '찬양팀 만들고 공유' : '로그인 · 팀 연결'}
-                          </button>
-                        )}
-                      </div>
-
-                      <div className={`home-conti-footer ${isReadOnlyTeamConti ? '' : 'has-delete'}`}>
-                        <button
-                          type="button"
-                          className="home-conti-action primary"
-                          onClick={() => onSelectContiAndOpen(conti.id, 'editor')}
-                        >
-                          <PenTool size={13} />
-                          <span>{isReadOnlyTeamConti ? '노트 · 열기' : '편집'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="home-conti-action"
-                          onClick={() => onSelectContiAndOpen(conti.id, 'viewer')}
-                        >
-                          <Eye size={13} />
-                          <span>뷰어</span>
-                        </button>
-                        {!isReadOnlyTeamConti && (
-                          <button
-                            type="button"
-                            className="home-conti-action danger"
-                            onClick={() => onDeleteConti(conti.id)}
-                            title="이 콘티 삭제"
-                            aria-label={`${conti.title} 삭제`}
-                          >
-                            <Trash2 size={13} />
-                            <span>삭제</span>
-                          </button>
-                        )}
-                      </div>
-                    </article>
-                  )
-                })}
-              </div>
-            )}
-          </section>
+          {/* Smart Ordering: Signed-in users see "내 예배 콘티" FIRST; guests see menus FIRST */}
+          {user ? (
+            <>
+              {renderContisSection()}
+              {renderMenuSection()}
+            </>
+          ) : (
+            <>
+              {renderMenuSection()}
+              {renderContisSection()}
+            </>
+          )}
 
           <footer className="home-legal-footer">
             <div className="home-legal-links">

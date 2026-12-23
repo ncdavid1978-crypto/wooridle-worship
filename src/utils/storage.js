@@ -275,6 +275,50 @@ export function getTrashDaysLeft(record, now = Date.now()) {
   return Math.max(0, Math.ceil(TRASH_RETENTION_DAYS - (now - t) / 86400000))
 }
 
+const STAGE_META_RE = /__meta:([A-Za-z0-9+/=_-]+)\s*/
+
+export function getCleanContiNotes(record) {
+  return String(record?.notes || '')
+    .replace(TRASH_MARK_RE, '')
+    .replace(/__cover:[a-z]+\s*/gi, '')
+    .replace(STAGE_META_RE, '')
+    .trim()
+}
+
+export function getContiStageMeta(record) {
+  const m = String(record?.notes || '').match(STAGE_META_RE)
+  if (!m) return { roster: {}, practiced: [] }
+  try {
+    const json = decodeURIComponent(escape(window.atob(m[1])))
+    const parsed = JSON.parse(json)
+    return {
+      roster: parsed?.roster && typeof parsed.roster === 'object' ? parsed.roster : {},
+      practiced: Array.isArray(parsed?.practiced) ? parsed.practiced : [],
+    }
+  } catch {
+    return { roster: {}, practiced: [] }
+  }
+}
+
+export function setContiStageMeta(record, meta) {
+  const cleaned = String(record?.notes || '').replace(STAGE_META_RE, '').trim()
+  const payload = {
+    roster: meta?.roster && typeof meta.roster === 'object' ? meta.roster : {},
+    practiced: Array.isArray(meta?.practiced) ? meta.practiced : [],
+  }
+  let encoded = ''
+  try {
+    encoded = window.btoa(unescape(encodeURIComponent(JSON.stringify(payload))))
+  } catch {
+    return record
+  }
+  return {
+    ...record,
+    notes: `${cleaned ? `${cleaned}\n` : ''}__meta:${encoded}`,
+    updatedAt: new Date().toISOString(),
+  }
+}
+
 export function createSongbookRecord({
   title = '나만의 찬양 악보집',
   subtitle = '',

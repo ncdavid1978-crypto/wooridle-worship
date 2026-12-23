@@ -92,6 +92,7 @@ export default function RecommendedSongsModal({
   liveLoading = false,
   liveError = '',
   onRefreshLiveUpdates,
+  songHistoryMap = null,
 }) {
   const [activeTab, setActiveTab] = useState(() => {
     const t = initialDeepLink?.tab
@@ -1245,6 +1246,19 @@ export default function RecommendedSongsModal({
                                 ) : (
                                   item.isLatest && <span className="rec-index-new-tag">★ 최신</span>
                                 )}
+                                {(() => {
+                                  const hist = songHistoryMap?.get(normalizeSongTitleKey(item.title))
+                                  if (!hist) return null
+                                  return (
+                                    <span
+                                      className="rec-index-history-tag"
+                                      title={`마지막 선곡: ${hist.lastDate || hist.agoLabel} · 총 ${hist.count}회`}
+                                    >
+                                      {hist.agoLabel ? `${hist.agoLabel} · ` : ''}
+                                      {hist.count}회
+                                    </span>
+                                  )
+                                })()}
                               </button>
                               <div className="rec-index-mini-actions">
                                 <button
