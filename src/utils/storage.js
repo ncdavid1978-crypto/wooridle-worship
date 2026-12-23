@@ -244,6 +244,37 @@ export function encodeSongbookCoverNote(coverId = 'teal', extraNotes = '') {
   return cleaned ? `__cover:${safeCover}\n${cleaned}` : `__cover:${safeCover}`
 }
 
+export const TRASH_RETENTION_DAYS = 30
+const TRASH_MARK_RE = /__trashed:(\S+)\s*/i
+
+export function getContiDeletedAt(record) {
+  const m = String(record?.notes || '').match(TRASH_MARK_RE)
+  return m ? m[1] : ''
+}
+
+export function isContiTrashed(record) {
+  return Boolean(getContiDeletedAt(record))
+}
+
+export function markContiTrashed(record, iso = new Date().toISOString()) {
+  const cleaned = String(record?.notes || '').replace(TRASH_MARK_RE, '').trim()
+  return { ...record, notes: `__trashed:${iso}${cleaned ? `\n${cleaned}` : ''}`, updatedAt: iso }
+}
+
+export function restoreContiFromTrash(record) {
+  return {
+    ...record,
+    notes: String(record?.notes || '').replace(TRASH_MARK_RE, '').trim(),
+    updatedAt: new Date().toISOString(),
+  }
+}
+
+export function getTrashDaysLeft(record, now = Date.now()) {
+  const t = Date.parse(getContiDeletedAt(record))
+  if (!t) return TRASH_RETENTION_DAYS
+  return Math.max(0, Math.ceil(TRASH_RETENTION_DAYS - (now - t) / 86400000))
+}
+
 export function createSongbookRecord({
   title = '나만의 찬양 악보집',
   subtitle = '',

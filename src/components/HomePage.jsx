@@ -68,6 +68,8 @@ export default function HomePage({
   onRefreshTeams,
   onCreateConti,
   onDeleteConti,
+  trashCount = 0,
+  onOpenTrash,
   onChangeContiTeam,
   onSelectContiAndOpen,
 }) {
@@ -251,6 +253,18 @@ export default function HomePage({
                     ? '동기화 오류 · 재시도'
                     : '동기화됨 ✓'}
               </span>
+            </button>
+          )}
+
+          {user && onOpenTrash && (
+            <button
+              id="btn-home-trash"
+              type="button"
+              className="btn-secondary-sm"
+              onClick={onOpenTrash}
+              title="삭제한 콘티·악보집을 30일간 보관하는 휴지통"
+            >
+              <span>🗑 휴지통 ({trashCount})</span>
             </button>
           )}
 

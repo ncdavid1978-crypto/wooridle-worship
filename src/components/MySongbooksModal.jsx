@@ -350,7 +350,7 @@ export default function MySongbooksModal({
 
   const handleDeleteBook = (book) => {
     const ok = window.confirm(
-      `「${book.title}」 악보집(${book.songs?.length || 0}곡)을 삭제하시겠습니까?\n삭제하면 복구할 수 없습니다.`
+      `「${book.title}」 악보집(${book.songs?.length || 0}곡)을 삭제하시겠습니까?\n휴지통으로 이동하며 30일 안에 복원할 수 있습니다.`
     )
     if (!ok) return
     onDeleteSongbook?.(book.id)

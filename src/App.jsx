@@ -66,6 +66,7 @@ import {
   subscribeTeamUpdates,
   writeCachedAuth,
 } from './utils/authApi'
+import TrashModal from './components/TrashModal'
 import { enterNativeFullscreen, exitNativeFullscreen } from './utils/fullscreen'
 import { REMASTER_PRESETS } from './utils/sheetRemaster'
 import {
@@ -79,6 +80,10 @@ import {
   createSongbookRecord,
   decodeCompactPayload,
   deleteContiFromCloud,
+  getTrashDaysLeft,
+  isContiTrashed,
+  markContiTrashed,
+  restoreContiFromTrash,
   fetchSharedConti,
   getCloudSyncDiagnostics,
   hydratePersonalAnnotationsOnContis,
@@ -159,9 +164,11 @@ export default function App() {
   const [activeTeamId, setActiveTeamId] = useState(() => initialAuth.teams?.[0]?.id || '')
 
   // Strictly hide previous work when not logged in (only hydrate scoped local data for signed-in account)
-  const [contis, setContis] = useState(() =>
+  const [allContis, setContis] = useState(() =>
     initialUserId ? hydratePersonalAnnotationsOnContis(loadContisFromLocal(initialUserId)) : []
   )
+  // Trashed (soft-deleted) records stay in allContis for sync/restore but are hidden everywhere else
+  const contis = useMemo(() => allContis.filter((c) => !isContiTrashed(c)), [allContis])
   const [activeContiId, setActiveContiId] = useState(() =>
     initialUserId ? loadContisFromLocal(initialUserId)[0]?.id || '' : ''
   )
@@ -271,6 +278,7 @@ export default function App() {
   const [searchModalOpen, setSearchModalOpen] = useState(false)
   const [libraryModalOpen, setLibraryModalOpen] = useState(false)
   const [songbookModalOpen, setSongbookModalOpen] = useState(false)
+  const [trashModalOpen, setTrashModalOpen] = useState(false)
   const [lyricsPptModalOpen, setLyricsPptModalOpen] = useState(false)
   const [shareModalOpen, setShareModalOpen] = useState(false)
   const [printModalOpen, setPrintModalOpen] = useState(false)
@@ -355,7 +363,7 @@ export default function App() {
   const [syncError, setSyncError] = useState('')
   const [needsTeamColumnSql, setNeedsTeamColumnSql] = useState(false)
   const [cloudHydrated, setCloudHydrated] = useState(false)
-  const contisRef = useRef(contis)
+  const contisRef = useRef(allContis)
   const activeTeamIdRef = useRef(activeTeamId)
   const userIdRef = useRef(user?.id || '')
   const cloudHydratedRef = useRef(false)
@@ -368,8 +376,8 @@ export default function App() {
   const saveTimerRef = useRef(null)
 
   useEffect(() => {
-    contisRef.current = contis
-  }, [contis])
+    contisRef.current = allContis
+  }, [allContis])
 
   useEffect(() => {
     activeTeamIdRef.current = activeTeamId
@@ -885,21 +893,55 @@ export default function App() {
       setSharedNotice('콘티 삭제는 콘티를 만든 인도자만 할 수 있습니다.')
       return
     }
+    // Soft delete: move to trash (restorable for 30 days)
     commitLocalContis(
       (prev) => {
-        const next = prev.filter((c) => c.id !== contiId)
+        const next = prev.map((c) => (c.id === contiId ? markContiTrashed(c) : c))
         if (activeContiId === contiId) {
-          setActiveContiId(next[0]?.id || '')
-          setActiveSongId(next[0]?.songs?.[0]?.id || '')
+          const first = next.find((c) => !isContiTrashed(c))
+          setActiveContiId(first?.id || '')
+          setActiveSongId(first?.songs?.[0]?.id || '')
         }
         return next
       },
       { immediate: true }
     )
-    if (isSupabaseConfigured && user?.id) {
-      deleteContiFromCloud(user.id, contiId).catch(() => {})
-    }
+    setSharedNotice('휴지통으로 이동했습니다. 30일 안에 홈의 휴지통에서 복원할 수 있어요.')
   }
+
+  const trashedContis = useMemo(
+    () => allContis.filter((c) => isContiTrashed(c) && isContiOwner(c)),
+    [allContis, isContiOwner]
+  )
+
+  const handleRestoreConti = (contiId) => {
+    commitLocalContis(
+      (prev) => prev.map((c) => (c.id === contiId ? restoreContiFromTrash(c) : c)),
+      { immediate: true }
+    )
+    setSharedNotice('휴지통에서 복원했습니다.')
+  }
+
+  const handlePurgeConti = useCallback(
+    (contiIds) => {
+      const ids = new Set(Array.isArray(contiIds) ? contiIds : [contiIds])
+      if (!ids.size) return
+      commitLocalContis((prev) => prev.filter((c) => !ids.has(c.id)), { immediate: true })
+      if (isSupabaseConfigured && user?.id) {
+        ids.forEach((id) => deleteContiFromCloud(user.id, id).catch(() => {}))
+      }
+    },
+    [commitLocalContis, user?.id]
+  )
+
+  // Auto-purge owned trash older than retention
+  useEffect(() => {
+    if (!user?.id) return
+    const expired = allContis
+      .filter((c) => isContiTrashed(c) && isContiOwner(c) && getTrashDaysLeft(c) <= 0)
+      .map((c) => c.id)
+    if (expired.length) handlePurgeConti(expired)
+  }, [allContis, user?.id, isContiOwner, handlePurgeConti])
 
   const updateActiveConti = useCallback(
     (updater, options = {}) => {
@@ -1913,6 +1955,13 @@ export default function App() {
         librarySongs={teamLibrarySongs}
         onUpdateSong={handleUpdateSong}
       />
+      <TrashModal
+        isOpen={trashModalOpen && Boolean(user)}
+        onClose={() => setTrashModalOpen(false)}
+        items={trashedContis}
+        onRestore={handleRestoreConti}
+        onPurge={handlePurgeConti}
+      />
       <MySongbooksModal
         isOpen={songbookModalOpen}
         onClose={() => setSongbookModalOpen(false)}
@@ -1978,6 +2027,8 @@ export default function App() {
           onOpenSearch={handleOpenSearchModal}
           onOpenLibrary={() => setLibraryModalOpen(true)}
           onOpenSongbooks={() => setSongbookModalOpen(true)}
+          trashCount={trashedContis.length}
+          onOpenTrash={() => setTrashModalOpen(true)}
           onOpenRecommended={() => setRecommendedModalOpen(true)}
           onOpenLyricsPpt={() => setLyricsPptModalOpen(true)}
           onOpenShare={() => setShareModalOpen(true)}
