@@ -191,7 +191,17 @@ export default function RecommendedSongsModal({
       }
     }
 
-    return FULL_WORSHIP_SONG_INDEX.map((item) => {
+    const existingNorms = new Set()
+    for (const item of FULL_WORSHIP_SONG_INDEX) {
+      const n = normalizeSongTitleKey(item.title)
+      if (n) existingNorms.add(n)
+      if (item.alias) {
+        const na = normalizeSongTitleKey(item.alias)
+        if (na) existingNorms.add(na)
+      }
+    }
+
+    const enrichedBase = FULL_WORSHIP_SONG_INDEX.map((item) => {
       if (item.youtubeUrl) return item
       const matched = liveByNorm.get(normalizeSongTitleKey(item.title))
       if (!matched) return item
@@ -201,6 +211,27 @@ export default function RecommendedSongsModal({
         artist: item.artist || matched.teamName || '',
       }
     })
+
+    const addedNorms = new Set()
+    const newFromYoutube = []
+    for (const live of liveList) {
+      const norm = normalizeSongTitleKey(live?.title)
+      if (!norm || existingNorms.has(norm) || addedNorms.has(norm)) continue
+      addedNorms.add(norm)
+      newFromYoutube.push({
+        id: live.id || `yt-idx-${norm}`,
+        title: live.title,
+        key: live.key || '',
+        alias: '',
+        artist: live.teamName || '',
+        youtubeUrl: live.youtubeUrl || '',
+        publishedAt: live.publishedAt || '',
+        isLatest: true,
+        isYoutubeNew: true,
+      })
+    }
+
+    return newFromYoutube.length > 0 ? [...newFromYoutube, ...enrichedBase] : enrichedBase
   }, [liveUpdates])
 
   const indexKeyCounts = useMemo(() => {
@@ -1209,7 +1240,11 @@ export default function RecommendedSongsModal({
                                   <strong>{item.title}</strong>
                                   {item.alias && <em>({item.alias})</em>}
                                 </span>
-                                {item.isLatest && <span className="rec-index-new-tag">★ 최신</span>}
+                                {item.isYoutubeNew ? (
+                                  <span className="rec-index-new-tag">NEW</span>
+                                ) : (
+                                  item.isLatest && <span className="rec-index-new-tag">★ 최신</span>
+                                )}
                               </button>
                               <div className="rec-index-mini-actions">
                                 <button
