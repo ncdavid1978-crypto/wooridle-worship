@@ -188,7 +188,7 @@ export default function ViewerPage({
     window.addEventListener('focus', onVisible)
     window.addEventListener('online', onVisible)
     document.addEventListener('visibilitychange', onVisible)
-    const timer = window.setInterval(silentRefresh, 5000)
+    const timer = window.setInterval(silentRefresh, 15000)
 
     return () => {
       disposed = true

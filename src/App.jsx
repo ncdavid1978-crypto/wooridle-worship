@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   BookOpen,
@@ -33,24 +33,26 @@ import AnnotationCanvas, { eraseNearNormalizedPoint } from './components/Annotat
 import ContiSidebar from './components/ContiSidebar'
 import HomePage from './components/HomePage'
 import { InstallAppModal, usePwaInstall } from './components/InstallAppGuide'
-import LyricsPptModal from './components/LyricsPptModal'
 import MobileBottomNav from './components/MobileBottomNav'
-import MySongbooksModal from './components/MySongbooksModal'
 import PencilToolbar, { WORSHIP_STAMPS } from './components/PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './components/PrintView'
-import LiveWorshipModal from './components/LiveWorshipModal'
-import RecommendedSongsModal from './components/RecommendedSongsModal'
-import WorshipMusicPlayer from './components/WorshipMusicPlayer'
-import SearchAddSongModal from './components/SearchAddSongModal'
-import ShareModal from './components/ShareModal'
-import SharedLibraryModal from './components/SharedLibraryModal'
 import SheetMusicRenderer from './components/SheetMusicRenderer'
 import SongFormEditor from './components/SongFormEditor'
-import TeamAuthModal from './components/TeamAuthModal'
-import TeamLibraryModal from './components/TeamLibraryModal'
-import UserGuideModal from './components/UserGuideModal'
 import ViewerPage from './components/ViewerPage'
+import WorshipMusicPlayer from './components/WorshipMusicPlayer'
 import YoutubeReferenceBar from './components/YoutubeReferenceBar'
+
+const LiveWorshipModal = lazy(() => import('./components/LiveWorshipModal'))
+const LyricsPptModal = lazy(() => import('./components/LyricsPptModal'))
+const MySongbooksModal = lazy(() => import('./components/MySongbooksModal'))
+const RecommendedSongsModal = lazy(() => import('./components/RecommendedSongsModal'))
+const SearchAddSongModal = lazy(() => import('./components/SearchAddSongModal'))
+const ShareModal = lazy(() => import('./components/ShareModal'))
+const SharedLibraryModal = lazy(() => import('./components/SharedLibraryModal'))
+const TeamAuthModal = lazy(() => import('./components/TeamAuthModal'))
+const TeamLibraryModal = lazy(() => import('./components/TeamLibraryModal'))
+const TrashModal = lazy(() => import('./components/TrashModal'))
+const UserGuideModal = lazy(() => import('./components/UserGuideModal'))
 import { FULL_WORSHIP_SONG_INDEX } from './data/worshipSongIndex'
 import {
   countRecentLiveReleases,
@@ -68,7 +70,6 @@ import {
   subscribeTeamUpdates,
   writeCachedAuth,
 } from './utils/authApi'
-import TrashModal from './components/TrashModal'
 import { enterNativeFullscreen, exitNativeFullscreen } from './utils/fullscreen'
 import { REMASTER_PRESETS } from './utils/sheetRemaster'
 import {
@@ -559,8 +560,16 @@ export default function App() {
         preserveLocalTeamId: !diag.hasTeamIdColumn,
       })
 
+      const getContisSig = (list) =>
+        (Array.isArray(list) ? list : [])
+          .map(
+            (c) =>
+              `${c?.id || ''}:${c?.updatedAt || ''}:${c?.teamId || ''}:${c?.songs?.length || 0}:${String(c?.notes || '').length}`
+          )
+          .join('|')
+
       if (hasUnsavedChangesRef.current && source === 'cloud') {
-        if (JSON.stringify(contisRef.current) !== JSON.stringify(merged)) {
+        if (getContisSig(contisRef.current) !== getContisSig(merged)) {
           contisRef.current = merged
           saveContisToLocal(merged, uid)
           setContis(merged)
@@ -572,7 +581,7 @@ export default function App() {
         return
       }
 
-      if (JSON.stringify(contisRef.current) === JSON.stringify(merged)) return
+      if (getContisSig(contisRef.current) === getContisSig(merged)) return
 
       contisRef.current = merged
       saveContisToLocal(merged, uid)
@@ -1840,7 +1849,7 @@ export default function App() {
   const canRedo = Boolean(songHistory?.future?.length)
 
   const sharedOverlays = (
-    <>
+    <Suspense fallback={null}>
       <SearchAddSongModal
         isOpen={searchModalOpen}
         onClose={() => {
@@ -2045,7 +2054,7 @@ export default function App() {
         onOpenRecommended={() => setRecommendedModalOpen(true)}
       />
       <PrintDocument conti={activeConti} activeSongId={activeSong?.id} printOptions={printOptions} />
-    </>
+    </Suspense>
   )
 
   // ==================== APP MAIN HOME MENU PAGE ====================

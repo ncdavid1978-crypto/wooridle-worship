@@ -898,7 +898,7 @@ export async function saveSharedLinkAnnotationsToCloud(shareId, songId, sharedLa
   return { ok: false, error: '공유 노트를 저장할 수 없습니다.' }
 }
 
-export function subscribeContisUpdates(userId, onRemoteContis, { pollIntervalMs = 5000 } = {}) {
+export function subscribeContisUpdates(userId, onRemoteContis, { pollIntervalMs = 25000 } = {}) {
   const scopedKey = getScopedContisKey(userId)
   if (typeof onRemoteContis !== 'function' || !scopedKey) return () => {}
   let disposed = false

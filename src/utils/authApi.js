@@ -1201,12 +1201,12 @@ export function subscribeTeamUpdates(userId, onTeamsUpdated) {
   window.addEventListener('focus', onFocusOrVisible)
   document.addEventListener('visibilitychange', onFocusOrVisible)
 
-  // Foreground poll every 10 seconds so join requests appear automatically without manual page reload
+  // Foreground poll every 30 seconds (Realtime handles instant push)
   const pollTimer = window.setInterval(() => {
     if (document.visibilityState === 'visible') {
       triggerRefresh()
     }
-  }, 10000)
+  }, 30000)
 
   // Supabase Realtime listener (instant <1s push when Replication is enabled on team_members)
   let channel = null
