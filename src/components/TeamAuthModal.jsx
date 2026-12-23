@@ -56,8 +56,10 @@ export default function TeamAuthModal({
   onRefreshTeams = null,
   passwordRecoveryMode = false,
   onPasswordRecoveryDone = null,
+  onOpenLegal = null,
 }) {
   const [authTab, setAuthTab] = useState('login') // 'login' | 'register' | 'find-id' | 'reset-password'
+  const [agreedLegal, setAgreedLegal] = useState(false)
   const [email, setEmail] = useState(() => readSavedCredentials()?.email || '')
   const [password, setPassword] = useState(() => readSavedCredentials()?.password || '')
   const [rememberLogin, setRememberLogin] = useState(() => {
@@ -129,6 +131,10 @@ export default function TeamAuthModal({
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault()
+    if (authTab !== 'login' && !agreedLegal) {
+      setError('회원가입을 위해 이용약관·저작권 안내 및 개인정보처리방침에 동의해 주세요.')
+      return
+    }
     setBusy(true)
     setError('')
     setNotice('')
@@ -494,6 +500,40 @@ export default function TeamAuthModal({
                         </button>
                       )}
                     </div>
+                    {authTab === 'register' && (
+                      <div className="auth-legal-consent">
+                        <label className="auth-legal-check">
+                          <input
+                            id="chk-agree-legal"
+                            type="checkbox"
+                            checked={agreedLegal}
+                            onChange={(e) => {
+                              setAgreedLegal(e.target.checked)
+                              if (e.target.checked) setError('')
+                            }}
+                          />
+                          <span>
+                            <strong>[필수]</strong>{' '}
+                            <button
+                              type="button"
+                              className="auth-legal-link"
+                              onClick={() => onOpenLegal?.('copyright')}
+                            >
+                              이용약관·저작권 안내
+                            </button>{' '}
+                            및{' '}
+                            <button
+                              type="button"
+                              className="auth-legal-link"
+                              onClick={() => onOpenLegal?.('privacy')}
+                            >
+                              개인정보처리방침
+                            </button>
+                            에 동의합니다.
+                          </span>
+                        </label>
+                      </div>
+                    )}
                     {error && <p className="error-text">{error}</p>}
                     <button type="submit" className="btn-primary" disabled={busy}>
                       <LogIn size={16} />

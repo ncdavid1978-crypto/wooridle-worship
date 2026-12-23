@@ -73,6 +73,7 @@ export default function HomePage({
   onDeleteConti,
   trashCount = 0,
   onOpenTrash,
+  onOpenLegal,
   onChangeContiTeam,
   onSelectContiAndOpen,
 }) {
@@ -739,6 +740,33 @@ export default function HomePage({
               </div>
             )}
           </section>
+
+          <footer className="home-legal-footer">
+            <div className="home-legal-links">
+              <span>© 2026 워십북 (Worship-Book)</span>
+              <span className="home-legal-dot" aria-hidden="true">·</span>
+              <button
+                id="btn-home-copyright"
+                type="button"
+                className="home-legal-link"
+                onClick={() => onOpenLegal?.('copyright')}
+              >
+                이용약관 · 저작권 안내
+              </button>
+              <span className="home-legal-dot" aria-hidden="true">·</span>
+              <button
+                id="btn-home-privacy"
+                type="button"
+                className="home-legal-link"
+                onClick={() => onOpenLegal?.('privacy')}
+              >
+                개인정보처리방침
+              </button>
+            </div>
+            <p className="home-legal-note">
+              워십북은 찬양팀 예배 준비 도구이며, 업로드하는 악보·가사의 저작권(CCLI·정식 구매 등) 준수 책임은 이용자에게 있습니다.
+            </p>
+          </footer>
         </div>
       </main>
     </div>

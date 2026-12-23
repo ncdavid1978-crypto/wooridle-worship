@@ -205,6 +205,9 @@ export default function QuickSheetBatchUploader({
         <span className="batch-dropzone-hint">
           또는 악보 이미지(JPG · PNG)를 이 박스 안으로 끌어다 놓거나 Ctrl+V 하세요
         </span>
+        <span className="batch-dropzone-legal">
+          ※ 정식 구매 또는 CCLI 등 적법한 이용 권한이 있는 악보만 업로드해 주세요.
+        </span>
       </div>
 
       {errorMsg && (

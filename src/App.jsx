@@ -42,6 +42,7 @@ import ViewerPage from './components/ViewerPage'
 import WorshipMusicPlayer from './components/WorshipMusicPlayer'
 import YoutubeReferenceBar from './components/YoutubeReferenceBar'
 
+const LegalNoticeModal = lazy(() => import('./components/LegalNoticeModal'))
 const LiveWorshipModal = lazy(() => import('./components/LiveWorshipModal'))
 const LyricsPptModal = lazy(() => import('./components/LyricsPptModal'))
 const MySongbooksModal = lazy(() => import('./components/MySongbooksModal'))
@@ -302,6 +303,7 @@ export default function App() {
   const [libraryModalOpen, setLibraryModalOpen] = useState(false)
   const [songbookModalOpen, setSongbookModalOpen] = useState(false)
   const [trashModalOpen, setTrashModalOpen] = useState(false)
+  const [legalModalTab, setLegalModalTab] = useState('') // '' | 'copyright' | 'privacy'
   const [lyricsPptModalOpen, setLyricsPptModalOpen] = useState(false)
   const [shareModalOpen, setShareModalOpen] = useState(false)
   const [printModalOpen, setPrintModalOpen] = useState(false)
@@ -2011,6 +2013,7 @@ export default function App() {
         onRefreshTeams={handleRefreshTeams}
         passwordRecoveryMode={passwordRecoveryMode}
         onPasswordRecoveryDone={() => setPasswordRecoveryMode(false)}
+        onOpenLegal={(tab) => setLegalModalTab(tab || 'copyright')}
       />
       <PrintSettingsModal
         isOpen={printModalOpen}
@@ -2066,6 +2069,11 @@ export default function App() {
         onOpenInstallGuide={() => setInstallGuideOpen(true)}
         onOpenRecommended={() => setRecommendedModalOpen(true)}
       />
+      <LegalNoticeModal
+        isOpen={Boolean(legalModalTab)}
+        initialTab={legalModalTab || 'copyright'}
+        onClose={() => setLegalModalTab('')}
+      />
       <PrintDocument conti={activeConti} activeSongId={activeSong?.id} printOptions={printOptions} />
     </Suspense>
   )
@@ -2102,6 +2110,7 @@ export default function App() {
           onOpenSongbooks={() => setSongbookModalOpen(true)}
           trashCount={trashedContis.length}
           onOpenTrash={() => setTrashModalOpen(true)}
+          onOpenLegal={(tab) => setLegalModalTab(tab || 'copyright')}
           onOpenRecommended={() => setRecommendedModalOpen(true)}
           onOpenLiveWorship={() => setLiveWorshipModalOpen(true)}
           onOpenLyricsPpt={() => setLyricsPptModalOpen(true)}
