@@ -23,6 +23,7 @@ import {
   Moon,
   PenTool,
   Printer,
+  Radio,
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
@@ -62,6 +63,7 @@ import {
   saveOfflineSharedConti,
 } from '../utils/offlineCache'
 import { loadPedalPrefs, resolvePageTurnKey, savePedalPrefs } from '../utils/pedalTurner'
+import { createStageSyncRoom, LIVE_STAGE_CUES } from '../utils/liveStageSync'
 import { saveSharedLinkAnnotationsToCloud } from '../utils/storage'
 
 function emptyLayer() {
@@ -490,6 +492,123 @@ export default function ViewerPage({
     return () => window.clearTimeout(t)
   }, [pageTurnToast])
 
+  // Real-time Leader Follow (인도자 따라가기) state & Supabase Broadcast room
+  const [stageSyncRole, setStageSyncRole] = useState('off') // 'off' | 'leader' | 'follow'
+  const [stageSyncPeers, setStageSyncPeers] = useState(1)
+  const [stageMenuOpen, setStageMenuOpen] = useState(false)
+  const [stageCueBanner, setStageCueBanner] = useState(null)
+  const stageRoomRef = useRef(null)
+  const stageClientIdRef = useRef(
+    `dev-${Math.random().toString(36).slice(2, 8)}-${Date.now().toString(36).slice(-4)}`
+  )
+  const latestStageStateRef = useRef({ clampedIdx: 0, songId: '', songTitle: '', leaderName: '' })
+
+  useEffect(() => {
+    latestStageStateRef.current = {
+      clampedIdx,
+      songId: currentSong?.id || '',
+      songTitle: currentSong?.title || '',
+      leaderName: user?.name || activeConti?.leader || '인도자',
+    }
+  }, [clampedIdx, currentSong?.id, currentSong?.title, user?.name, activeConti?.leader])
+
+  useEffect(() => {
+    if (!stageCueBanner) return undefined
+    const t = window.setTimeout(() => setStageCueBanner(null), 5000)
+    return () => window.clearTimeout(t)
+  }, [stageCueBanner])
+
+  useEffect(() => {
+    const roomKey = activeConti?.id || shareId
+    if (!roomKey || stageSyncRole === 'off') {
+      stageRoomRef.current?.dispose()
+      stageRoomRef.current = null
+      return undefined
+    }
+
+    const room = createStageSyncRoom({
+      roomKey,
+      clientId: stageClientIdRef.current,
+      displayName: user?.name || activeConti?.leader || '팀원',
+      role: stageSyncRole,
+      onPeersChange: (count) => setStageSyncPeers(count),
+      onSyncRequest: () => {
+        if (stageSyncRole !== 'leader') return
+        const st = latestStageStateRef.current
+        room.broadcastState({
+          songIndex: st.clampedIdx,
+          songId: st.songId,
+          songTitle: st.songTitle,
+          leaderName: st.leaderName,
+        })
+      },
+      onStateReceived: (payload) => {
+        if (stageSyncRole !== 'follow') return
+        const byId = payload.songId ? songs.findIndex((s) => s.id === payload.songId) : -1
+        const targetIdx =
+          byId >= 0
+            ? byId
+            : typeof payload.songIndex === 'number' && payload.songIndex >= 0 && payload.songIndex < songs.length
+              ? payload.songIndex
+              : -1
+        if (targetIdx >= 0) {
+          setActiveSongIdx(targetIdx)
+          setViewMode('sheet')
+        }
+        if (payload.cue) {
+          setStageCueBanner({
+            cue: payload.cue,
+            leaderName: payload.leaderName || '인도자',
+            ts: Date.now(),
+          })
+        } else if (payload.songTitle) {
+          setPageTurnToast(`인도자 이동 → ${payload.songTitle}`)
+        }
+      },
+    })
+
+    stageRoomRef.current = room
+    if (stageSyncRole === 'leader') {
+      const st = latestStageStateRef.current
+      room.broadcastState({
+        songIndex: st.clampedIdx,
+        songId: st.songId,
+        songTitle: st.songTitle,
+        leaderName: st.leaderName,
+      })
+    } else if (stageSyncRole === 'follow') {
+      room.requestSync()
+    }
+
+    return () => {
+      room.dispose()
+      if (stageRoomRef.current === room) stageRoomRef.current = null
+    }
+  }, [activeConti?.id, activeConti?.leader, shareId, stageSyncRole, user?.name, songs])
+
+  // Broadcast song changes automatically while in Leader mode
+  useEffect(() => {
+    if (stageSyncRole !== 'leader' || !stageRoomRef.current || !currentSong) return
+    stageRoomRef.current.broadcastState({
+      songIndex: clampedIdx,
+      songId: currentSong.id,
+      songTitle: currentSong.title,
+      leaderName: user?.name || activeConti?.leader || '인도자',
+    })
+  }, [stageSyncRole, clampedIdx, currentSong, user?.name, activeConti?.leader])
+
+  const sendStageCue = (cueText) => {
+    if (stageSyncRole !== 'leader' || !stageRoomRef.current) return
+    stageRoomRef.current.broadcastState({
+      songIndex: clampedIdx,
+      songId: currentSong?.id || '',
+      songTitle: currentSong?.title || '',
+      cue: cueText,
+      leaderName: user?.name || activeConti?.leader || '인도자',
+    })
+    setPageTurnToast(`팀원에게 신호 전송: ${cueText}`)
+  }
+
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
@@ -900,6 +1019,68 @@ export default function ViewerPage({
             </span>
           </button>
 
+          <div className="stage-sync-wrap">
+            <button
+              id="btn-viewer-stage-sync"
+              type="button"
+              className={`viewer-toggle-chip ${stageSyncRole === 'leader' ? 'active-amber' : stageSyncRole === 'follow' ? 'on' : ''}`}
+              onClick={() => setStageMenuOpen((v) => !v)}
+              title="인도자가 곡을 넘기면 팀원 화면이 실시간으로 따라갑니다"
+            >
+              <Radio size={14} />
+              <span>
+                {stageSyncRole === 'leader'
+                  ? `송출 중 (${stageSyncPeers})`
+                  : stageSyncRole === 'follow'
+                    ? `따라가기 (${stageSyncPeers})`
+                    : '인도자 동기화'}
+              </span>
+            </button>
+
+            {stageMenuOpen && (
+              <div className="stage-sync-popover" onClick={(e) => e.stopPropagation()}>
+                <div className="stage-sync-pop-title">실시간 예배 동기화</div>
+                <button
+                  type="button"
+                  className={`stage-sync-opt ${stageSyncRole === 'leader' ? 'active' : ''}`}
+                  onClick={() => {
+                    setStageSyncRole('leader')
+                    setStageMenuOpen(false)
+                    setPageTurnToast('인도자 송출 시작 · 곡을 넘기면 팀원 화면도 이동합니다')
+                  }}
+                >
+                  <strong>인도자 송출 (내가 넘기기)</strong>
+                  <span>내가 곡을 넘기면 팀원·방송실 화면이 함께 바뀝니다</span>
+                </button>
+                <button
+                  type="button"
+                  className={`stage-sync-opt ${stageSyncRole === 'follow' ? 'active' : ''}`}
+                  onClick={() => {
+                    setStageSyncRole('follow')
+                    setStageMenuOpen(false)
+                    setPageTurnToast('인도자 따라가기 켜짐 · 자동으로 곡이 넘어갑니다')
+                  }}
+                >
+                  <strong>인도자 따라가기 (팀원)</strong>
+                  <span>인도자가 넘기는 곡과 사인을 실시간으로 따라갑니다</span>
+                </button>
+                {stageSyncRole !== 'off' && (
+                  <button
+                    type="button"
+                    className="stage-sync-opt is-off"
+                    onClick={() => {
+                      setStageSyncRole('off')
+                      setStageMenuOpen(false)
+                      setPageTurnToast('실시간 동기화를 껐습니다')
+                    }}
+                  >
+                    <strong>동기화 끄기 (자유 보기)</strong>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
           <button
             id="btn-viewer-pedal"
             type="button"
@@ -985,6 +1166,29 @@ export default function ViewerPage({
       {pageTurnToast && (
         <div className="viewer-turn-toast no-print" role="status" aria-live="polite">
           {pageTurnToast}
+        </div>
+      )}
+
+      {stageCueBanner && (
+        <div className="stage-cue-banner no-print" role="alert">
+          <Radio size={15} />
+          <strong>{stageCueBanner.cue}</strong>
+          <span>({stageCueBanner.leaderName})</span>
+        </div>
+      )}
+
+      {stageSyncRole === 'leader' && !focusMode && (
+        <div className="stage-leader-cue-bar no-print" role="toolbar" aria-label="팀원에게 실시간 사인 보내기">
+          <span className="stage-cue-label">
+            <Radio size={12} /> 팀원 실시간 사인 ({stageSyncPeers}명 연결)
+          </span>
+          <div className="stage-cue-chips">
+            {LIVE_STAGE_CUES.map((cue) => (
+              <button key={cue} type="button" onClick={() => sendStageCue(cue)}>
+                {cue}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
