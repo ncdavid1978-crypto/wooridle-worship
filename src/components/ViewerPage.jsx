@@ -11,6 +11,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Footprints,
   Home,
   KeyRound,
   LayoutList,
@@ -60,6 +61,7 @@ import {
   loadOfflineSharedConti,
   saveOfflineSharedConti,
 } from '../utils/offlineCache'
+import { loadPedalPrefs, resolvePageTurnKey, savePedalPrefs } from '../utils/pedalTurner'
 import { saveSharedLinkAnnotationsToCloud } from '../utils/storage'
 
 function emptyLayer() {
@@ -460,31 +462,95 @@ export default function ViewerPage({
     }
   }, [])
 
+  const [pedalPrefs, setPedalPrefs] = useState(() => loadPedalPrefs())
+  const [pageTurnToast, setPageTurnToast] = useState('')
+  const lastPedalAtRef = useRef(0)
+
+  const togglePedalEnabled = () => {
+    setPedalPrefs((prev) => {
+      const next = { ...prev, enabled: !prev.enabled }
+      savePedalPrefs(next)
+      setPageTurnToast(next.enabled ? '발판(페이지 터너) 켜짐 · ←/→/PgUp/PgDn/↑/↓' : '발판(페이지 터너) 꺼짐')
+      return next
+    })
+  }
+
+  const togglePedalSwapped = () => {
+    setPedalPrefs((prev) => {
+      const next = { ...prev, swapped: !prev.swapped }
+      savePedalPrefs(next)
+      setPageTurnToast(next.swapped ? '발판 좌/우 방향 반전됨' : '발판 기본 방향으로 복원됨')
+      return next
+    })
+  }
+
+  useEffect(() => {
+    if (!pageTurnToast) return undefined
+    const t = window.setTimeout(() => setPageTurnToast(''), 1600)
+    return () => window.clearTimeout(t)
+  }, [pageTurnToast])
+
   useEffect(() => {
     const onKeyDown = (e) => {
-      const tag = document.activeElement?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return
-      if (e.key === 'ArrowLeft') goPrev()
-      else if (e.key === 'ArrowRight') goNext()
-      else if (e.key === 'Escape') setFocusMode((f) => !f)
+      if (e.key === 'Escape') {
+        const tag = document.activeElement?.tagName
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') setFocusMode((f) => !f)
+        return
+      }
+      if (!pedalPrefs.enabled) return
+      const dir = resolvePageTurnKey(e, {
+        swapped: pedalPrefs.swapped,
+        allowArrowUpDown: viewMode === 'sheet',
+        allowSpace: viewMode === 'sheet',
+      })
+      if (!dir) return
+      e.preventDefault()
+      const now = Date.now()
+      // Debounce noisy mechanical foot-pedal double triggers (180ms)
+      if (now - lastPedalAtRef.current < 180) return
+      lastPedalAtRef.current = now
+      if (dir === 'next') {
+        goNext()
+        if (clampedIdx < songs.length - 1) {
+          setPageTurnToast(`다음 곡 (${clampedIdx + 2}/${songs.length})`)
+        }
+      } else {
+        goPrev()
+        if (clampedIdx > 0) {
+          setPageTurnToast(`이전 곡 (${clampedIdx}/${songs.length})`)
+        }
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [goPrev, goNext])
+  }, [pedalPrefs.enabled, pedalPrefs.swapped, viewMode, goPrev, goNext, clampedIdx, songs.length])
 
   const handleTouchStart = (e) => {
     if (pencilOpen && tool !== 'view') return
-    if (e.touches.length !== 1) return
-    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+    if (pencilShieldRef.current.active) return
+    if (e.touches.length !== 1) {
+      touchStartRef.current = null
+      return
+    }
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+      at: Date.now(),
+    }
   }
 
   const handleTouchEnd = (e) => {
     if (!touchStartRef.current) return
-    const t = e.changedTouches[0]
-    const dx = t.clientX - touchStartRef.current.x
-    const dy = t.clientY - touchStartRef.current.y
+    const start = touchStartRef.current
     touchStartRef.current = null
-    if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+    if (pencilShieldRef.current.active || Date.now() - pencilShieldRef.current.lastUpAt < 350) return
+    const t = e.changedTouches[0]
+    const dx = t.clientX - start.x
+    const dy = t.clientY - start.y
+    const dt = Math.max(1, Date.now() - start.at)
+    const fastSwipe = Math.abs(dx) > 42 && dt < 280
+    const longSwipe = Math.abs(dx) > 60
+    if ((fastSwipe || longSwipe) && Math.abs(dx) > Math.abs(dy) * 1.35) {
       if (dx < 0) goNext()
       else goPrev()
     }
@@ -835,6 +901,21 @@ export default function ViewerPage({
           </button>
 
           <button
+            id="btn-viewer-pedal"
+            type="button"
+            className={`viewer-toggle-chip ${pedalPrefs.enabled ? 'on' : ''}`}
+            onClick={togglePedalEnabled}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              togglePedalSwapped()
+            }}
+            title="블루투스 페이지 터너(발판) 지원: ←/→, ↑/↓, PgUp/PgDn, Space/Enter (길게/우클릭: 좌우 반전)"
+          >
+            <Footprints size={14} />
+            <span>{pedalPrefs.enabled ? (pedalPrefs.swapped ? '발판 ⇄' : '발판 ON') : '발판 OFF'}</span>
+          </button>
+
+          <button
             type="button"
             className={`viewer-toggle-chip ${showLeaderMarks ? 'on' : ''}`}
             onClick={() => setShowLeaderMarks((v) => !v)}
@@ -900,6 +981,12 @@ export default function ViewerPage({
           </button>
         </div>
       </header>
+
+      {pageTurnToast && (
+        <div className="viewer-turn-toast no-print" role="status" aria-live="polite">
+          {pageTurnToast}
+        </div>
+      )}
 
       {/* Subtle corner controls when in pure full-screen sheet mode */}
       {focusMode && viewMode === 'sheet' && (

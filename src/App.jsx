@@ -72,6 +72,7 @@ import {
 } from './utils/authApi'
 import { enterNativeFullscreen, exitNativeFullscreen } from './utils/fullscreen'
 import { cacheContiSheetsOffline } from './utils/offlineCache'
+import { resolvePageTurnKey } from './utils/pedalTurner'
 import { REMASTER_PRESETS } from './utils/sheetRemaster'
 import {
   archiveSongsIntoLibrary,
@@ -1733,9 +1734,14 @@ export default function App() {
         e.preventDefault()
         if (e.shiftKey) handleRedo()
         else handleUndo()
-      } else if (e.key === 'ArrowLeft') {
+        return
+      }
+      const turnDir = resolvePageTurnKey(e, { allowArrowUpDown: false, allowSpace: false })
+      if (turnDir === 'prev') {
+        e.preventDefault()
         goPrevSong()
-      } else if (e.key === 'ArrowRight') {
+      } else if (turnDir === 'next') {
+        e.preventDefault()
         goNextSong()
       }
     }
