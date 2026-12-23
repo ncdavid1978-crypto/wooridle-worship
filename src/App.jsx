@@ -39,6 +39,7 @@ import { PrintDocument, PrintSettingsModal } from './components/PrintView'
 import SheetMusicRenderer from './components/SheetMusicRenderer'
 import SongFormEditor from './components/SongFormEditor'
 import ViewerPage from './components/ViewerPage'
+import WelcomeLandingModal from './components/WelcomeLandingModal'
 import WorshipMusicPlayer from './components/WorshipMusicPlayer'
 import YoutubeReferenceBar from './components/YoutubeReferenceBar'
 
@@ -304,6 +305,25 @@ export default function App() {
   const [songbookModalOpen, setSongbookModalOpen] = useState(false)
   const [trashModalOpen, setTrashModalOpen] = useState(false)
   const [legalModalTab, setLegalModalTab] = useState('') // '' | 'copyright' | 'privacy'
+  const [showWelcome, setShowWelcome] = useState(() => {
+    if (initialUserId || viewerShareId || initialRecommendedDeepLink) return false
+    if (typeof window === 'undefined') return false
+    if ((window.location.hash || '').includes('type=recovery')) return false
+    try {
+      return window.localStorage.getItem('wooridle_welcome_seen_v1') !== '1'
+    } catch {
+      return false
+    }
+  })
+
+  const dismissWelcome = useCallback(() => {
+    setShowWelcome(false)
+    try {
+      window.localStorage.setItem('wooridle_welcome_seen_v1', '1')
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
   const [lyricsPptModalOpen, setLyricsPptModalOpen] = useState(false)
   const [shareModalOpen, setShareModalOpen] = useState(false)
   const [printModalOpen, setPrintModalOpen] = useState(false)
@@ -2073,6 +2093,15 @@ export default function App() {
         isOpen={Boolean(legalModalTab)}
         initialTab={legalModalTab || 'copyright'}
         onClose={() => setLegalModalTab('')}
+      />
+      <WelcomeLandingModal
+        isOpen={showWelcome && !user && !viewerShareId}
+        stageDark={stageDark}
+        onStart={dismissWelcome}
+        onOpenAuth={() => {
+          dismissWelcome()
+          setTeamModalOpen(true)
+        }}
       />
       <PrintDocument conti={activeConti} activeSongId={activeSong?.id} printOptions={printOptions} />
     </Suspense>
