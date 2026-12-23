@@ -1329,19 +1329,24 @@ export default function ViewerPage({
             <SlidersHorizontal size={13} />
             <span>메뉴</span>
           </button>
-          {onBackToEditor && (
+          {(onBackToEditor || onGoHome) && (
             <button
               id="btn-focus-exit-viewer"
               type="button"
               className="focus-corner-btn is-exit"
               onClick={() => {
                 exitNativeFullscreen()
-                onBackToEditor()
+                if (onBackToEditor) {
+                  onBackToEditor()
+                } else {
+                  onGoHome?.()
+                }
               }}
-              title="편집 화면으로 나가기"
-              aria-label="편집 화면으로 나가기"
+              title={onBackToEditor ? '이전 화면으로 돌아가기' : '홈으로 돌아가기'}
+              aria-label={onBackToEditor ? '이전 화면으로 돌아가기' : '홈으로 돌아가기'}
             >
-              <X size={14} />
+              <ArrowLeft size={13} />
+              <span>돌아가기</span>
             </button>
           )}
         </div>

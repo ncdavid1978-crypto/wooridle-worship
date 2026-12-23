@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowLeft,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -9,8 +10,12 @@ import {
   FileText,
   Image as ImageIcon,
   Link2,
+  Maximize2,
   Mic2,
+  Minimize2,
   MonitorPlay,
+  Moon,
+  Sun,
   Type,
 } from 'lucide-react'
 import {
@@ -18,6 +23,7 @@ import {
   createProjectorSender,
   PROJECTOR_THEMES,
 } from '../utils/projectorBus'
+import { enterNativeFullscreen, exitNativeFullscreen } from '../utils/fullscreen'
 import SheetMusicRenderer from './SheetMusicRenderer'
 
 const BROADCAST_LOCAL_LYRICS_KEY = 'wooridle_broadcast_lyrics_v1'
@@ -107,6 +113,9 @@ export default function ViewerRolePanel({
 }) {
   const [fontSize, setFontSize] = useState(24)
   const [showSheetInVocal, setShowSheetInVocal] = useState(false)
+  const [vocalFullscreen, setVocalFullscreen] = useState(false)
+  const [vocalFsControls, setVocalFsControls] = useState(true)
+  const [vocalFsDark, setVocalFsDark] = useState(true)
   const [localLyricsMap, setLocalLyricsMap] = useState(() => readLocalLyricsMap())
   const [editingLyrics, setEditingLyrics] = useState(false)
   const [draftLyrics, setDraftLyrics] = useState('')
@@ -120,6 +129,7 @@ export default function ViewerRolePanel({
 
   const senderRef = useRef(null)
   const projectorWinRef = useRef(null)
+  const vocalTouchStartRef = useRef(null)
 
   const lyricsText = useMemo(
     () => extractSongLyricsText(song, localLyricsMap[song?.id]),
@@ -233,6 +243,47 @@ export default function ViewerRolePanel({
     return () => window.removeEventListener('keydown', onKey)
   }, [roleView, editingLyrics, stepNextSlide, stepPrevSlide])
 
+  const enterVocalFullscreen = useCallback(() => {
+    setShowSheetInVocal(false)
+    setEditingLyrics(false)
+    setVocalFsControls(true)
+    setVocalFullscreen(true)
+    enterNativeFullscreen()
+  }, [])
+
+  const exitVocalFullscreen = useCallback(() => {
+    setVocalFullscreen(false)
+    exitNativeFullscreen()
+  }, [])
+
+  useEffect(() => {
+    if (roleView !== 'vocal' && vocalFullscreen) {
+      setVocalFullscreen(false)
+    }
+  }, [roleView, vocalFullscreen])
+
+  useEffect(() => {
+    if (!vocalFullscreen) return undefined
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        exitVocalFullscreen()
+      } else if (e.key === 'ArrowRight' && songIndex < totalSongs - 1) {
+        e.preventDefault()
+        onNextSong?.()
+      } else if (e.key === 'ArrowLeft' && songIndex > 0) {
+        e.preventDefault()
+        onPrevSong?.()
+      } else if (e.key === '+' || e.key === '=') {
+        setFontSize((s) => Math.min(52, s + 2))
+      } else if (e.key === '-') {
+        setFontSize((s) => Math.max(16, s - 2))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [vocalFullscreen, exitVocalFullscreen, songIndex, totalSongs, onNextSong, onPrevSong])
+
   if (!song) return null
 
   const openProjectorWindow = () => {
@@ -286,6 +337,169 @@ export default function ViewerRolePanel({
 
   // ==================== VOCAL VIEW (가사 + 큰 Key + 송폼) ====================
   if (roleView === 'vocal') {
+    const handleVocalTouchStart = (e) => {
+      e.stopPropagation()
+      if (e.touches.length !== 1) return
+      vocalTouchStartRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+      }
+    }
+
+    const handleVocalTouchEnd = (e) => {
+      e.stopPropagation()
+      const start = vocalTouchStartRef.current
+      vocalTouchStartRef.current = null
+      if (!start || e.changedTouches.length !== 1) return
+      const dx = e.changedTouches[0].clientX - start.x
+      const dy = e.changedTouches[0].clientY - start.y
+      if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+        if (dx < 0 && songIndex < totalSongs - 1) onNextSong?.()
+        else if (dx > 0 && songIndex > 0) onPrevSong?.()
+      }
+    }
+
+    if (vocalFullscreen) {
+      return (
+        <div
+          id="vocal-lyrics-fullscreen"
+          className={`vocal-fs-overlay ${vocalFsDark ? 'is-dark' : 'is-light'} ${vocalFsControls ? 'controls-open' : 'controls-hidden'}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            setVocalFsControls((v) => !v)
+          }}
+          onTouchStart={handleVocalTouchStart}
+          onTouchEnd={handleVocalTouchEnd}
+        >
+          {/* Always-reachable floating back pill so phone/iPad users can exit in 1 tap */}
+          {!vocalFsControls && (
+            <button
+              id="btn-vocal-fs-back-mini"
+              type="button"
+              className="vocal-fs-mini-back"
+              onClick={(e) => {
+                e.stopPropagation()
+                exitVocalFullscreen()
+              }}
+              aria-label="전체화면에서 돌아가기"
+            >
+              <ArrowLeft size={15} />
+              <span>돌아가기</span>
+            </button>
+          )}
+
+          {/* Top floating control bar (toggled by tapping lyrics) */}
+          {vocalFsControls && (
+            <header className="vocal-fs-topbar" onClick={(e) => e.stopPropagation()}>
+              <button
+                id="btn-vocal-fs-back"
+                type="button"
+                className="vocal-fs-back-btn"
+                onClick={exitVocalFullscreen}
+              >
+                <ArrowLeft size={15} />
+                <span>돌아가기</span>
+              </button>
+              <div className="vocal-fs-song-meta">
+                <strong>{song.title}</strong>
+                <span className="vocal-fs-key-pill">Key {song.key || '-'}</span>
+                <span className="vocal-fs-count">
+                  {songIndex + 1}/{totalSongs}
+                </span>
+              </div>
+              <div className="vocal-fs-actions">
+                <button
+                  type="button"
+                  className="vocal-fs-icon-btn"
+                  onClick={() => setFontSize((s) => Math.max(16, s - 2))}
+                  title="글자 작게"
+                >
+                  A-
+                </button>
+                <button
+                  type="button"
+                  className="vocal-fs-icon-btn"
+                  onClick={() => setFontSize((s) => Math.min(52, s + 2))}
+                  title="글자 크게"
+                >
+                  A+
+                </button>
+                <button
+                  type="button"
+                  className="vocal-fs-icon-btn"
+                  onClick={() => setVocalFsDark((d) => !d)}
+                  title={vocalFsDark ? '밝은 배경으로 전환' : '어두운 무대 배경으로 전환'}
+                  aria-label="배경 테마 전환"
+                >
+                  {vocalFsDark ? <Sun size={15} /> : <Moon size={15} />}
+                </button>
+                <button
+                  type="button"
+                  className="vocal-fs-icon-btn"
+                  onClick={exitVocalFullscreen}
+                  title="전체화면 닫기 (ESC)"
+                  aria-label="전체화면 닫기"
+                >
+                  <Minimize2 size={15} />
+                </button>
+              </div>
+            </header>
+          )}
+
+          {/* Pure Centered Scrollable Lyrics Body */}
+          <div className="vocal-fs-body">
+            {lyricsText ? (
+              <div className="vocal-fs-lyrics" style={{ fontSize: `${Math.max(fontSize, 22)}px` }}>
+                {lyricsText}
+              </div>
+            ) : (
+              <div className="vocal-fs-empty" onClick={(e) => e.stopPropagation()}>
+                <p>이 곡에는 아직 텍스트 가사가 없습니다.</p>
+                <div className="role-empty-actions">
+                  <button
+                    type="button"
+                    className="btn-primary-sm"
+                    onClick={() => {
+                      exitVocalFullscreen()
+                      openLyricsEditor()
+                    }}
+                  >
+                    <FileText size={14} /> 가사 입력하기
+                  </button>
+                  <button type="button" className="btn-secondary-sm" onClick={exitVocalFullscreen}>
+                    <ArrowLeft size={14} /> 돌아가기
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Song Nav Bar (toggled by tapping lyrics) */}
+          {vocalFsControls && (
+            <footer className="vocal-fs-bottombar" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                className="vocal-fs-nav-btn"
+                disabled={songIndex <= 0}
+                onClick={onPrevSong}
+              >
+                <ChevronLeft size={16} /> 이전 곡
+              </button>
+              <span className="vocal-fs-hint">화면을 탭하면 가사만 표시 · 좌우 스와이프 곡 이동</span>
+              <button
+                type="button"
+                className="vocal-fs-nav-btn is-primary"
+                disabled={songIndex >= totalSongs - 1}
+                onClick={onNextSong}
+              >
+                다음 곡 <ChevronRight size={16} />
+              </button>
+            </footer>
+          )}
+        </div>
+      )
+    }
+
     return (
       <div className="role-panel role-vocal-panel">
         <div className="role-vocal-header">
@@ -304,6 +518,16 @@ export default function ViewerRolePanel({
 
           <div className="role-vocal-tools">
             <button
+              id="btn-vocal-fullscreen"
+              type="button"
+              className="btn-primary-sm"
+              onClick={enterVocalFullscreen}
+              title="메뉴를 모두 숨기고 가사만 크게 전체화면으로 봅니다"
+            >
+              <Maximize2 size={13} />
+              <span>가사만 전체화면</span>
+            </button>
+            <button
               type="button"
               className="btn-secondary-sm"
               onClick={() => setFontSize((s) => Math.max(16, s - 2))}
@@ -314,7 +538,7 @@ export default function ViewerRolePanel({
             <button
               type="button"
               className="btn-secondary-sm"
-              onClick={() => setFontSize((s) => Math.min(40, s + 2))}
+              onClick={() => setFontSize((s) => Math.min(52, s + 2))}
               title="글자 크게"
             >
               <Type size={13} /> +
