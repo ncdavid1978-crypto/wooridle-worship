@@ -12359,3 +12359,241 @@ html:-webkit-full-screen #root {
   color: inherit;
   font-size: 13px;
 }
+
+/* ===== Live Worship Play All / Shuffle Toolbar ===== */
+.live-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.live-play-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.btn-live-play-all,
+.btn-live-shuffle-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+.btn-live-play-all {
+  background: #0f766e;
+  color: #ffffff;
+}
+.btn-live-shuffle-play {
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+  border-color: rgba(15, 118, 110, 0.28);
+}
+.stage-dark .btn-live-shuffle-play {
+  background: rgba(45, 212, 191, 0.16);
+  color: #5eead4;
+  border-color: rgba(45, 212, 191, 0.3);
+}
+.btn-live-play-all:disabled,
+.btn-live-shuffle-play:disabled { opacity: 0.45; cursor: not-allowed; }
+.live-row-hit {
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ===== Persistent Global Worship Music Player ===== */
+.wmp-dock {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  width: min(680px, calc(100vw - 20px));
+  z-index: 1200;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  overflow: hidden;
+}
+.wmp-audio-engine {
+  position: fixed;
+  width: 2px;
+  height: 2px;
+  left: -9999px;
+  top: -9999px;
+  opacity: 0;
+  pointer-events: none;
+}
+.wmp-video-panel {
+  position: relative;
+  width: 100%;
+  background: #000;
+}
+.wmp-video-panel iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 40vh;
+  border: 0;
+}
+.wmp-video-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.96);
+}
+.wmp-queue-panel {
+  max-height: 260px;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.wmp-queue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  font-size: 13px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.wmp-queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+}
+.wmp-queue-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #e2e8f0;
+  cursor: pointer;
+  text-align: left;
+}
+.wmp-queue-item:hover { background: rgba(255, 255, 255, 0.08); }
+.wmp-queue-item.is-active { background: rgba(20, 184, 166, 0.22); color: #5eead4; }
+.wmp-queue-num { width: 20px; text-align: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+.wmp-queue-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.wmp-queue-copy strong { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wmp-queue-copy em { font-size: 11px; font-style: normal; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wmp-mobile-hint {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  background: rgba(15, 118, 110, 0.28);
+  color: #ccfbf1;
+}
+.wmp-mobile-hint button { background: none; border: none; color: inherit; cursor: pointer; padding: 2px; }
+.wmp-progress-wrap { width: 100%; padding: 0; line-height: 0; }
+.wmp-progress-wrap input[type='range'] {
+  width: 100%;
+  height: 4px;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  outline: none;
+  cursor: pointer;
+  display: block;
+}
+.wmp-progress-wrap input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #2dd4bf;
+}
+.wmp-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+}
+.wmp-track-info {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 160px;
+  cursor: pointer;
+}
+.wmp-thumb { width: 40px; height: 40px; object-fit: cover; border-radius: 8px; flex-shrink: 0; background: #1e293b; }
+.wmp-meta { display: flex; flex-direction: column; min-width: 0; }
+.wmp-meta strong { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #ffffff; }
+.wmp-meta span { font-size: 11px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wmp-controls { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.wmp-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.wmp-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.wmp-icon-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.wmp-icon-btn.is-on { color: #2dd4bf; background: rgba(45, 212, 191, 0.14); }
+.wmp-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: #14b8a6;
+  color: #042f2e;
+  cursor: pointer;
+}
+.wmp-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wmp-chip-btn.is-on { border-color: #2dd4bf; color: #5eead4; background: rgba(45, 212, 191, 0.16); }
+@media (max-width: 640px) {
+  .wmp-dock { width: calc(100vw - 12px); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .wmp-bar { flex-wrap: wrap; gap: 6px; padding: 8px 10px; }
+  .wmp-track-info { flex: 1 1 100%; }
+  .wmp-controls { margin-right: auto; }
+}

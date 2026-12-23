@@ -40,6 +40,7 @@ import PencilToolbar, { WORSHIP_STAMPS } from './components/PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './components/PrintView'
 import LiveWorshipModal from './components/LiveWorshipModal'
 import RecommendedSongsModal from './components/RecommendedSongsModal'
+import WorshipMusicPlayer from './components/WorshipMusicPlayer'
 import SearchAddSongModal from './components/SearchAddSongModal'
 import ShareModal from './components/ShareModal'
 import SharedLibraryModal from './components/SharedLibraryModal'
@@ -261,6 +262,22 @@ export default function App() {
   }, [handleRefreshLiveWorshipUpdates])
 
   const [liveWorshipModalOpen, setLiveWorshipModalOpen] = useState(false)
+  const [musicQueue, setMusicQueue] = useState([])
+  const [musicIndex, setMusicIndex] = useState(-1)
+  const [musicShuffle, setMusicShuffle] = useState(false)
+  const [musicRepeat, setMusicRepeat] = useState('all') // 'all' | 'one' | 'off'
+  const [musicQueueLabel, setMusicQueueLabel] = useState('실시간 찬양')
+
+  const handlePlayMusicQueue = useCallback((queue, startIdx = 0, opts = {}) => {
+    if (!Array.isArray(queue) || queue.length === 0) return
+    setMusicQueue(queue)
+    setMusicIndex(Math.max(0, Math.min(queue.length - 1, startIdx)))
+    if (typeof opts.shuffle === 'boolean') setMusicShuffle(opts.shuffle)
+    if (opts.label) setMusicQueueLabel(opts.label)
+  }, [])
+
+  const activeMusicTrackId =
+    musicIndex >= 0 && musicIndex < musicQueue.length ? musicQueue[musicIndex]?.id || '' : ''
 
   useEffect(() => {
     if (!recommendedModalOpen && !liveWorshipModalOpen) return
@@ -1930,6 +1947,24 @@ export default function App() {
         liveLoading={liveWorshipLoading}
         liveError={liveWorshipError}
         onRefreshLiveUpdates={handleRefreshLiveWorshipUpdates}
+        activeTrackId={activeMusicTrackId}
+        onPlayQueue={handlePlayMusicQueue}
+      />
+      <WorshipMusicPlayer
+        queue={musicQueue}
+        currentIndex={musicIndex}
+        queueLabel={musicQueueLabel}
+        shuffle={musicShuffle}
+        repeat={musicRepeat}
+        onChangeIndex={(idx) => setMusicIndex(idx)}
+        onToggleShuffle={() => setMusicShuffle((s) => !s)}
+        onCycleRepeat={() =>
+          setMusicRepeat((r) => (r === 'all' ? 'one' : r === 'one' ? 'off' : 'all'))
+        }
+        onClose={() => {
+          setMusicQueue([])
+          setMusicIndex(-1)
+        }}
       />
       <ShareModal
         isOpen={shareModalOpen}

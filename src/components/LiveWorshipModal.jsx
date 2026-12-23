@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
   Calendar,
   Check,
@@ -6,10 +6,12 @@ import {
   Eye,
   Flame,
   Headphones,
+  Play,
   Plus,
   Radio,
   RefreshCw,
   Search,
+  Shuffle,
   Trophy,
   X,
 } from 'lucide-react'
@@ -23,7 +25,6 @@ import {
   isWithinRecentDays,
 } from '../utils/worshipUpdates'
 import { buildYoutubeSearchUrl } from '../utils/youtube'
-import YoutubeReferenceBar from './YoutubeReferenceBar'
 
 const CHART_TABS = [
   {
@@ -58,10 +59,11 @@ export default function LiveWorshipModal({
   liveLoading = false,
   liveError = '',
   onRefreshLiveUpdates,
+  activeTrackId = '',
+  onPlayQueue,
 }) {
   const [chartTab, setChartTab] = useState('latest') // 'latest' | 'weekly' | 'monthly'
   const [teamFilter, setTeamFilter] = useState('all')
-  const [playingSong, setPlayingSong] = useState(null)
   const [justAddedId, setJustAddedId] = useState('')
   const [toastMsg, setToastMsg] = useState('')
 
@@ -72,18 +74,12 @@ export default function LiveWorshipModal({
   }, [canAddToActiveConti, activeConti?.id, editableContis])
 
   const [selectedTargetContiId, setSelectedTargetContiId] = useState(defaultTargetId)
-  const wasOpenRef = useRef(false)
-  const playerDockRef = useRef(null)
 
   useEffect(() => {
-    if (isOpen && !wasOpenRef.current) {
+    if (isOpen) {
       setSelectedTargetContiId(defaultTargetId)
       setToastMsg('')
     }
-    if (!isOpen && wasOpenRef.current) {
-      setPlayingSong(null)
-    }
-    wasOpenRef.current = isOpen
   }, [isOpen, defaultTargetId])
 
   const effectiveTargetId = useMemo(() => {
@@ -128,6 +124,8 @@ export default function LiveWorshipModal({
 
   const activeTabMeta = CHART_TABS.find((t) => t.id === chartTab) || CHART_TABS[0]
   const isRankMode = chartTab === 'weekly' || chartTab === 'monthly'
+  const hasLiveData = displayedItems.length > 0
+  const rowsToRender = hasLiveData ? displayedItems : fallbackCuratedShowcase
 
   const showToast = (msg) => {
     setToastMsg(msg)
@@ -136,19 +134,37 @@ export default function LiveWorshipModal({
     }, 2600)
   }
 
-  const handleListenSong = (song) => {
-    if (!song?.title) return
-    const nextYoutubeUrl = song.youtubeUrl || buildYoutubeSearchUrl(song.title, song.teamName || song.artist || '')
-    setPlayingSong({
-      id: song.id,
-      title: song.title,
-      artist: song.teamName || song.artist || '',
-      originalKey: song.key || 'G',
-      youtubeUrl: nextYoutubeUrl,
+  const normalizeForPlayer = (item, idx) => ({
+    id: item.id || `${item.title}-${idx}`,
+    title: item.title,
+    teamName: item.teamName || item.artist || '',
+    artist: item.teamName || item.artist || '',
+    key: item.key || '',
+    videoId: item.videoId || '',
+    youtubeUrl: item.youtubeUrl || buildYoutubeSearchUrl(item.title, item.teamName || item.artist || ''),
+    thumbnailUrl: item.thumbnailUrl || '',
+  })
+
+  const playableQueue = useMemo(
+    () => rowsToRender.map((item, idx) => normalizeForPlayer(item, idx)),
+    [rowsToRender]
+  )
+
+  const handlePlayAll = (shuffleMode = false) => {
+    if (!playableQueue.length || !onPlayQueue) return
+    const startIdx = shuffleMode ? Math.floor(Math.random() * playableQueue.length) : 0
+    onPlayQueue(playableQueue, startIdx, {
+      shuffle: shuffleMode,
+      label: activeTabMeta.label,
     })
-    window.setTimeout(() => {
-      playerDockRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    }, 60)
+  }
+
+  const handlePlaySingle = (idx) => {
+    if (!playableQueue.length || !onPlayQueue) return
+    onPlayQueue(playableQueue, idx, {
+      shuffle: false,
+      label: activeTabMeta.label,
+    })
   }
 
   const handleAddToConti = (item) => {
@@ -163,9 +179,6 @@ export default function LiveWorshipModal({
   }
 
   if (!isOpen) return null
-
-  const hasLiveData = displayedItems.length > 0
-  const rowsToRender = hasLiveData ? displayedItems : fallbackCuratedShowcase
 
   return (
     <div
@@ -187,7 +200,7 @@ export default function LiveWorshipModal({
               {recentNewCount > 0 && <em className="rec-tab-new-pill">NEW {recentNewCount}</em>}
             </div>
             <p className="modal-subtitle">
-              인기 예배팀 공식 유튜브 찬양 신곡과 주간·월간 베스트를 나누어 듣고 콘티에 바로 담아보세요.
+              창을 닫아도 앱 자체 플레이어로 계속 재생됩니다. 전체 재생·랜덤 재생·잠금화면 컨트롤을 지원합니다.
             </p>
           </div>
           <div className="rec-header-actions">
@@ -210,18 +223,6 @@ export default function LiveWorshipModal({
         </header>
 
         <div className="modal-body rec-modal-body">
-          {/* Inline YouTube Audio / Video Player Dock */}
-          {playingSong && (
-            <div ref={playerDockRef} className="rec-player-dock">
-              <YoutubeReferenceBar
-                song={playingSong}
-                autoOpen
-                defaultMode="audio"
-                onClose={() => setPlayingSong(null)}
-              />
-            </div>
-          )}
-
           {toastMsg && (
             <div className="rec-inline-toast" role="status">
               <Check size={14} />
@@ -257,24 +258,49 @@ export default function LiveWorshipModal({
             })}
           </div>
 
-          {/* Target Conti Bar (when editable) */}
-          {editableContis.length > 0 && onAddSongsToTargetConti && (
-            <div className="rec-target-bar">
-              <label htmlFor="live-target-conti-select">담을 콘티:</label>
-              <select
-                id="live-target-conti-select"
-                value={effectiveTargetId}
-                onChange={(e) => setSelectedTargetContiId(e.target.value)}
+          {/* Play All / Shuffle Play + Target Conti Bar */}
+          <div className="live-toolbar-row">
+            <div className="live-play-actions">
+              <button
+                id="btn-live-play-all"
+                type="button"
+                className="btn-live-play-all"
+                onClick={() => handlePlayAll(false)}
+                disabled={playableQueue.length === 0}
               >
-                {editableContis.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title || c.date || '콘티'} ({c.songs?.length || 0}곡)
-                  </option>
-                ))}
-                <option value="__NEW__">+ 새 콘티로 만들기</option>
-              </select>
+                <Play size={14} />
+                <span>전체 재생 ({playableQueue.length})</span>
+              </button>
+              <button
+                id="btn-live-shuffle-play"
+                type="button"
+                className="btn-live-shuffle-play"
+                onClick={() => handlePlayAll(true)}
+                disabled={playableQueue.length === 0}
+              >
+                <Shuffle size={14} />
+                <span>랜덤 재생</span>
+              </button>
             </div>
-          )}
+
+            {editableContis.length > 0 && onAddSongsToTargetConti && (
+              <div className="rec-target-bar">
+                <label htmlFor="live-target-conti-select">담을 콘티:</label>
+                <select
+                  id="live-target-conti-select"
+                  value={effectiveTargetId}
+                  onChange={(e) => setSelectedTargetContiId(e.target.value)}
+                >
+                  {editableContis.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title || c.date || '콘티'} ({c.songs?.length || 0}곡)
+                    </option>
+                  ))}
+                  <option value="__NEW__">+ 새 콘티로 만들기</option>
+                </select>
+              </div>
+            )}
+          </div>
 
           {/* Status Banner */}
           <div className="rec-live-status-banner">
@@ -324,7 +350,7 @@ export default function LiveWorshipModal({
           {liveError && !hasLiveData && (
             <div className="rec-live-fallback-note" role="status">
               <span>
-                실시간 피드 안내: {liveError} 아래의 엄선된 인기 예배팀 찬양을 바로 재생하고 콘티에 담을 수 있습니다.
+                실시간 피드 안내: {liveError} 아래의 엄선된 인기 예배팀 찬양을 앱 자체 플레이어로 바로 재생할 수 있습니다.
               </span>
             </div>
           )}
@@ -332,7 +358,8 @@ export default function LiveWorshipModal({
           {/* Song List */}
           <ul className="rec-title-only-list live-chart-list">
             {rowsToRender.map((item, idx) => {
-              const isPlaying = playingSong?.id === item.id
+              const playerItem = playableQueue[idx]
+              const isPlaying = Boolean(activeTrackId && playerItem?.id === activeTrackId)
               const isAdded = justAddedId === item.id
               const viewLabel = formatViewCountLabel(item.viewCount)
               const dateLabel = formatPublishDateLabel(item.publishedAt)
@@ -340,10 +367,15 @@ export default function LiveWorshipModal({
               const ytUrl = item.youtubeUrl || buildYoutubeSearchUrl(item.title, item.teamName || item.artist || '')
               return (
                 <li
-                  key={item.id || `${item.title}-${idx}`}
+                  key={playerItem?.id || `${item.title}-${idx}`}
                   className={`rec-title-only-row ${isPlaying ? 'is-playing' : ''}`}
                 >
-                  <div className="rec-title-row-main">
+                  <button
+                    type="button"
+                    className="rec-title-row-main live-row-hit"
+                    onClick={() => handlePlaySingle(idx)}
+                    title="앱 자체 플레이어로 바로 재생"
+                  >
                     {isRankMode && hasLiveData && (
                       <span className={`live-rank-badge ${idx < 3 ? `is-top-${idx + 1}` : ''}`}>
                         {idx + 1}
@@ -368,13 +400,13 @@ export default function LiveWorshipModal({
                         )}
                       </div>
                     </div>
-                  </div>
+                  </button>
                   <div className="rec-title-row-actions">
                     <button
                       type="button"
                       className={`btn-rec-listen ${isPlaying ? 'is-active' : ''}`}
-                      onClick={() => handleListenSong(item)}
-                      title="앱 안에서 노래만 듣기 / 영상 보기 선택 재생"
+                      onClick={() => handlePlaySingle(idx)}
+                      title="앱 자체 플레이어로 재생"
                     >
                       <Headphones size={13} />
                       <span>{isPlaying ? '재생 중' : '듣기'}</span>
@@ -384,7 +416,7 @@ export default function LiveWorshipModal({
                       target="_blank"
                       rel="noopener noreferrer"
                       className="btn-rec-action-ghost"
-                      title="유튜브에서 열기"
+                      title="유튜브에서 열기 (선택)"
                     >
                       <ExternalLink size={13} />
                     </a>
