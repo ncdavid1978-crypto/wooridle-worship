@@ -4,7 +4,7 @@ import { FileCheck2, Mail, Scale, Shield, X } from 'lucide-react'
 export const LEGAL_OPERATOR_NAME =
   (import.meta.env.VITE_OPERATOR_NAME || '').trim() || '워십북 (Worship-Book) 운영팀'
 export const LEGAL_CONTACT_EMAIL =
-  (import.meta.env.VITE_CONTACT_EMAIL || '').trim() || 'worshipbook.contact@gmail.com'
+  (import.meta.env.VITE_CONTACT_EMAIL || '').trim() || 'ncdavid1978@gmail.com'
 const EFFECTIVE_DATE = '2026년 12월 23일'
 
 export default function LegalNoticeModal({ isOpen, initialTab = 'copyright', onClose }) {
