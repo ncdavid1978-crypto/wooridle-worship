@@ -96,6 +96,7 @@ body,
   background: var(--bg-desk);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 button,

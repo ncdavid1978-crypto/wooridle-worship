@@ -16,7 +16,7 @@ function contiApiPlugin() {
 }
 
 export default defineConfig({
-  base: './',
+  base: '/',
   plugins: [react(), contiApiPlugin()],
   optimizeDeps: {
     include: ['pptxgenjs'],

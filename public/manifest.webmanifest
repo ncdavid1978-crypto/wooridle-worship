@@ -1,10 +1,10 @@
 {
-  "id": "./",
+  "id": "/",
   "name": "워십북 · Worship-Book",
   "short_name": "워십북",
   "description": "모든 찬양팀을 위한 예배 콘티 · A4 악보 · 추천 선곡집 · 애플 펜슬 필기 · 가사 PPT 웹앱",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "display_override": ["fullscreen", "standalone"],
   "background_color": "#efece6",
@@ -12,13 +12,13 @@
   "orientation": "any",
   "icons": [
     {
-      "src": "./icon-192.png",
+      "src": "/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icon-512.png",
+      "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
