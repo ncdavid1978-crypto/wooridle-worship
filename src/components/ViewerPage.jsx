@@ -18,9 +18,12 @@ import {
   Loader2,
   Lock,
   Maximize2,
+  Mic2,
   Minimize2,
   Monitor,
+  MonitorPlay,
   Moon,
+  Music,
   PenTool,
   Printer,
   Radio,
@@ -40,6 +43,7 @@ import AnnotationCanvas, { eraseNearNormalizedPoint } from './AnnotationCanvas'
 import PencilToolbar, { WORSHIP_STAMPS } from './PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './PrintView'
 import SheetMusicRenderer from './SheetMusicRenderer'
+import ViewerRolePanel from './ViewerRolePanel'
 import YoutubeReferenceBar from './YoutubeReferenceBar'
 import {
   fetchViewerShare,
@@ -90,6 +94,24 @@ export default function ViewerPage({
 
   // Viewer Presentation State — starts in pure full-screen sheet mode (menus hidden)
   const [viewMode, setViewMode] = useState('sheet') // 'sheet' | 'overview'
+  const [roleView, setRoleView] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('wooridle_viewer_role_v1')
+      return saved === 'vocal' || saved === 'broadcast' ? saved : 'session'
+    } catch {
+      return 'session'
+    }
+  }) // 'session' | 'vocal' | 'broadcast'
+  const changeRoleView = (nextRole) => {
+    setRoleView(nextRole)
+    setViewMode('sheet')
+    if (nextRole !== 'session') setFocusMode(false)
+    try {
+      window.localStorage.setItem('wooridle_viewer_role_v1', nextRole)
+    } catch {
+      // ignore storage errors
+    }
+  }
   const [deviceView, setDeviceView] = useState('auto') // 'auto' | 'ipad' | 'spread' | 'mobile'
   const [activeSongIdx, setActiveSongIdx] = useState(() => Math.max(0, Number(initialSongIndex) || 0))
   const [zoom, setZoom] = useState(1)
@@ -676,10 +698,11 @@ export default function ViewerPage({
   }
 
   const handleSheetDeskClick = (e) => {
+    if (roleView !== 'session') return
     if (pencilOpen && tool !== 'view') return
     if (
       e.target.closest(
-        'button, select, input, textarea, a, .viewer-song-strip, .pencil-dock-wrapper, .ios-pwa-fullscreen-tip'
+        'button, select, input, textarea, a, .viewer-song-strip, .pencil-dock-wrapper, .ios-pwa-fullscreen-tip, .role-panel'
       )
     ) {
       return
@@ -944,6 +967,41 @@ export default function ViewerPage({
           </div>
 
           {viewMode === 'sheet' && (
+            <div className="viewport-switcher viewer-role-switcher" role="group" aria-label="역할별 뷰 모드">
+              <button
+                id="btn-role-session"
+                type="button"
+                className={`vp-btn ${roleView === 'session' ? 'active' : ''}`}
+                onClick={() => changeRoleView('session')}
+                title="세션(연주자) 모드: A4 악보 + 코드 + 펜슬 필기"
+              >
+                <Music size={14} />
+                <span>세션</span>
+              </button>
+              <button
+                id="btn-role-vocal"
+                type="button"
+                className={`vp-btn ${roleView === 'vocal' ? 'active' : ''}`}
+                onClick={() => changeRoleView('vocal')}
+                title="보컬 모드: 큰 가사 + Key + BPM + 송폼"
+              >
+                <Mic2 size={14} />
+                <span>보컬</span>
+              </button>
+              <button
+                id="btn-role-broadcast"
+                type="button"
+                className={`vp-btn ${roleView === 'broadcast' ? 'active' : ''}`}
+                onClick={() => changeRoleView('broadcast')}
+                title="방송실 모드: 16:9 자막 슬라이드 송출 + 블랙화면"
+              >
+                <MonitorPlay size={14} />
+                <span>방송실</span>
+              </button>
+            </div>
+          )}
+
+          {viewMode === 'sheet' && roleView === 'session' && (
             <div className="viewport-switcher viewer-device-switcher" role="group" aria-label="기기별 화면 확인">
               <button
                 type="button"
@@ -1401,7 +1459,22 @@ export default function ViewerPage({
             </div>
           )}
 
-          {/* Crisp A4 Sheet Stand */}
+          {/* Role-Specific View (Vocal / Broadcast) OR Crisp A4 Sheet Stand (Session) */}
+          {roleView !== 'session' ? (
+            <div className="stage-scroll-area role-stage-scroll">
+              <ViewerRolePanel
+                roleView={roleView}
+                song={currentSong}
+                nextSong={nextSong}
+                songIndex={clampedIdx}
+                totalSongs={songs.length}
+                contiTitle={activeConti.title}
+                contiDate={activeConti.date}
+                onPrevSong={goPrev}
+                onNextSong={goNext}
+              />
+            </div>
+          ) : (
           <div className={`stage-scroll-area frame-${deviceView}`}>
             {currentSong && (
               <div
@@ -1530,9 +1603,10 @@ export default function ViewerPage({
               </div>
             )}
           </div>
+          )}
 
           {/* Pencil Toolbar: Choose Team Shared vs Personal Only on every note */}
-          {pencilOpen && currentSong && (
+          {roleView === 'session' && pencilOpen && currentSong && (
             <PencilToolbar
               tool={tool}
               setTool={setTool}
