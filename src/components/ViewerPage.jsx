@@ -12,7 +12,6 @@ import {
   Eye,
   EyeOff,
   Footprints,
-  Guitar,
   Home,
   KeyRound,
   LayoutList,
@@ -44,7 +43,6 @@ import AnnotationCanvas, { eraseNearNormalizedPoint } from './AnnotationCanvas'
 import PencilToolbar, { WORSHIP_STAMPS } from './PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './PrintView'
 import SheetMusicRenderer from './SheetMusicRenderer'
-import GuitarTunerBar from './GuitarTunerBar'
 import ViewerRolePanel from './ViewerRolePanel'
 import YoutubeReferenceBar from './YoutubeReferenceBar'
 import {
@@ -120,7 +118,6 @@ export default function ViewerPage({
   const [stageDark, setStageDark] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const [youtubeOpen, setYoutubeOpen] = useState(false)
-  const [tunerOpen, setTunerOpen] = useState(false)
   const [nativeFullscreen, setNativeFullscreen] = useState(() => isNativeFullscreenActive())
   const [showIosPwaTip, setShowIosPwaTip] = useState(false)
   const canUseNativeFullscreen = isNativeFullscreenSupported()
@@ -1098,17 +1095,6 @@ export default function ViewerPage({
           </button>
 
           <button
-            id="btn-viewer-tuner"
-            type="button"
-            className={`viewer-toggle-chip ${tunerOpen ? 'active-amber' : ''}`}
-            onClick={() => setTunerOpen((v) => !v)}
-            title="마이크 자동 감지 & 6현 기준음 기타 튜너"
-          >
-            <Guitar size={14} />
-            <span>기타 튜너</span>
-          </button>
-
-          <button
             id="btn-viewer-pedal"
             type="button"
             className={`viewer-toggle-chip ${pedalPrefs.enabled ? 'on' : ''}`}
@@ -1264,11 +1250,6 @@ export default function ViewerPage({
           <span>({stageCueBanner.leaderName})</span>
         </div>
       )}
-
-      <GuitarTunerBar
-        isOpen={tunerOpen && !focusMode}
-        onClose={() => setTunerOpen(false)}
-      />
 
       {stageSyncRole === 'leader' && !focusMode && (
         <div className="stage-leader-cue-bar no-print" role="toolbar" aria-label="팀원에게 실시간 사인 보내기">

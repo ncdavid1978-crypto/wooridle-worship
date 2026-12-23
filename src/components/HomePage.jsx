@@ -13,6 +13,7 @@ import {
   Download,
   Eye,
   FolderHeart,
+  Guitar,
   HelpCircle,
   Lock,
   LogIn,
@@ -34,6 +35,7 @@ import {
 } from 'lucide-react'
 import { isSupabaseConfigured } from '../utils/authApi'
 import { getContiStageMeta } from '../utils/storage'
+import GuitarTunerBar from './GuitarTunerBar'
 import { InstallAppBanner } from './InstallAppGuide'
 
 const ROSTER_ROLES = [
@@ -98,6 +100,16 @@ export default function HomePage({
   const [appShareCopied, setAppShareCopied] = useState(false)
   const [contiQuery, setContiQuery] = useState('')
   const [openRosterId, setOpenRosterId] = useState('')
+  const [tunerOpen, setTunerOpen] = useState(false)
+
+  useEffect(() => {
+    if (!tunerOpen) return undefined
+    const onKey = (e) => {
+      if (e.key === 'Escape') setTunerOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [tunerOpen])
   const [rosterDraft, setRosterDraft] = useState({})
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine !== false
@@ -917,6 +929,17 @@ export default function HomePage({
               ) : null}
 
               <button
+                id="btn-home-tuner"
+                type="button"
+                className="btn-secondary home-quick-btn"
+                onClick={() => setTunerOpen(true)}
+                title="마이크 자동 음정 감지 & 6현 기준음 기타 튜너 열기"
+              >
+                <Guitar size={15} />
+                <span>기타 튜너</span>
+              </button>
+
+              <button
                 id="btn-home-share-app"
                 type="button"
                 className="btn-secondary home-quick-btn"
@@ -970,6 +993,20 @@ export default function HomePage({
           </footer>
         </div>
       </main>
+
+      {tunerOpen && (
+        <div
+          className="home-tuner-backdrop no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="기타 튜너"
+          onClick={() => setTunerOpen(false)}
+        >
+          <div className="home-tuner-modal" onClick={(e) => e.stopPropagation()}>
+            <GuitarTunerBar isOpen={tunerOpen} onClose={() => setTunerOpen(false)} />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
