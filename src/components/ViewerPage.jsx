@@ -118,7 +118,7 @@ export default function ViewerPage({
   const [activeSongIdx, setActiveSongIdx] = useState(() => Math.max(0, Number(initialSongIndex) || 0))
   const [zoom, setZoom] = useState(1)
   const [stageDark, setStageDark] = useState(false)
-  const [focusMode, setFocusMode] = useState(true)
+  const [focusMode, setFocusMode] = useState(false)
   const [youtubeOpen, setYoutubeOpen] = useState(false)
   const [stageToolsOpen, setStageToolsOpen] = useState(false)
   const [nativeFullscreen, setNativeFullscreen] = useState(() => isNativeFullscreenActive())
@@ -943,9 +943,9 @@ export default function ViewerPage({
           </div>
         </div>
 
-        {/* Center Switch: Conti Overview vs Sheet Stand + Device Preview */}
+        {/* Center Switch: Conti Overview vs Sheet Stand + Role View + Device Preview */}
         <div className="viewer-center-controls">
-          <div className="viewport-switcher">
+          <div className="viewer-mode-switcher" role="group" aria-label="표지/악보 전환">
             <button
               id="viewer-tab-overview"
               type="button"
@@ -956,7 +956,7 @@ export default function ViewerPage({
               }}
             >
               <LayoutList size={15} />
-              <span>콘티 표지</span>
+              <span>표지</span>
             </button>
             <button
               id="viewer-tab-sheet"
@@ -965,12 +965,12 @@ export default function ViewerPage({
               onClick={() => setViewMode('sheet')}
             >
               <BookOpen size={15} />
-              <span>악보 보기</span>
+              <span>악보</span>
             </button>
           </div>
 
           {viewMode === 'sheet' && (
-            <div className="viewport-switcher viewer-role-switcher" role="group" aria-label="역할별 뷰 모드">
+            <div className="viewer-role-switcher" role="group" aria-label="역할별 뷰 모드">
               <button
                 id="btn-role-session"
                 type="button"
@@ -1046,7 +1046,7 @@ export default function ViewerPage({
           )}
         </div>
 
-        {/* Right Controls: Offline Ready, Leader Marks, Personal Pencil, Dark Stage, A4 Print */}
+        {/* Right Controls: Offline Ready, Leader Sync, Stage Tools, Pedal, Marks, Pencil, Dark Stage, A4 Print */}
         <div className="viewer-top-right">
           <button
             id="btn-viewer-offline-save"
@@ -1075,72 +1075,27 @@ export default function ViewerPage({
                 : offlineState.saving
                   ? '저장 중...'
                   : offlineState.ready
-                    ? '오프라인 준비 ✓'
+                    ? '오프라인 ✓'
                     : '오프라인 저장'}
             </span>
           </button>
 
-          <div className="stage-sync-wrap">
-            <button
-              id="btn-viewer-stage-sync"
-              type="button"
-              className={`viewer-toggle-chip ${stageSyncRole === 'leader' ? 'active-amber' : stageSyncRole === 'follow' ? 'on' : ''}`}
-              onClick={() => setStageMenuOpen((v) => !v)}
-              title="인도자가 곡을 넘기면 팀원 화면이 실시간으로 따라갑니다"
-            >
-              <Radio size={14} />
-              <span>
-                {stageSyncRole === 'leader'
-                  ? `송출 중 (${stageSyncPeers})`
-                  : stageSyncRole === 'follow'
-                    ? `따라가기 (${stageSyncPeers})`
-                    : '인도자 동기화'}
-              </span>
-            </button>
-
-            {stageMenuOpen && (
-              <div className="stage-sync-popover" onClick={(e) => e.stopPropagation()}>
-                <div className="stage-sync-pop-title">실시간 예배 동기화</div>
-                <button
-                  type="button"
-                  className={`stage-sync-opt ${stageSyncRole === 'leader' ? 'active' : ''}`}
-                  onClick={() => {
-                    setStageSyncRole('leader')
-                    setStageMenuOpen(false)
-                    setPageTurnToast('인도자 송출 시작 · 곡을 넘기면 팀원 화면도 이동합니다')
-                  }}
-                >
-                  <strong>인도자 송출 (내가 넘기기)</strong>
-                  <span>내가 곡을 넘기면 팀원·방송실 화면이 함께 바뀝니다</span>
-                </button>
-                <button
-                  type="button"
-                  className={`stage-sync-opt ${stageSyncRole === 'follow' ? 'active' : ''}`}
-                  onClick={() => {
-                    setStageSyncRole('follow')
-                    setStageMenuOpen(false)
-                    setPageTurnToast('인도자 따라가기 켜짐 · 자동으로 곡이 넘어갑니다')
-                  }}
-                >
-                  <strong>인도자 따라가기 (팀원)</strong>
-                  <span>인도자가 넘기는 곡과 사인을 실시간으로 따라갑니다</span>
-                </button>
-                {stageSyncRole !== 'off' && (
-                  <button
-                    type="button"
-                    className="stage-sync-opt is-off"
-                    onClick={() => {
-                      setStageSyncRole('off')
-                      setStageMenuOpen(false)
-                      setPageTurnToast('실시간 동기화를 껐습니다')
-                    }}
-                  >
-                    <strong>동기화 끄기 (자유 보기)</strong>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+          <button
+            id="btn-viewer-stage-sync"
+            type="button"
+            className={`viewer-toggle-chip ${stageSyncRole === 'leader' ? 'active-amber' : stageSyncRole === 'follow' ? 'on' : ''}`}
+            onClick={() => setStageMenuOpen((v) => !v)}
+            title="인도자가 곡을 넘기면 팀원 화면이 실시간으로 따라갑니다"
+          >
+            <Radio size={14} />
+            <span>
+              {stageSyncRole === 'leader'
+                ? `송출 중 (${stageSyncPeers})`
+                : stageSyncRole === 'follow'
+                  ? `따라가기 (${stageSyncPeers})`
+                  : '인도자 동기화'}
+            </span>
+          </button>
 
           <button
             id="btn-viewer-stage-tools"
@@ -1234,6 +1189,67 @@ export default function ViewerPage({
           </button>
         </div>
       </header>
+
+      {stageMenuOpen && (
+        <div
+          className="stage-sync-backdrop no-print"
+          onClick={() => setStageMenuOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="실시간 예배 동기화 선택"
+        >
+          <div className="stage-sync-popover" onClick={(e) => e.stopPropagation()}>
+            <div className="stage-sync-pop-head">
+              <span className="stage-sync-pop-title">실시간 예배 동기화</span>
+              <button
+                type="button"
+                className="icon-btn-subtle"
+                onClick={() => setStageMenuOpen(false)}
+                aria-label="닫기"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <button
+              type="button"
+              className={`stage-sync-opt ${stageSyncRole === 'leader' ? 'active' : ''}`}
+              onClick={() => {
+                setStageSyncRole('leader')
+                setStageMenuOpen(false)
+                setPageTurnToast('인도자 송출 시작 · 곡을 넘기면 팀원 화면도 이동합니다')
+              }}
+            >
+              <strong>인도자 송출 (내가 넘기기)</strong>
+              <span>내가 곡을 넘기면 팀원·방송실 화면이 함께 바뀝니다</span>
+            </button>
+            <button
+              type="button"
+              className={`stage-sync-opt ${stageSyncRole === 'follow' ? 'active' : ''}`}
+              onClick={() => {
+                setStageSyncRole('follow')
+                setStageMenuOpen(false)
+                setPageTurnToast('인도자 따라가기 켜짐 · 자동으로 곡이 넘어갑니다')
+              }}
+            >
+              <strong>인도자 따라가기 (팀원)</strong>
+              <span>인도자가 넘기는 곡과 사인을 실시간으로 따라갑니다</span>
+            </button>
+            {stageSyncRole !== 'off' && (
+              <button
+                type="button"
+                className="stage-sync-opt is-off"
+                onClick={() => {
+                  setStageSyncRole('off')
+                  setStageMenuOpen(false)
+                  setPageTurnToast('실시간 동기화를 껐습니다')
+                }}
+              >
+                <strong>동기화 끄기 (자유 보기)</strong>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {pageTurnToast && (
         <div className="viewer-turn-toast no-print" role="status" aria-live="polite">
