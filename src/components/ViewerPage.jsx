@@ -1273,6 +1273,25 @@ export default function ViewerPage({
       {/* Subtle corner controls when in pure full-screen sheet mode */}
       {focusMode && viewMode === 'sheet' && (
         <div className="focus-floating-controls no-print" role="group" aria-label="전체화면 제어">
+          <button
+            id="btn-focus-role-cycle"
+            type="button"
+            className="focus-corner-btn"
+            onClick={() => {
+              const next = roleView === 'session' ? 'vocal' : roleView === 'vocal' ? 'broadcast' : 'session'
+              changeRoleView(next)
+            }}
+            title="역할별 뷰 전환 (세션 → 보컬 → 방송실)"
+          >
+            {roleView === 'vocal' ? (
+              <Mic2 size={13} />
+            ) : roleView === 'broadcast' ? (
+              <MonitorPlay size={13} />
+            ) : (
+              <Music size={13} />
+            )}
+            <span>{roleView === 'vocal' ? '보컬' : roleView === 'broadcast' ? '방송실' : '세션'}</span>
+          </button>
           {canUseNativeFullscreen && !nativeFullscreen && !runningStandalone && (
             <button
               id="btn-focus-enter-os-fs"

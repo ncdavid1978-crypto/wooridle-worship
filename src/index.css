@@ -4174,7 +4174,37 @@ html:-webkit-full-screen #root {
 }
 
 @media (max-width: 767px) {
-  .viewer-top-right .viewer-toggle-chip:not(#btn-viewer-hide-menu),
+  .viewer-topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .viewer-top-left {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .viewer-center-controls,
+  .viewer-top-right {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .viewer-center-controls::-webkit-scrollbar,
+  .viewer-top-right::-webkit-scrollbar {
+    display: none;
+  }
+
+  .viewer-top-right .viewer-toggle-chip,
+  .viewer-center-controls .vp-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
   #btn-viewer-print {
     display: none;
   }
