@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Activity,
   ArrowLeft,
   BookOpen,
   Calendar,
@@ -13,6 +12,7 @@ import {
   Eye,
   EyeOff,
   Footprints,
+  Guitar,
   Home,
   KeyRound,
   LayoutList,
@@ -44,7 +44,7 @@ import AnnotationCanvas, { eraseNearNormalizedPoint } from './AnnotationCanvas'
 import PencilToolbar, { WORSHIP_STAMPS } from './PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './PrintView'
 import SheetMusicRenderer from './SheetMusicRenderer'
-import StageToolsBar from './StageToolsBar'
+import GuitarTunerBar from './GuitarTunerBar'
 import ViewerRolePanel from './ViewerRolePanel'
 import YoutubeReferenceBar from './YoutubeReferenceBar'
 import {
@@ -120,7 +120,7 @@ export default function ViewerPage({
   const [stageDark, setStageDark] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const [youtubeOpen, setYoutubeOpen] = useState(false)
-  const [stageToolsOpen, setStageToolsOpen] = useState(false)
+  const [tunerOpen, setTunerOpen] = useState(false)
   const [nativeFullscreen, setNativeFullscreen] = useState(() => isNativeFullscreenActive())
   const [showIosPwaTip, setShowIosPwaTip] = useState(false)
   const canUseNativeFullscreen = isNativeFullscreenSupported()
@@ -1098,14 +1098,14 @@ export default function ViewerPage({
           </button>
 
           <button
-            id="btn-viewer-stage-tools"
+            id="btn-viewer-tuner"
             type="button"
-            className={`viewer-toggle-chip ${stageToolsOpen ? 'active-amber' : ''}`}
-            onClick={() => setStageToolsOpen((v) => !v)}
-            title="비주얼 메트로놈 · 탭 템포 · 12키 워십 패드 · 기타 카포 계산기"
+            className={`viewer-toggle-chip ${tunerOpen ? 'active-amber' : ''}`}
+            onClick={() => setTunerOpen((v) => !v)}
+            title="마이크 자동 감지 & 6현 기준음 기타 튜너"
           >
-            <Activity size={14} />
-            <span>패드·박자·카포</span>
+            <Guitar size={14} />
+            <span>기타 튜너</span>
           </button>
 
           <button
@@ -1265,10 +1265,9 @@ export default function ViewerPage({
         </div>
       )}
 
-      <StageToolsBar
-        song={currentSong}
-        isOpen={stageToolsOpen && !focusMode}
-        onClose={() => setStageToolsOpen(false)}
+      <GuitarTunerBar
+        isOpen={tunerOpen && !focusMode}
+        onClose={() => setTunerOpen(false)}
       />
 
       {stageSyncRole === 'leader' && !focusMode && (
