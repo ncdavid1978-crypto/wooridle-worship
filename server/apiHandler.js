@@ -1892,6 +1892,8 @@ function parseYoutubeAtomFeed(xml = '', team) {
         block.match(/<link[^>]+href=["']([^"']+)["']/i) ||
         [])[1]?.trim() || ''
     const rawDesc = (block.match(/<media:description>([\s\S]*?)<\/media:description>/) || [])[1] || ''
+    const rawViews = (block.match(/<media:statistics[^>]+views=["'](\d+)["']/i) || [])[1] || '0'
+    const viewCount = Number.parseInt(rawViews, 10) || 0
     if (!videoId || !rawTitle) continue
 
     const title = decodeXmlEntities(rawTitle)
@@ -1908,13 +1910,14 @@ function parseYoutubeAtomFeed(xml = '', team) {
       videoId,
       title,
       key: detectedKey || '',
+      viewCount,
       publishedAt: published,
       publishedDate: published ? published.slice(0, 10) : '',
       youtubeUrl: `https://youtu.be/${videoId}`,
       thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
       isLiveUpdate: true,
     })
-    if (entries.length >= 10) break
+    if (entries.length >= 15) break
   }
   return entries
 }
@@ -1995,12 +1998,36 @@ async function fetchLiveWorshipUpdates({ forceRefresh = false, teamFilter = '' }
 
   allItems.sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')))
 
+  const dayMs = 24 * 60 * 60 * 1000
+  const byViewsDesc = (a, b) =>
+    (Number(b.viewCount) || 0) - (Number(a.viewCount) || 0) ||
+    String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''))
+
+  const withinDays = (days) =>
+    allItems.filter((item) => {
+      const ts = Date.parse(item.publishedAt || '')
+      return Number.isFinite(ts) && now - ts >= -dayMs && now - ts <= days * dayMs
+    })
+
+  const weeklyPool = withinDays(7)
+  const monthlyPool = withinDays(30)
+  const weeklyBest = (weeklyPool.length >= 3 ? weeklyPool : withinDays(14).length >= 3 ? withinDays(14) : allItems)
+    .slice()
+    .sort(byViewsDesc)
+    .slice(0, 30)
+  const monthlyBest = (monthlyPool.length >= 3 ? monthlyPool : allItems)
+    .slice()
+    .sort(byViewsDesc)
+    .slice(0, 30)
+
   const payload = {
     updatedAt: new Date().toISOString(),
     teamCount: teams.filter((t) => t.items.length > 0).length,
     totalCount: allItems.length,
     byTeam: Object.fromEntries(teams.map((t) => [t.teamId, t.items])),
     latestSongs: allItems.slice(0, 60),
+    weeklyBest,
+    monthlyBest,
   }
 
   if (!teamFilter && allItems.length > 0) {

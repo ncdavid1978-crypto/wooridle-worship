@@ -38,6 +38,7 @@ import MobileBottomNav from './components/MobileBottomNav'
 import MySongbooksModal from './components/MySongbooksModal'
 import PencilToolbar, { WORSHIP_STAMPS } from './components/PencilToolbar'
 import { PrintDocument, PrintSettingsModal } from './components/PrintView'
+import LiveWorshipModal from './components/LiveWorshipModal'
 import RecommendedSongsModal from './components/RecommendedSongsModal'
 import SearchAddSongModal from './components/SearchAddSongModal'
 import ShareModal from './components/ShareModal'
@@ -259,11 +260,13 @@ export default function App() {
     handleRefreshLiveWorshipUpdates(false)
   }, [handleRefreshLiveWorshipUpdates])
 
+  const [liveWorshipModalOpen, setLiveWorshipModalOpen] = useState(false)
+
   useEffect(() => {
-    if (!recommendedModalOpen) return
+    if (!recommendedModalOpen && !liveWorshipModalOpen) return
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return
     handleRefreshLiveWorshipUpdates(false)
-  }, [recommendedModalOpen, handleRefreshLiveWorshipUpdates])
+  }, [recommendedModalOpen, liveWorshipModalOpen, handleRefreshLiveWorshipUpdates])
 
   const recentNewReleaseCount = useMemo(
     () => countRecentLiveReleases(liveWorshipUpdates, 14),
@@ -1915,6 +1918,19 @@ export default function App() {
         liveError={liveWorshipError}
         onRefreshLiveUpdates={handleRefreshLiveWorshipUpdates}
       />
+      <LiveWorshipModal
+        isOpen={liveWorshipModalOpen}
+        onClose={() => setLiveWorshipModalOpen(false)}
+        editableContis={contis.filter((c) => isContiOwner(c))}
+        activeConti={activeConti}
+        canAddToActiveConti={canEditActiveConti}
+        onAddSongsToTargetConti={handleAddSongsToTargetConti}
+        onSearchSheetForSong={handleSearchSheetFromRecommended}
+        liveUpdates={liveWorshipUpdates}
+        liveLoading={liveWorshipLoading}
+        liveError={liveWorshipError}
+        onRefreshLiveUpdates={handleRefreshLiveWorshipUpdates}
+      />
       <ShareModal
         isOpen={shareModalOpen}
         onClose={() => setShareModalOpen(false)}
@@ -2030,6 +2046,7 @@ export default function App() {
           trashCount={trashedContis.length}
           onOpenTrash={() => setTrashModalOpen(true)}
           onOpenRecommended={() => setRecommendedModalOpen(true)}
+          onOpenLiveWorship={() => setLiveWorshipModalOpen(true)}
           onOpenLyricsPpt={() => setLyricsPptModalOpen(true)}
           onOpenShare={() => setShareModalOpen(true)}
           onOpenPrint={() => setPrintModalOpen(true)}

@@ -2,9 +2,54 @@
 import { buildApiUrl } from './supabaseClient'
 import { isValidLiveWorshipSong } from './worshipVideoFilter'
 
-const LEGACY_CACHE_KEYS = ['wooridle_worship_updates_cache_v1', 'wooridle_worship_updates_cache_v2']
-const WORSHIP_UPDATES_CACHE_KEY = 'wooridle_worship_updates_cache_v3'
+const LEGACY_CACHE_KEYS = [
+  'wooridle_worship_updates_cache_v1',
+  'wooridle_worship_updates_cache_v2',
+  'wooridle_worship_updates_cache_v3',
+]
+const WORSHIP_UPDATES_CACHE_KEY = 'wooridle_worship_updates_cache_v4'
 export const WORSHIP_UPDATES_TTL_MS = 15 * 60 * 1000 // 15 minutes
+
+export function buildWorshipChartLists(items = []) {
+  const list = Array.isArray(items) ? items : []
+  const now = Date.now()
+  const dayMs = 24 * 60 * 60 * 1000
+  const byViewsDesc = (a, b) =>
+    (Number(b?.viewCount) || 0) - (Number(a?.viewCount) || 0) ||
+    String(b?.publishedAt || '').localeCompare(String(a?.publishedAt || ''))
+
+  const withinDays = (days) =>
+    list.filter((item) => {
+      const ts = Date.parse(item?.publishedAt || '')
+      return Number.isFinite(ts) && now - ts >= -dayMs && now - ts <= days * dayMs
+    })
+
+  const latestSongs = list
+    .slice()
+    .sort((a, b) => String(b?.publishedAt || '').localeCompare(String(a?.publishedAt || '')))
+  const weeklyPool = withinDays(7)
+  const monthlyPool = withinDays(30)
+  const weeklyBest = (weeklyPool.length >= 3 ? weeklyPool : withinDays(14).length >= 3 ? withinDays(14) : latestSongs)
+    .slice()
+    .sort(byViewsDesc)
+    .slice(0, 30)
+  const monthlyBest = (monthlyPool.length >= 3 ? monthlyPool : latestSongs)
+    .slice()
+    .sort(byViewsDesc)
+    .slice(0, 30)
+
+  return { latestSongs, weeklyBest, monthlyBest }
+}
+
+export function formatViewCountLabel(viewCount = 0) {
+  const n = Number(viewCount) || 0
+  if (n <= 0) return ''
+  if (n >= 10000) {
+    const man = n / 10000
+    return `${man >= 10 ? Math.round(man) : man.toFixed(1)}만회`
+  }
+  return `${n.toLocaleString('ko-KR')}회`
+}
 
 export function sanitizeWorshipUpdatesPayload(payload) {
   if (!payload || typeof payload !== 'object' || !Array.isArray(payload.latestSongs)) {
@@ -28,10 +73,20 @@ export function sanitizeWorshipUpdatesPayload(payload) {
     byTeam[teamId] = Array.isArray(list) ? list.filter(keepItem) : []
   }
 
+  const derived = buildWorshipChartLists(latestSongs)
+  const weeklyBest = Array.isArray(payload.weeklyBest)
+    ? payload.weeklyBest.filter(keepItem)
+    : derived.weeklyBest
+  const monthlyBest = Array.isArray(payload.monthlyBest)
+    ? payload.monthlyBest.filter(keepItem)
+    : derived.monthlyBest
+
   return {
     ...payload,
     byTeam,
     latestSongs,
+    weeklyBest,
+    monthlyBest,
     totalCount: latestSongs.length,
   }
 }

@@ -93,7 +93,10 @@ export default function RecommendedSongsModal({
   liveError = '',
   onRefreshLiveUpdates,
 }) {
-  const [activeTab, setActiveTab] = useState(() => initialDeepLink?.tab || 'teams') // 'teams' | 'index' | 'latest' | 'songs' | 'sets'
+  const [activeTab, setActiveTab] = useState(() => {
+    const t = initialDeepLink?.tab
+    return t && t !== 'latest' ? t : 'teams'
+  }) // 'teams' | 'index' | 'songs' | 'sets'
   const [selectedTeamId, setSelectedTeamId] = useState(
     () =>
       (initialDeepLink?.team &&
@@ -722,7 +725,7 @@ export default function RecommendedSongsModal({
               </h2>
             </div>
             <p className="modal-subtitle">
-              인기 예배팀 대표 찬양 바로 듣기, 가나다·코드별 전체 곡목록만 보기, 실시간 최신 신곡까지 한곳에서 선곡하세요.
+              인기 예배팀 대표 찬양 바로 듣기, 가나다·코드별 전체 곡목록만 보기, 테마별 추천 콘티까지 한곳에서 선곡하세요.
             </p>
           </div>
           <div className="library-header-actions">
@@ -898,18 +901,6 @@ export default function RecommendedSongsModal({
             >
               <List size={14} />
               <span>곡목록만 보기 ({fullSongIndex.length}곡)</span>
-            </button>
-            <button
-              id="tab-rec-latest"
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'latest'}
-              className={`rec-mode-tab ${activeTab === 'latest' ? 'active' : ''}`}
-              onClick={() => setActiveTab('latest')}
-            >
-              <Radio size={14} />
-              <span>실시간 최신 신곡</span>
-              {recentNewCount > 0 && <em className="rec-tab-new-pill">NEW {recentNewCount}</em>}
             </button>
             <button
               id="tab-rec-songs"
@@ -1276,91 +1267,7 @@ export default function RecommendedSongsModal({
           )}
 
           {/* ============================================================
-              TAB 3: LIVE AUTO-UPDATING NEW RELEASES FEED
-              ============================================================ */}
-          {activeTab === 'latest' && (
-            <div className="rec-latest-panel">
-              <div className="rec-live-status-banner">
-                <div className="rec-live-status-left">
-                  <span className="rec-live-dot-badge">
-                    <Radio size={13} />
-                    <span>자동 업데이트</span>
-                  </span>
-                  <div>
-                    <strong>10개 인기 예배팀 공식 유튜브 최신 신곡 피드</strong>
-                    <p>
-                      쇼츠·팟캐스트·설교·공지·예배 풀영상은 자동 제외되고 찬양 제목이 있는 신곡만 업데이트됩니다.
-                      {liveUpdates?.updatedAt
-                        ? ` (최근 동기화: ${formatLastSyncedTime(liveUpdates.updatedAt)} · ${liveUpdates.totalCount || 0}곡)`
-                        : ''}
-                    </p>
-                  </div>
-                </div>
-                {onRefreshLiveUpdates && (
-                  <button
-                    id="btn-rec-refresh-live"
-                    type="button"
-                    className="rec-refresh-btn is-primary"
-                    disabled={liveLoading}
-                    onClick={() => onRefreshLiveUpdates(true)}
-                  >
-                    <RefreshCw size={13} className={liveLoading ? 'spin-icon' : ''} />
-                    <span>{liveLoading ? '불러오는 중...' : '지금 업데이트 확인'}</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Filter by team inside Latest Feed */}
-              <div className="rec-theme-ribbon" role="group" aria-label="최신곡 팀 필터">
-                <button
-                  type="button"
-                  className={`rec-theme-chip ${latestTeamFilter === 'all' ? 'active' : ''}`}
-                  onClick={() => setLatestTeamFilter('all')}
-                >
-                  전체 10팀
-                </button>
-                {POPULAR_WORSHIP_TEAMS.map((team) => (
-                  <button
-                    key={team.id}
-                    type="button"
-                    className={`rec-theme-chip ${latestTeamFilter === team.id ? 'active' : ''}`}
-                    onClick={() => setLatestTeamFilter(team.id)}
-                  >
-                    {team.name}
-                  </button>
-                ))}
-              </div>
-
-              {liveError && latestFeedItems.length === 0 && (
-                <div className="rec-live-fallback-note" role="status">
-                  <span>
-                    실시간 피드 안내: {liveError} 아래의 엄선된 인기 예배팀 찬양은 지금 바로 재생하고 콘티에 담을 수 있습니다.
-                  </span>
-                </div>
-              )}
-
-              {latestFeedItems.length > 0 ? (
-                <ul className="rec-title-only-list">
-                  {latestFeedItems.map((item) =>
-                    renderTitleOnlySongRow(item, {
-                      showTeamTag: true,
-                      showDate: true,
-                      showNewBadge: true,
-                    })
-                  )}
-                </ul>
-              ) : (
-                <ul className="rec-title-only-list">
-                  {fallbackCuratedShowcase.map((item) =>
-                    renderTitleOnlySongRow(item, { showTeamTag: true })
-                  )}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {/* ============================================================
-              TAB 4: CODE / LYRICS THEME DIRECTORY (101 SONGS)
+              TAB 3: CODE / LYRICS THEME DIRECTORY (101 SONGS)
               ============================================================ */}
           {activeTab === 'songs' && (
             <>
