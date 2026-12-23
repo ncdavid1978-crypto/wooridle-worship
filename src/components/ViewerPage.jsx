@@ -641,7 +641,7 @@ export default function ViewerPage({
         if (tag !== 'INPUT' && tag !== 'TEXTAREA') setFocusMode((f) => !f)
         return
       }
-      if (!pedalPrefs.enabled) return
+      if (!pedalPrefs.enabled || roleView === 'broadcast') return
       const dir = resolvePageTurnKey(e, {
         swapped: pedalPrefs.swapped,
         allowArrowUpDown: viewMode === 'sheet',
@@ -667,7 +667,7 @@ export default function ViewerPage({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [pedalPrefs.enabled, pedalPrefs.swapped, viewMode, goPrev, goNext, clampedIdx, songs.length])
+  }, [pedalPrefs.enabled, pedalPrefs.swapped, roleView, viewMode, goPrev, goNext, clampedIdx, songs.length])
 
   const handleTouchStart = (e) => {
     if (pencilOpen && tool !== 'view') return
@@ -1520,6 +1520,7 @@ export default function ViewerPage({
             <div className="stage-scroll-area role-stage-scroll">
               <ViewerRolePanel
                 roleView={roleView}
+                contiId={activeConti.id || shareId || 'default'}
                 song={currentSong}
                 nextSong={nextSong}
                 songIndex={clampedIdx}

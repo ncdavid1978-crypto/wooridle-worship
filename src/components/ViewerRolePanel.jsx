@@ -1,17 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Copy,
-  Check,
+  ExternalLink,
   EyeOff,
   FileText,
   Image as ImageIcon,
-  Maximize2,
+  Link2,
   Mic2,
   MonitorPlay,
   Type,
 } from 'lucide-react'
+import {
+  buildProjectorUrl,
+  createProjectorSender,
+  PROJECTOR_THEMES,
+} from '../utils/projectorBus'
 import SheetMusicRenderer from './SheetMusicRenderer'
 
 const BROADCAST_LOCAL_LYRICS_KEY = 'wooridle_broadcast_lyrics_v1'
@@ -89,6 +95,7 @@ function splitToBroadcastSlides(rawText = '') {
 
 export default function ViewerRolePanel({
   roleView, // 'vocal' | 'broadcast'
+  contiId = 'default',
   song,
   nextSong,
   songIndex,
@@ -105,37 +112,154 @@ export default function ViewerRolePanel({
   const [draftLyrics, setDraftLyrics] = useState('')
   const [slideIdx, setSlideIdx] = useState(0)
   const [blackout, setBlackout] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [showTitleCard, setShowTitleCard] = useState(false)
+  const [projTheme, setProjTheme] = useState('black') // 'black' | 'worship-dark' | 'lower-third' | 'chroma'
+  const [projFontScale, setProjFontScale] = useState(1)
+  const [projectorLinked, setProjectorLinked] = useState(false)
+  const [copiedType, setCopiedType] = useState('')
+
+  const senderRef = useRef(null)
+  const projectorWinRef = useRef(null)
 
   const lyricsText = useMemo(
     () => extractSongLyricsText(song, localLyricsMap[song?.id]),
     [song, localLyricsMap]
   )
   const slides = useMemo(() => splitToBroadcastSlides(lyricsText), [lyricsText])
+  const activeSlide = slides[slideIdx] || ''
 
-  // Reset slide index when active song changes (e.g. from Leader Follow)
+  const currentProjectionPayload = useMemo(
+    () => ({
+      songTitle: song?.title || '',
+      contiTitle: contiTitle || '',
+      slideText: activeSlide,
+      slideIndex: slideIdx,
+      totalSlides: slides.length,
+      blackout,
+      showTitleCard,
+      theme: projTheme,
+      fontScale: projFontScale,
+    }),
+    [song?.title, contiTitle, activeSlide, slideIdx, slides.length, blackout, showTitleCard, projTheme, projFontScale]
+  )
+  const latestPayloadRef = useRef(currentProjectionPayload)
+  useEffect(() => {
+    latestPayloadRef.current = currentProjectionPayload
+  }, [currentProjectionPayload])
+
+  // Reset slide index when active song changes (e.g. from Leader Follow or song nav)
   useEffect(() => {
     setSlideIdx(0)
     setBlackout(false)
+    setShowTitleCard(false)
     setEditingLyrics(false)
   }, [song?.id])
 
-  // Keyboard shortcuts for broadcast slide switching (ArrowUp/Down, B for blackout)
+  // Broadcast live state to dual-monitor / OBS projector window
+  useEffect(() => {
+    if (roleView !== 'broadcast') {
+      senderRef.current?.dispose()
+      senderRef.current = null
+      return undefined
+    }
+    const sender = createProjectorSender(contiId || 'default')
+    sender.onPingRequest(() => {
+      setProjectorLinked(true)
+      sender.publish(latestPayloadRef.current)
+    })
+    senderRef.current = sender
+    sender.publish(latestPayloadRef.current)
+    return () => {
+      sender.dispose()
+      if (senderRef.current === sender) senderRef.current = null
+    }
+  }, [roleView, contiId])
+
+  useEffect(() => {
+    if (roleView !== 'broadcast' || !senderRef.current) return
+    senderRef.current.publish(currentProjectionPayload)
+  }, [roleView, currentProjectionPayload])
+
+  const stepNextSlide = useCallback(() => {
+    if (blackout || showTitleCard) {
+      setBlackout(false)
+      setShowTitleCard(false)
+      return
+    }
+    if (slideIdx < slides.length - 1) {
+      setSlideIdx((i) => i + 1)
+    } else if (songIndex < totalSongs - 1) {
+      onNextSong?.()
+    }
+  }, [blackout, showTitleCard, slideIdx, slides.length, songIndex, totalSongs, onNextSong])
+
+  const stepPrevSlide = useCallback(() => {
+    if (blackout || showTitleCard) {
+      setBlackout(false)
+      setShowTitleCard(false)
+      return
+    }
+    if (slideIdx > 0) {
+      setSlideIdx((i) => i - 1)
+    } else if (songIndex > 0) {
+      onPrevSong?.()
+    }
+  }, [blackout, showTitleCard, slideIdx, songIndex, onPrevSong])
+
+  // Keyboard shortcuts for broadcast desk: Arrows/Space step slides, B=Blackout, T=Title Card
   useEffect(() => {
     if (roleView !== 'broadcast' || editingLyrics) return undefined
     const onKey = (e) => {
       const tag = document.activeElement?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return
-      if (e.key.toLowerCase() === 'b') {
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      const lower = e.key.toLowerCase()
+      if (lower === 'b') {
         e.preventDefault()
         setBlackout((v) => !v)
+      } else if (lower === 't') {
+        e.preventDefault()
+        setBlackout(false)
+        setShowTitleCard((v) => !v)
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ') {
+        if (e.key === ' ' && (tag === 'BUTTON' || tag === 'A')) return
+        e.preventDefault()
+        stepNextSlide()
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        stepPrevSlide()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [roleView, editingLyrics])
+  }, [roleView, editingLyrics, stepNextSlide, stepPrevSlide])
 
   if (!song) return null
+
+  const openProjectorWindow = () => {
+    const url = buildProjectorUrl(contiId || 'default')
+    senderRef.current?.publish(latestPayloadRef.current)
+    const win = window.open(
+      url,
+      'worshipbook-projector',
+      'popup=yes,width=1280,height=720,menubar=no,toolbar=no,location=no,status=no'
+    )
+    if (win) {
+      projectorWinRef.current = win
+      setProjectorLinked(true)
+      win.focus?.()
+    }
+  }
+
+  const copyProjectorLink = async () => {
+    const url = buildProjectorUrl(contiId || 'default')
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedType('projector-url')
+      window.setTimeout(() => setCopiedType(''), 2000)
+    } catch {
+      // ignore
+    }
+  }
 
   const openLyricsEditor = () => {
     setDraftLyrics(lyricsText)
@@ -153,10 +277,10 @@ export default function ViewerRolePanel({
     if (!lyricsText) return
     try {
       await navigator.clipboard.writeText(`${song.title}\n\n${lyricsText}`)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1800)
+      setCopiedType('lyrics')
+      window.setTimeout(() => setCopiedType(''), 1800)
     } catch {
-      // ignore clipboard error
+      // ignore
     }
   }
 
@@ -283,80 +407,129 @@ export default function ViewerRolePanel({
     )
   }
 
-  // ==================== BROADCAST VIEW (방송실 자막 송출) ====================
-  const activeSlide = slides[slideIdx] || ''
-
+  // ==================== BROADCAST VIEW (듀얼 모니터 프로젝터 & OBS 실시간 송출) ====================
   return (
     <div className="role-panel role-broadcast-panel">
       <div className="role-broadcast-topbar">
         <div className="role-broadcast-title">
           <span className="role-badge is-broadcast">
-            <MonitorPlay size={13} /> 방송실 자막 · {songIndex + 1}/{totalSongs}
+            <MonitorPlay size={13} /> 방송실 송출 · {songIndex + 1}/{totalSongs}
           </span>
           <strong>
             {song.title} [{song.key || '-'}]
           </strong>
+          {projectorLinked && <span className="broadcast-live-dot">● 송출 연결됨</span>}
         </div>
         <div className="role-broadcast-tools">
           <button
+            id="btn-open-projector"
             type="button"
-            className={`btn-secondary-sm ${blackout ? 'is-blackout' : ''}`}
-            onClick={() => setBlackout((b) => !b)}
-            title="단축키 B: 프로젝터 블랙 화면"
+            className="btn-primary-sm"
+            onClick={openProjectorWindow}
+            title="프로젝터(보조 모니터)용 송출 전용 새 창 열기"
           >
-            <EyeOff size={13} />
-            <span>{blackout ? '화면 복귀 (B)' : '블랙 화면 (B)'}</span>
+            <ExternalLink size={14} />
+            <span>송출 창 열기 (프로젝터)</span>
           </button>
-          <button type="button" className="btn-secondary-sm" onClick={openLyricsEditor}>
-            <FileText size={13} />
-            <span>가사 편집</span>
-          </button>
-          {lyricsText && (
-            <button type="button" className="btn-secondary-sm" onClick={handleCopyLyrics}>
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copied ? '복사됨' : '가사 복사'}</span>
-            </button>
-          )}
           <button
+            id="btn-copy-projector-url"
             type="button"
             className="btn-secondary-sm"
-            onClick={() => {
-              const el = document.getElementById('broadcast-live-screen')
-              if (el?.requestFullscreen) el.requestFullscreen().catch(() => {})
-            }}
-            title="자막 화면만 전체화면 송출"
+            onClick={copyProjectorLink}
+            title="보조 PC 또는 OBS 브라우저 소스에 붙여넣을 송출 주소 복사"
           >
-            <Maximize2 size={13} />
-            <span>송출 전체화면</span>
+            {copiedType === 'projector-url' ? <Check size={13} /> : <Link2 size={13} />}
+            <span>{copiedType === 'projector-url' ? '주소 복사됨 ✓' : 'OBS·보조PC 링크'}</span>
           </button>
         </div>
       </div>
 
-      {/* Live 16:9 Stage Projection Preview */}
+      {/* Broadcast Control Strip: Blackout / Title / Theme / Size / Edit */}
+      <div className="broadcast-control-strip">
+        <button
+          type="button"
+          className={`btn-secondary-sm ${blackout ? 'is-blackout' : ''}`}
+          onClick={() => setBlackout((b) => !b)}
+          title="단축키 B: 프로젝터 블랙 화면"
+        >
+          <EyeOff size={13} />
+          <span>{blackout ? '화면 복귀 (B)' : '블랙 화면 (B)'}</span>
+        </button>
+        <button
+          type="button"
+          className={`btn-secondary-sm ${showTitleCard && !blackout ? 'is-active-role' : ''}`}
+          onClick={() => {
+            setBlackout(false)
+            setShowTitleCard((t) => !t)
+          }}
+          title="단축키 T: 곡 제목 화면만 송출"
+        >
+          <span>곡 제목 (T)</span>
+        </button>
+        <select
+          className="broadcast-theme-select"
+          value={projTheme}
+          onChange={(e) => setProjTheme(e.target.value)}
+          aria-label="송출 배경 테마"
+        >
+          {PROJECTOR_THEMES.map((t) => (
+            <option key={t.id} value={t.id}>
+              배경: {t.label}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="btn-secondary-sm"
+          onClick={() => setProjFontScale((s) => Math.max(0.75, Number((s - 0.1).toFixed(2))))}
+          title="송출 자막 작게"
+        >
+          <Type size={12} /> -
+        </button>
+        <button
+          type="button"
+          className="btn-secondary-sm"
+          onClick={() => setProjFontScale((s) => Math.min(1.4, Number((s + 0.1).toFixed(2))))}
+          title="송출 자막 크게"
+        >
+          <Type size={12} /> +
+        </button>
+        <button type="button" className="btn-secondary-sm" onClick={openLyricsEditor}>
+          <FileText size={13} />
+          <span>가사 편집</span>
+        </button>
+        {lyricsText && (
+          <button type="button" className="btn-secondary-sm" onClick={handleCopyLyrics}>
+            {copiedType === 'lyrics' ? <Check size={13} /> : <Copy size={13} />}
+            <span>{copiedType === 'lyrics' ? '복사됨' : '가사 복사'}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Live 16:9 Stage Projection Monitor Preview */}
       <div
         id="broadcast-live-screen"
-        className={`broadcast-screen ${blackout ? 'is-blackout' : ''}`}
-        onClick={() => {
-          if (blackout) {
-            setBlackout(false)
-            return
-          }
-          if (slideIdx < slides.length - 1) setSlideIdx((i) => i + 1)
-          else if (songIndex < totalSongs - 1) onNextSong?.()
-        }}
-        title="클릭하면 다음 자막 슬라이드로 넘어갑니다"
+        className={`broadcast-screen theme-${blackout ? 'black' : projTheme}`}
+        onClick={stepNextSlide}
+        title="클릭하거나 키보드 ←/→/Space로 다음 자막 슬라이드를 송출합니다"
       >
         {blackout ? (
-          <span className="broadcast-blackout-hint">BLACKOUT (클릭 또는 B키로 복귀)</span>
-        ) : activeSlide ? (
-          <div className="broadcast-slide-text">{activeSlide}</div>
-        ) : (
+          <span className="broadcast-blackout-hint">BLACKOUT · 송출 화면 검정 (B키로 복귀)</span>
+        ) : showTitleCard || (!activeSlide && song.title) ? (
           <div className="broadcast-slide-title-card">
             <span className="broadcast-eyebrow">{contiTitle}</span>
             <strong>{song.title}</strong>
           </div>
+        ) : (
+          <div className="broadcast-slide-text" style={{ fontSize: `calc(clamp(20px, 3vw, 38px) * ${projFontScale})` }}>
+            {activeSlide}
+          </div>
         )}
       </div>
+
+      <p className="broadcast-guide-hint">
+        💡 <strong>송출 창 열기</strong>를 눌러 프로젝터(보조 모니터)로 옮긴 뒤 <strong>더블클릭</strong>하면 전체화면 송출됩니다. 키보드 <code>←</code>/<code>→</code>/<code>Space</code>로 슬라이드 이동, <code>B</code> 블랙 화면, <code>T</code> 곡 제목.
+      </p>
 
       {editingLyrics ? (
         <div className="role-lyrics-editor">
@@ -381,9 +554,10 @@ export default function ViewerRolePanel({
             <button
               key={idx}
               type="button"
-              className={`broadcast-slide-card ${idx === slideIdx && !blackout ? 'active' : ''}`}
+              className={`broadcast-slide-card ${idx === slideIdx && !blackout && !showTitleCard ? 'active' : ''}`}
               onClick={() => {
                 setBlackout(false)
+                setShowTitleCard(false)
                 setSlideIdx(idx)
               }}
             >

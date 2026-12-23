@@ -2,8 +2,14 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
+import ProjectorOutputPage from './components/ProjectorOutputPage.jsx'
 
-if (typeof window !== 'undefined') {
+const urlParams =
+  typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+const isProjectorMode = urlParams?.get('projector') === '1'
+const projectorRoom = urlParams?.get('room') || 'default'
+
+if (typeof window !== 'undefined' && !isProjectorMode) {
   window.__wooridleDeferredInstallPrompt = null
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault()
@@ -20,6 +26,6 @@ if (typeof window !== 'undefined') {
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    {isProjectorMode ? <ProjectorOutputPage roomKey={projectorRoom} /> : <App />}
   </StrictMode>
 )
