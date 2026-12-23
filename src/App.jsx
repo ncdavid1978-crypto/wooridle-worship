@@ -309,7 +309,7 @@ export default function App() {
   const [trashModalOpen, setTrashModalOpen] = useState(false)
   const [legalModalTab, setLegalModalTab] = useState('') // '' | 'copyright' | 'privacy'
   const [showWelcome, setShowWelcome] = useState(() => {
-    if (initialUserId || viewerShareId || initialRecommendedDeepLink) return false
+    if (initialUserId || viewerShareId || recommendedDeepLink || sharedLibraryId) return false
     if (typeof window === 'undefined') return false
     if ((window.location.hash || '').includes('type=recovery')) return false
     try {
