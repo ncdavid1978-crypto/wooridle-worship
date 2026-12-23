@@ -71,6 +71,7 @@ import {
   writeCachedAuth,
 } from './utils/authApi'
 import { enterNativeFullscreen, exitNativeFullscreen } from './utils/fullscreen'
+import { cacheContiSheetsOffline } from './utils/offlineCache'
 import { REMASTER_PRESETS } from './utils/sheetRemaster'
 import {
   archiveSongsIntoLibrary,
@@ -816,6 +817,12 @@ export default function App() {
     () => contis.find((c) => c.id === activeContiId) || contis[0],
     [contis, activeContiId]
   )
+
+  useEffect(() => {
+    if (!activeConti?.songs?.length) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    cacheContiSheetsOffline(activeConti).catch(() => {})
+  }, [activeConti])
 
   const activeSongIndex = useMemo(() => {
     if (!activeConti?.songs?.length) return -1

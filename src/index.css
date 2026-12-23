@@ -12597,3 +12597,23 @@ html:-webkit-full-screen #root {
   .wmp-track-info { flex: 1 1 100%; }
   .wmp-controls { margin-right: auto; }
 }
+
+/* ===== Offline Mode Banner ===== */
+.offline-mode-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: rgba(180, 83, 9, 0.12);
+  border: 1px solid rgba(180, 83, 9, 0.28);
+  color: #92400e;
+  font-size: 13px;
+  font-weight: 600;
+}
+.stage-dark .offline-mode-banner {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.34);
+  color: #fde68a;
+}

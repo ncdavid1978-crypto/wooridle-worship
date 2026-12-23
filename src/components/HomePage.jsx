@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Bell,
   BookMarked,
@@ -6,6 +6,7 @@ import {
   Check,
   ChevronRight,
   Cloud,
+  CloudOff,
   Download,
   Eye,
   FolderHeart,
@@ -76,6 +77,20 @@ export default function HomePage({
   onSelectContiAndOpen,
 }) {
   const [appShareCopied, setAppShareCopied] = useState(false)
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false
+  )
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true)
+    const onOffline = () => setIsOnline(false)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+    }
+  }, [])
 
   const handleShareApp = async () => {
     const shareUrl =
@@ -328,7 +343,16 @@ export default function HomePage({
       {/* Main Scrollable App Entry Hub */}
       <main className="home-main no-print">
         <div className="home-container">
-          {syncStatus === 'error' && syncError && (
+          {!isOnline && (
+            <div id="home-offline-banner" className="offline-mode-banner" role="status">
+              <CloudOff size={15} />
+              <span>
+                오프라인 모드 — 인터넷이 끊겨도 이 기기에 저장된 콘티·악보·개인 필기로 예배를 계속 진행할 수 있습니다.
+              </span>
+            </div>
+          )}
+
+          {syncStatus === 'error' && syncError && isOnline && (
             <div id="home-sync-error" className="sync-error-banner home-sync-error" role="alert">
               <span>클라우드 동기화 오류: {syncError}</span>
               <button type="button" onClick={() => onManualSync?.()}>

@@ -3,9 +3,12 @@ import {
   ArrowLeft,
   BookOpen,
   Calendar,
+  Check,
   ChevronLeft,
   ChevronRight,
+  CloudOff,
   Columns2,
+  Download,
   Eye,
   EyeOff,
   Home,
@@ -52,6 +55,11 @@ import {
   startScreenWakeLock,
   subscribeFullscreenChange,
 } from '../utils/fullscreen'
+import {
+  cacheContiSheetsOffline,
+  loadOfflineSharedConti,
+  saveOfflineSharedConti,
+} from '../utils/offlineCache'
 import { saveSharedLinkAnnotationsToCloud } from '../utils/storage'
 
 function emptyLayer() {
@@ -123,6 +131,22 @@ export default function ViewerPage({
     if (!isActive) pencilShieldRef.current.lastUpAt = Date.now()
   }, [])
 
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false
+  )
+  const [offlineState, setOfflineState] = useState({ saving: false, ready: false, cached: 0, total: 0 })
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true)
+    const onOffline = () => setIsOnline(false)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+    }
+  }, [])
+
   const loadShare = useCallback(
     async (suppliedPin = '') => {
       if (!shareId) return
@@ -132,11 +156,18 @@ export default function ViewerPage({
         const effectivePin = suppliedPin || getRememberedSharePin(shareId)
         const data = await fetchViewerShare(shareId, effectivePin)
         setShareState(data)
-        if (data.authorized && effectivePin) {
-          rememberSharePin(shareId, effectivePin)
+        if (data.authorized) {
+          if (effectivePin) rememberSharePin(shareId, effectivePin)
+          if (data.conti) saveOfflineSharedConti(shareId, data)
         }
       } catch (err) {
-        setLoadError(err.message || '공유된 콘티를 불러오지 못했습니다.')
+        const offlineSnapshot = loadOfflineSharedConti(shareId)
+        if (offlineSnapshot?.conti) {
+          setShareState({ ...offlineSnapshot, authorized: true, fromOffline: true })
+          setLoadError('')
+        } else {
+          setLoadError(err.message || '공유된 콘티를 불러오지 못했습니다.')
+        }
       } finally {
         setLoading(false)
         setUnlocking(false)
@@ -202,6 +233,31 @@ export default function ViewerPage({
   const activeConti = shareId ? shareState?.conti || null : previewConti
   const scopeKey = shareId ? `share-${shareId}` : `preview-${previewConti?.id || 'local'}`
   const canWriteShared = Boolean(shareId ? shareState?.authorized : onUpdateSharedAnnotations)
+
+  const handleCacheOffline = useCallback(async () => {
+    if (!activeConti) return
+    setOfflineState((prev) => ({ ...prev, saving: true }))
+    const res = await cacheContiSheetsOffline(activeConti, {
+      shareId: shareId || '',
+      sharePayload: shareId && shareState?.authorized ? shareState : null,
+    })
+    setOfflineState({ saving: false, ...res })
+  }, [activeConti, shareId, shareState])
+
+  // Automatically cache all sheets of the opened conti for zero-Wi-Fi worship reliability
+  useEffect(() => {
+    if (!activeConti || !activeConti.songs?.length) return
+    let cancelled = false
+    cacheContiSheetsOffline(activeConti, {
+      shareId: shareId || '',
+      sharePayload: shareId && shareState?.authorized ? shareState : null,
+    }).then((res) => {
+      if (!cancelled) setOfflineState({ saving: false, ...res })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [activeConti, shareId, shareState])
 
   // Load musician's per-device personal notes for this conti
   useEffect(() => {
@@ -744,8 +800,40 @@ export default function ViewerPage({
           )}
         </div>
 
-        {/* Right Controls: Leader Marks, Personal Pencil, Dark Stage, A4 Print */}
+        {/* Right Controls: Offline Ready, Leader Marks, Personal Pencil, Dark Stage, A4 Print */}
         <div className="viewer-top-right">
+          <button
+            id="btn-viewer-offline-save"
+            type="button"
+            className={`viewer-toggle-chip ${!isOnline ? 'active-amber' : offlineState.ready ? 'on' : ''}`}
+            onClick={handleCacheOffline}
+            disabled={offlineState.saving}
+            title={
+              !isOnline
+                ? '현재 오프라인 상태입니다. 기기에 저장된 콘티·악보로 예배를 진행 중입니다.'
+                : offlineState.ready
+                  ? `전곡(${offlineState.cached}/${offlineState.total}곡)이 이 기기에 오프라인 저장되었습니다. 와이파이가 꺼져도 악보가 열립니다.`
+                  : '현재 콘티의 모든 악보를 이 기기에 오프라인 저장'
+            }
+          >
+            {!isOnline ? (
+              <CloudOff size={14} />
+            ) : offlineState.ready ? (
+              <Check size={14} />
+            ) : (
+              <Download size={14} />
+            )}
+            <span>
+              {!isOnline
+                ? '오프라인 중'
+                : offlineState.saving
+                  ? '저장 중...'
+                  : offlineState.ready
+                    ? '오프라인 준비 ✓'
+                    : '오프라인 저장'}
+            </span>
+          </button>
+
           <button
             type="button"
             className={`viewer-toggle-chip ${showLeaderMarks ? 'on' : ''}`}
