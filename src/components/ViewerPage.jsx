@@ -120,6 +120,13 @@ export default function ViewerPage({
   const [youtubeOpen, setYoutubeOpen] = useState(false)
   const [nativeFullscreen, setNativeFullscreen] = useState(() => isNativeFullscreenActive())
   const [showIosPwaTip, setShowIosPwaTip] = useState(false)
+  const [viralBannerDismissed, setViralBannerDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('wb_viral_banner_hidden') === '1'
+    } catch {
+      return false
+    }
+  })
   const canUseNativeFullscreen = isNativeFullscreenSupported()
   const runningStandalone = isStandalonePwa()
 
@@ -1733,6 +1740,41 @@ export default function ViewerPage({
             <span>A4출력</span>
           </button>
         </nav>
+      )}
+
+      {/* Built-in Viral Banner for Shared Conti Link Recipients (never shown in focus/fullscreen mode) */}
+      {shareId && !focusMode && !viralBannerDismissed && (
+        <aside id="viewer-viral-banner" className="viewer-viral-banner no-print" aria-label="워십북 안내">
+          <div className="viewer-viral-text">
+            <strong>워십북 (Worship-Book)</strong>
+            <span>공유받은 이 콘티는 무료로 열람 중입니다. 우리 팀도 3일 무료 체험해 보세요.</span>
+          </div>
+          <div className="viewer-viral-actions">
+            <button
+              id="btn-viral-try-free"
+              type="button"
+              className="viewer-viral-cta"
+              onClick={() => onGoHome?.()}
+            >
+              3일 무료 체험
+            </button>
+            <button
+              type="button"
+              className="viewer-viral-close"
+              onClick={() => {
+                setViralBannerDismissed(true)
+                try {
+                  window.sessionStorage.setItem('wb_viral_banner_hidden', '1')
+                } catch {
+                  // ignore storage errors
+                }
+              }}
+              aria-label="배너 닫기"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </aside>
       )}
 
       {/* A4 Print Modal & Print Document */}

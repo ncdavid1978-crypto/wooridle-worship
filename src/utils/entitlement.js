@@ -1,0 +1,247 @@
+import { isSupabaseConfigured, supabase } from './supabaseClient'
+
+// Single source of truth for the canonical site origin.
+// Replace this URL (plus index.html, public/robots.txt, public/sitemap.xml) when connecting a custom domain.
+export const SITE_ORIGIN = 'https://wooridle-worship-ukjf.vercel.app'
+
+export const TRIAL_DAYS = 3
+const TRIAL_DURATION_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000
+
+export const LIFETIME_PRICING = {
+  krw: 10000,
+  krwLabel: '₩10,000',
+  usd: 9,
+  usdLabel: '$9',
+}
+
+// Optional external checkout URLs (Paddle / Dodo Payments / PortOne payment links)
+// Set these in Vercel Environment Variables once your merchant account is approved.
+export const CHECKOUT_URL_KR = (import.meta.env?.VITE_CHECKOUT_URL_KR || '').trim()
+export const CHECKOUT_URL_GLOBAL = (import.meta.env?.VITE_CHECKOUT_URL_GLOBAL || '').trim()
+
+// Admin/owner accounts always retain full lifetime access
+const LIFETIME_OWNER_EMAILS = new Set(['ncdavid1978@gmail.com'])
+
+const ENTITLEMENT_STORAGE_PREFIX = 'worshipbook_entitlement_v1_'
+
+function readLocalEntitlement(userId) {
+  if (!userId || typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(`${ENTITLEMENT_STORAGE_PREFIX}${userId}`)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function writeLocalEntitlement(userId, record) {
+  if (!userId || typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(`${ENTITLEMENT_STORAGE_PREFIX}${userId}`, JSON.stringify(record))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function buildCheckoutUrl(region = 'kr', user = null) {
+  const base = region === 'global' ? CHECKOUT_URL_GLOBAL : CHECKOUT_URL_KR
+  if (!base) return ''
+  try {
+    const u = new URL(base)
+    if (user?.email) u.searchParams.set('email', user.email)
+    if (user?.id) u.searchParams.set('user_id', user.id)
+    return u.toString()
+  } catch {
+    return base
+  }
+}
+
+/**
+ * Fetch the authoritative entitlement record for a signed-in user.
+ * Uses Supabase `user_entitlements` table when available and gracefully falls back
+ * to the server-issued `user.createdAt` + local cache when the table isn't created yet.
+ */
+export async function fetchUserEntitlement(user) {
+  if (!user?.id) return null
+  const email = String(user.email || '').trim().toLowerCase()
+  const local = readLocalEntitlement(user.id)
+
+  if (LIFETIME_OWNER_EMAILS.has(email)) {
+    const ownerRecord = {
+      planType: 'lifetime',
+      trialStartedAt: user.createdAt || local?.trialStartedAt || new Date().toISOString(),
+      paidAt: local?.paidAt || new Date().toISOString(),
+      provider: 'owner',
+    }
+    writeLocalEntitlement(user.id, ownerRecord)
+    return ownerRecord
+  }
+
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('user_entitlements')
+        .select('plan_type, trial_started_at, trial_ends_at, paid_at, provider')
+        .eq('user_id', user.id)
+        .maybeSingle()
+
+      if (!error && data) {
+        const record = {
+          planType: data.plan_type || 'trial',
+          trialStartedAt: data.trial_started_at || user.createdAt || new Date().toISOString(),
+          trialEndsAt: data.trial_ends_at || null,
+          paidAt: data.paid_at || null,
+          provider: data.provider || null,
+        }
+        writeLocalEntitlement(user.id, record)
+        return record
+      }
+    } catch {
+      // Table may not exist yet — fall back to account createdAt + local cache
+    }
+  }
+
+  if (local?.planType === 'lifetime') return local
+
+  const startedAt =
+    user.createdAt ||
+    user.created_at ||
+    local?.trialStartedAt ||
+    new Date().toISOString()
+
+  const fallbackRecord = {
+    planType: local?.planType || 'trial',
+    trialStartedAt: startedAt,
+    trialEndsAt: new Date(new Date(startedAt).getTime() + TRIAL_DURATION_MS).toISOString(),
+    paidAt: local?.paidAt || null,
+    provider: local?.provider || null,
+  }
+  writeLocalEntitlement(user.id, fallbackRecord)
+  return fallbackRecord
+}
+
+/**
+ * Redeem a one-time license code (e.g. church bulk purchase or external store code).
+ * Calls Supabase RPC `redeem_license_code` when deployed.
+ */
+export async function redeemLicenseCode(rawCode, user) {
+  const code = String(rawCode || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '')
+
+  if (!code || code.length < 6) {
+    return { ok: false, error: '올바른 이용 코드를 입력해 주세요. (예: WB-XXXX-XXXX)' }
+  }
+  if (!user?.id) {
+    return { ok: false, error: '이용 코드를 등록하려면 먼저 로그인해 주세요.' }
+  }
+
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { data, error } = await supabase.rpc('redeem_license_code', {
+        input_code: code,
+      })
+      if (error) {
+        const msg = String(error.message || '')
+        if (/function.*redeem_license_code/i.test(msg)) {
+          return {
+            ok: false,
+            error: '라이선스 서버(Supabase SQL)가 아직 연결되지 않았습니다. 관리자에게 문의해 주세요.',
+          }
+        }
+        return { ok: false, error: msg || '코드 확인 중 오류가 발생했습니다.' }
+      }
+      if (data?.ok) {
+        const unlocked = {
+          planType: 'lifetime',
+          trialStartedAt: user.createdAt || new Date().toISOString(),
+          paidAt: new Date().toISOString(),
+          provider: 'license_code',
+        }
+        writeLocalEntitlement(user.id, unlocked)
+        return { ok: true, record: unlocked }
+      }
+      return { ok: false, error: data?.error || '유효하지 않거나 이미 사용된 이용 코드입니다.' }
+    } catch {
+      return { ok: false, error: '네트워크 오류로 코드를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.' }
+    }
+  }
+
+  return {
+    ok: false,
+    error: '온라인 서버가 연결되지 않아 코드를 검증할 수 없습니다.',
+  }
+}
+
+/**
+ * Compute live entitlement state for UI badges, banners, and feature gating.
+ */
+export function computeEntitlementState({ user, record, isSharedView = false, nowMs = Date.now() }) {
+  // Rule: anyone opening a shared conti link (?view=<shareId>) views THAT conti for free
+  if (isSharedView) {
+    return {
+      plan: 'shared',
+      isActive: true,
+      isLifetime: false,
+      isTrial: false,
+      isExpired: false,
+      daysLeft: 0,
+      hoursLeft: 0,
+      trialEndsAt: null,
+      badgeLabel: '공유 열람 무료',
+    }
+  }
+
+  if (!user?.id) {
+    return {
+      plan: 'guest',
+      isActive: true,
+      isLifetime: false,
+      isTrial: false,
+      isExpired: false,
+      daysLeft: TRIAL_DAYS,
+      hoursLeft: TRIAL_DAYS * 24,
+      trialEndsAt: null,
+      badgeLabel: '3일 무료 체험',
+    }
+  }
+
+  const email = String(user.email || '').trim().toLowerCase()
+  if (LIFETIME_OWNER_EMAILS.has(email) || record?.planType === 'lifetime') {
+    return {
+      plan: 'lifetime',
+      isActive: true,
+      isLifetime: true,
+      isTrial: false,
+      isExpired: false,
+      daysLeft: 0,
+      hoursLeft: 0,
+      trialEndsAt: null,
+      badgeLabel: '평생 소장 ✓',
+    }
+  }
+
+  const startedIso = record?.trialStartedAt || user.createdAt || user.created_at
+  const startedMs = startedIso ? new Date(startedIso).getTime() : nowMs
+  const endsMs = record?.trialEndsAt
+    ? new Date(record.trialEndsAt).getTime()
+    : startedMs + TRIAL_DURATION_MS
+
+  const remainingMs = endsMs - nowMs
+  const isExpired = remainingMs <= 0
+  const hoursLeft = Math.max(0, Math.ceil(remainingMs / (60 * 60 * 1000)))
+  const daysLeft = Math.max(0, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)))
+
+  return {
+    plan: isExpired ? 'expired' : 'trial',
+    isActive: !isExpired,
+    isLifetime: false,
+    isTrial: !isExpired,
+    isExpired,
+    daysLeft,
+    hoursLeft,
+    trialEndsAt: new Date(endsMs).toISOString(),
+    badgeLabel: isExpired ? '체험 만료 · 구매' : `무료 체험 D-${daysLeft}`,
+  }
+}

@@ -10,6 +10,7 @@ import {
   Cloud,
   CloudOff,
   Copy,
+  Crown,
   Download,
   Eye,
   FolderHeart,
@@ -94,6 +95,8 @@ export default function HomePage({
   trashCount = 0,
   onOpenTrash,
   onOpenLegal,
+  entitlement = null,
+  onOpenUpgrade,
   onChangeContiTeam,
   onSelectContiAndOpen,
 }) {
@@ -707,6 +710,19 @@ export default function HomePage({
                     ? '동기화 오류 · 재시도'
                     : '동기화됨 ✓'}
               </span>
+            </button>
+          )}
+
+          {user && entitlement && onOpenUpgrade && (
+            <button
+              id="btn-home-plan"
+              type="button"
+              className={`home-plan-pill is-${entitlement.plan}`}
+              onClick={onOpenUpgrade}
+              title="3일 무료 체험 · 평생 소장(₩10,000 / $9) 안내 및 이용 코드 등록"
+            >
+              <Crown size={13} />
+              <span>{entitlement.badgeLabel}</span>
             </button>
           )}
 

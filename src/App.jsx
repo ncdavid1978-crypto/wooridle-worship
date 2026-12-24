@@ -54,7 +54,9 @@ const SharedLibraryModal = lazy(() => import('./components/SharedLibraryModal'))
 const TeamAuthModal = lazy(() => import('./components/TeamAuthModal'))
 const TeamLibraryModal = lazy(() => import('./components/TeamLibraryModal'))
 const TrashModal = lazy(() => import('./components/TrashModal'))
+const UpgradeModal = lazy(() => import('./components/UpgradeModal'))
 const UserGuideModal = lazy(() => import('./components/UserGuideModal'))
+import { computeEntitlementState, fetchUserEntitlement } from './utils/entitlement'
 import { FULL_WORSHIP_SONG_INDEX } from './data/worshipSongIndex'
 import {
   countRecentLiveReleases,
@@ -308,6 +310,39 @@ export default function App() {
   const [songbookModalOpen, setSongbookModalOpen] = useState(false)
   const [trashModalOpen, setTrashModalOpen] = useState(false)
   const [legalModalTab, setLegalModalTab] = useState('') // '' | 'copyright' | 'privacy'
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
+  const [entitlementRecord, setEntitlementRecord] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    if (!user?.id) {
+      setEntitlementRecord(null)
+      return undefined
+    }
+    fetchUserEntitlement(user).then((rec) => {
+      if (active) setEntitlementRecord(rec)
+    })
+    return () => {
+      active = false
+    }
+  }, [user?.id, user?.email, user?.createdAt])
+
+  const entitlement = useMemo(
+    () =>
+      computeEntitlementState({
+        user,
+        record: entitlementRecord,
+        isSharedView: Boolean(viewerShareId),
+      }),
+    [user, entitlementRecord, viewerShareId]
+  )
+
+  const requireActivePlan = useCallback(() => {
+    if (!user?.id || entitlement.isActive) return true
+    setUpgradeModalOpen(true)
+    return false
+  }, [user?.id, entitlement.isActive])
+
   const [showWelcome, setShowWelcome] = useState(() => {
     if (initialUserId || viewerShareId || recommendedDeepLink || sharedLibraryId) return false
     if (typeof window === 'undefined') return false
@@ -2170,6 +2205,14 @@ export default function App() {
         initialTab={legalModalTab || 'copyright'}
         onClose={() => setLegalModalTab('')}
       />
+      <UpgradeModal
+        isOpen={upgradeModalOpen}
+        onClose={() => setUpgradeModalOpen(false)}
+        user={user}
+        entitlement={entitlement}
+        onOpenAuth={() => setTeamModalOpen(true)}
+        onUnlocked={(rec) => setEntitlementRecord(rec)}
+      />
       <WelcomeLandingModal
         isOpen={showWelcome && !user && !viewerShareId}
         stageDark={stageDark}
@@ -2205,14 +2248,25 @@ export default function App() {
           needsTeamColumnSql={needsTeamColumnSql}
           stageDark={stageDark}
           pwa={pwa}
+          entitlement={entitlement}
+          onOpenUpgrade={() => setUpgradeModalOpen(true)}
           onManualSync={handleManualSyncAll}
           onCopyTeamSyncSql={handleCopyTeamSyncSql}
           onToggleStageDark={() => setStageDark((d) => !d)}
-          onOpenEditor={() => setActivePage('editor')}
+          onOpenEditor={() => {
+            if (!requireActivePlan()) return
+            setActivePage('editor')
+          }}
           onOpenViewer={openPreviewViewer}
           onOpenSearch={handleOpenSearchModal}
-          onOpenLibrary={() => setLibraryModalOpen(true)}
-          onOpenSongbooks={() => setSongbookModalOpen(true)}
+          onOpenLibrary={() => {
+            if (!requireActivePlan()) return
+            setLibraryModalOpen(true)
+          }}
+          onOpenSongbooks={() => {
+            if (!requireActivePlan()) return
+            setSongbookModalOpen(true)
+          }}
           trashCount={trashedContis.length}
           onOpenTrash={() => setTrashModalOpen(true)}
           onOpenLegal={(tab) => setLegalModalTab(tab || 'copyright')}
