@@ -19,8 +19,13 @@ export const LIFETIME_PRICING = {
 export const CHECKOUT_URL_KR = (import.meta.env?.VITE_CHECKOUT_URL_KR || '').trim()
 export const CHECKOUT_URL_GLOBAL = (import.meta.env?.VITE_CHECKOUT_URL_GLOBAL || '').trim()
 
-// Admin/owner accounts always retain full lifetime access
+// Admin/owner accounts always retain full lifetime access and can access the Admin panel
 const LIFETIME_OWNER_EMAILS = new Set(['ncdavid1978@gmail.com'])
+
+export function isOwnerUser(user) {
+  const email = String(user?.email || '').trim().toLowerCase()
+  return Boolean(email && LIFETIME_OWNER_EMAILS.has(email))
+}
 
 const ENTITLEMENT_STORAGE_PREFIX = 'worshipbook_entitlement_v1_'
 

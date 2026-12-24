@@ -28,6 +28,7 @@ import {
   RefreshCw,
   Search,
   Share2,
+  Shield,
   Sun,
   Trash2,
   UserCheck,
@@ -97,6 +98,8 @@ export default function HomePage({
   onOpenLegal,
   entitlement = null,
   onOpenUpgrade,
+  isOwner = false,
+  onOpenAdmin,
   onChangeContiTeam,
   onSelectContiAndOpen,
 }) {
@@ -723,6 +726,19 @@ export default function HomePage({
             >
               <Crown size={13} />
               <span>{entitlement.badgeLabel}</span>
+            </button>
+          )}
+
+          {isOwner && onOpenAdmin && (
+            <button
+              id="btn-home-admin"
+              type="button"
+              className="home-admin-pill"
+              onClick={onOpenAdmin}
+              title="관리자 전용: 회원 무료 권한 부여 및 이용 코드 발급"
+            >
+              <Shield size={13} />
+              <span>관리자</span>
             </button>
           )}
 

@@ -95,5 +95,146 @@ begin
 end;
 $$;
 
+-- ==================== 관리자 전용 RPC (ncdavid1978@gmail.com 본인만 실행 가능) ====================
+
+create or replace function public.is_worshipbook_admin()
+returns boolean language sql stable as $$
+  select lower(coalesce(auth.jwt() ->> 'email', '')) = 'ncdavid1978@gmail.com';
+$$;
+
+-- 회원 목록 + 이용 코드 목록 조회
+create or replace function public.admin_list_overview()
+returns jsonb language plpgsql security definer set search_path = public, auth as $$
+declare
+  users_json jsonb;
+  codes_json jsonb;
+begin
+  if not public.is_worshipbook_admin() then
+    return jsonb_build_object('ok', false, 'error', '관리자 권한이 없습니다.');
+  end if;
+
+  select coalesce(jsonb_agg(row_to_json(t) order by t.created_at desc), '[]'::jsonb)
+  into users_json
+  from (
+    select
+      u.id as user_id,
+      u.email,
+      coalesce(u.raw_user_meta_data ->> 'name', u.raw_user_meta_data ->> 'full_name', '') as name,
+      u.created_at,
+      coalesce(e.plan_type, 'trial') as plan_type,
+      coalesce(e.trial_ends_at, u.created_at + interval '3 days') as trial_ends_at,
+      e.paid_at,
+      e.provider,
+      e.order_id
+    from auth.users u
+    left join public.user_entitlements e on e.user_id = u.id
+    order by u.created_at desc
+    limit 200
+  ) t;
+
+  select coalesce(jsonb_agg(row_to_json(c) order by c.created_at desc), '[]'::jsonb)
+  into codes_json
+  from (
+    select code, note, max_uses, used_count, is_active, created_at
+    from public.license_codes
+    order by created_at desc
+    limit 200
+  ) c;
+
+  return jsonb_build_object('ok', true, 'users', users_json, 'codes', codes_json);
+end;
+$$;
+
+-- 특정 이메일 계정에 평생 무료 부여 또는 해제
+create or replace function public.admin_set_user_plan(target_email text, new_plan text)
+returns jsonb language plpgsql security definer set search_path = public, auth as $$
+declare
+  cleaned_email text := lower(trim(coalesce(target_email, '')));
+  cleaned_plan text := lower(trim(coalesce(new_plan, '')));
+  target_uid uuid;
+begin
+  if not public.is_worshipbook_admin() then
+    return jsonb_build_object('ok', false, 'error', '관리자 권한이 없습니다.');
+  end if;
+
+  if cleaned_plan not in ('trial', 'lifetime') then
+    return jsonb_build_object('ok', false, 'error', '올바르지 않은 권한 값입니다.');
+  end if;
+
+  select id into target_uid
+  from auth.users
+  where lower(email) = cleaned_email
+  limit 1;
+
+  if target_uid is null then
+    return jsonb_build_object('ok', false, 'error', '해당 이메일로 가입된 계정을 찾을 수 없습니다.');
+  end if;
+
+  if cleaned_plan = 'lifetime' then
+    insert into public.user_entitlements (user_id, plan_type, paid_at, provider, updated_at)
+    values (target_uid, 'lifetime', now(), 'gift', now())
+    on conflict (user_id) do update
+      set plan_type = 'lifetime',
+          paid_at = now(),
+          provider = 'gift',
+          updated_at = now();
+  else
+    insert into public.user_entitlements (user_id, plan_type, paid_at, provider, updated_at)
+    values (target_uid, 'trial', null, null, now())
+    on conflict (user_id) do update
+      set plan_type = 'trial',
+          paid_at = null,
+          provider = null,
+          updated_at = now();
+  end if;
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+-- 이용 코드 생성
+create or replace function public.admin_create_license_code(
+  input_code text,
+  input_note text default '',
+  input_max_uses integer default 1
+)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  cleaned text := upper(regexp_replace(coalesce(input_code, ''), '\s+', '', 'g'));
+begin
+  if not public.is_worshipbook_admin() then
+    return jsonb_build_object('ok', false, 'error', '관리자 권한이 없습니다.');
+  end if;
+
+  if length(cleaned) < 4 then
+    return jsonb_build_object('ok', false, 'error', '코드는 4자 이상이어야 합니다.');
+  end if;
+
+  insert into public.license_codes (code, note, max_uses, is_active)
+  values (cleaned, coalesce(input_note, ''), greatest(1, least(500, coalesce(input_max_uses, 1))), true);
+
+  return jsonb_build_object('ok', true, 'code', cleaned);
+exception when unique_violation then
+  return jsonb_build_object('ok', false, 'error', '이미 존재하는 이용 코드입니다.');
+end;
+$$;
+
+-- 이용 코드 활성/비활성 전환
+create or replace function public.admin_toggle_license_code(input_code text, input_active boolean)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_worshipbook_admin() then
+    return jsonb_build_object('ok', false, 'error', '관리자 권한이 없습니다.');
+  end if;
+
+  update public.license_codes
+  set is_active = coalesce(input_active, false)
+  where code = upper(trim(coalesce(input_code, '')));
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
 -- 예시 코드 발급 (원하실 때 직접 실행)
 -- insert into public.license_codes (code, note, max_uses) values ('WB-DEMO-2026', '초기 후기 이벤트', 1);
+

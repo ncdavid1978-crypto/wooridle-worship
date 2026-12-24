@@ -43,6 +43,7 @@ import WelcomeLandingModal from './components/WelcomeLandingModal'
 import WorshipMusicPlayer from './components/WorshipMusicPlayer'
 import YoutubeReferenceBar from './components/YoutubeReferenceBar'
 
+const AdminModal = lazy(() => import('./components/AdminModal'))
 const LegalNoticeModal = lazy(() => import('./components/LegalNoticeModal'))
 const LiveWorshipModal = lazy(() => import('./components/LiveWorshipModal'))
 const LyricsPptModal = lazy(() => import('./components/LyricsPptModal'))
@@ -56,7 +57,7 @@ const TeamLibraryModal = lazy(() => import('./components/TeamLibraryModal'))
 const TrashModal = lazy(() => import('./components/TrashModal'))
 const UpgradeModal = lazy(() => import('./components/UpgradeModal'))
 const UserGuideModal = lazy(() => import('./components/UserGuideModal'))
-import { computeEntitlementState, fetchUserEntitlement } from './utils/entitlement'
+import { computeEntitlementState, fetchUserEntitlement, isOwnerUser } from './utils/entitlement'
 import { FULL_WORSHIP_SONG_INDEX } from './data/worshipSongIndex'
 import {
   countRecentLiveReleases,
@@ -311,6 +312,7 @@ export default function App() {
   const [trashModalOpen, setTrashModalOpen] = useState(false)
   const [legalModalTab, setLegalModalTab] = useState('') // '' | 'copyright' | 'privacy'
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
+  const [adminModalOpen, setAdminModalOpen] = useState(false)
   const [entitlementRecord, setEntitlementRecord] = useState(null)
 
   useEffect(() => {
@@ -2213,6 +2215,13 @@ export default function App() {
         onOpenAuth={() => setTeamModalOpen(true)}
         onUnlocked={(rec) => setEntitlementRecord(rec)}
       />
+      {isOwnerUser(user) && (
+        <AdminModal
+          isOpen={adminModalOpen}
+          onClose={() => setAdminModalOpen(false)}
+          user={user}
+        />
+      )}
       <WelcomeLandingModal
         isOpen={showWelcome && !user && !viewerShareId}
         stageDark={stageDark}
@@ -2250,6 +2259,8 @@ export default function App() {
           pwa={pwa}
           entitlement={entitlement}
           onOpenUpgrade={() => setUpgradeModalOpen(true)}
+          isOwner={isOwnerUser(user)}
+          onOpenAdmin={() => setAdminModalOpen(true)}
           onManualSync={handleManualSyncAll}
           onCopyTeamSyncSql={handleCopyTeamSyncSql}
           onToggleStageDark={() => setStageDark((d) => !d)}
