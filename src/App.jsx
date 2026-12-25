@@ -2287,7 +2287,13 @@ export default function App() {
           onOpenShare={() => setShareModalOpen(true)}
           onOpenPrint={() => setPrintModalOpen(true)}
           onOpenTeam={() => setTeamModalOpen(true)}
-          onOpenInstallGuide={() => setInstallGuideOpen(true)}
+          onOpenInstallGuide={async () => {
+            if (pwa.canPromptInstall) {
+              const res = await pwa.triggerNativeInstall()
+              if (res?.supported) return
+            }
+            setInstallGuideOpen(true)
+          }}
           onOpenUserGuide={() => setUserGuideOpen(true)}
           onQuickMemberAction={handleQuickMemberAction}
           onApproveAllPending={handleApproveAllPending}
