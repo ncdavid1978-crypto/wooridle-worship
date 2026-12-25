@@ -153,7 +153,7 @@ export default function HomePage({
     const shareUrl =
       typeof window !== 'undefined' && window.location?.origin
         ? `${window.location.origin}${window.location.pathname}`
-        : 'https://wooridle-worship-ukjf.vercel.app/'
+        : 'https://worshipbook.app/'
     const shareText = `📖 워십북 (Worship-Book)\n찬양 콘티 · 코드별 선곡집(${recommendedCount || 1994}곡) · 나만의 악보집 · 애플 펜슬 필기 · PPT 가사 제작까지 한 번에!\n👉 ${shareUrl}`
 
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {

@@ -344,7 +344,7 @@ export async function extractLyricsFromImageApi(song) {
   if (!ct.includes('application/json')) {
     if (window.location.hostname.endsWith('github.io') || res.status === 404 || res.status === 405) {
       throw new Error(
-        '이미지 자동 가사 추출은 Vercel 주소(https://wooridle-worship-ukjf.vercel.app)에서 지원됩니다. [가사 검색] 후 붙여넣기로도 바로 PPT를 만들 수 있습니다.'
+        '이미지 자동 가사 추출은 공식 주소(https://worshipbook.app)에서 지원됩니다. [가사 검색] 후 붙여넣기로도 바로 PPT를 만들 수 있습니다.'
       )
     }
     throw new Error(`가사 추출 서버 오류 (${res.status})`)

@@ -415,7 +415,7 @@ export default function RecommendedSongsModal({
     const origin =
       typeof window !== 'undefined' && window.location?.origin
         ? `${window.location.origin}${window.location.pathname || '/'}`
-        : 'https://wooridle-worship-ukjf.vercel.app/'
+        : 'https://worshipbook.app/'
     const params = new URLSearchParams()
     params.set('recommended', '1')
     params.set('tab', activeTab)

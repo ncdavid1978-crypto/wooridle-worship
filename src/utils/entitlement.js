@@ -2,7 +2,7 @@ import { isSupabaseConfigured, supabase } from './supabaseClient'
 
 // Single source of truth for the canonical site origin.
 // Replace this URL (plus index.html, public/robots.txt, public/sitemap.xml) when connecting a custom domain.
-export const SITE_ORIGIN = 'https://wooridle-worship-ukjf.vercel.app'
+export const SITE_ORIGIN = 'https://worshipbook.app'
 
 export const TRIAL_DAYS = 3
 const TRIAL_DURATION_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000

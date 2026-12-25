@@ -139,10 +139,10 @@ export function usePwaInstall() {
 }
 
 function getAppShareUrl() {
-  if (typeof window === 'undefined') return 'https://wooridle-worship-ukjf.vercel.app'
+  if (typeof window === 'undefined') return 'https://worshipbook.app'
   const host = window.location.hostname || ''
   if (host === 'localhost' || host === '127.0.0.1') {
-    return 'https://wooridle-worship-ukjf.vercel.app'
+    return 'https://worshipbook.app'
   }
   return `${window.location.origin}${window.location.pathname}`
 }

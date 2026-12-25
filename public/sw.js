@@ -4,7 +4,7 @@
 // - Sheet images (/api/image-proxy & precached sheets): cache-first with network fallback
 // - Auth/Supabase/live APIs: network-only
 
-const SHELL_CACHE = 'worshipbook-shell-v10'
+const SHELL_CACHE = 'worshipbook-shell-v11'
 const SHEET_CACHE = 'worshipbook-sheets-v2'
 const PRECACHE_URLS = [
   '/',
