@@ -14120,7 +14120,8 @@ html:-webkit-full-screen #root {
   cursor: pointer;
   white-space: nowrap;
 }
-.home-plan-pill.is-lifetime {
+.home-plan-pill.is-lifetime,
+.home-plan-pill.is-annual {
   border-color: rgba(22, 163, 74, 0.38);
   background: rgba(22, 163, 74, 0.12);
   color: #15803d;
@@ -14134,7 +14135,8 @@ html:-webkit-full-screen #root {
   color: #5eead4;
   background: rgba(20, 184, 166, 0.16);
 }
-.stage-dark .home-plan-pill.is-lifetime {
+.stage-dark .home-plan-pill.is-lifetime,
+.stage-dark .home-plan-pill.is-annual {
   color: #4ade80;
   background: rgba(34, 197, 94, 0.18);
 }

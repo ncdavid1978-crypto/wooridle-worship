@@ -1,18 +1,23 @@
 import React, { useEffect, useState } from 'react'
-import { FileCheck2, Mail, Scale, Shield, X } from 'lucide-react'
+import { FileCheck2, Mail, RotateCcw, Scale, Shield, X } from 'lucide-react'
 
 export const LEGAL_OPERATOR_NAME =
   (import.meta.env.VITE_OPERATOR_NAME || '').trim() || '워십북 (Worship-Book) 운영팀'
 export const LEGAL_CONTACT_EMAIL =
   (import.meta.env.VITE_CONTACT_EMAIL || '').trim() || 'ncdavid1978@gmail.com'
-const EFFECTIVE_DATE = '2026년 12월 23일'
+const EFFECTIVE_DATE = '2026년 12월 26일'
+
+function normalizeTab(input) {
+  if (input === 'privacy' || input === 'refund') return input
+  return 'copyright'
+}
 
 export default function LegalNoticeModal({ isOpen, initialTab = 'copyright', onClose }) {
-  const [tab, setTab] = useState(initialTab === 'privacy' ? 'privacy' : 'copyright')
+  const [tab, setTab] = useState(() => normalizeTab(initialTab))
 
   useEffect(() => {
     if (isOpen) {
-      setTab(initialTab === 'privacy' ? 'privacy' : 'copyright')
+      setTab(normalizeTab(initialTab))
     }
   }, [isOpen, initialTab])
 
@@ -35,6 +40,11 @@ export default function LegalNoticeModal({ isOpen, initialTab = 'copyright', onC
                 <>
                   <Shield size={18} style={{ verticalAlign: '-3px', marginRight: 6 }} />
                   개인정보처리방침
+                </>
+              ) : tab === 'refund' ? (
+                <>
+                  <RotateCcw size={18} style={{ verticalAlign: '-3px', marginRight: 6 }} />
+                  요금 및 환불 정책 (Refund Policy)
                 </>
               ) : (
                 <>
@@ -60,7 +70,7 @@ export default function LegalNoticeModal({ isOpen, initialTab = 'copyright', onC
             onClick={() => setTab('copyright')}
           >
             <FileCheck2 size={14} />
-            <span>이용약관 · 저작권 안내</span>
+            <span>이용약관 · 저작권</span>
           </button>
           <button
             id="tab-legal-privacy"
@@ -72,6 +82,17 @@ export default function LegalNoticeModal({ isOpen, initialTab = 'copyright', onC
           >
             <Shield size={14} />
             <span>개인정보처리방침</span>
+          </button>
+          <button
+            id="tab-legal-refund"
+            type="button"
+            role="tab"
+            aria-selected={tab === 'refund'}
+            className={`legal-tab-btn ${tab === 'refund' ? 'active' : ''}`}
+            onClick={() => setTab('refund')}
+          >
+            <RotateCcw size={14} />
+            <span>환불 정책</span>
           </button>
         </div>
 
@@ -130,7 +151,7 @@ export default function LegalNoticeModal({ isOpen, initialTab = 'copyright', onC
                 </div>
               </section>
             </div>
-          ) : (
+          ) : tab === 'privacy' ? (
             <div className="legal-doc">
               <section>
                 <h3>1. 수집하는 개인정보 항목</h3>
@@ -198,7 +219,56 @@ export default function LegalNoticeModal({ isOpen, initialTab = 'copyright', onC
                 </div>
               </section>
             </div>
-          )}
+          ) : tab === 'refund' ? (
+            <div className="legal-doc">
+              <section>
+                <h3>1. 요금 안내 (Pricing)</h3>
+                <ul>
+                  <li>
+                    <strong>3일 무료 체험 (3-Day Free Trial):</strong> 신규 가입 후 3일간 모든 기능을 무료로 체험할 수 있습니다.
+                  </li>
+                  <li>
+                    <strong>1년 이용권 (1-Year Pass):</strong> 국내 <strong>₩19,000</strong> / 해외 <strong>$15</strong> (1회 결제 · <strong>자동결제 없음</strong> · 365일 이용).
+                  </li>
+                  <li>
+                    <strong>공유 링크 무료 열람:</strong> 이용자가 공유한 콘티 링크(<code>?view=...</code>)를 받은 팀원은 결제 없이 해당 콘티를 무료로 열람할 수 있습니다.
+                  </li>
+                </ul>
+              </section>
+
+              <section>
+                <h3>2. 결제 대행 안내 (Merchant of Record)</h3>
+                <p>
+                  해외 및 글로벌 온라인 결제는 <strong>Paddle.com</strong>을 통해 안전하게 처리되며,
+                  Paddle이 결제 대행(Merchant of Record)으로서 영수증 발행·세금(VAT)·환불 처리를 함께 지원합니다.
+                </p>
+              </section>
+
+              <section>
+                <h3>3. 14일 환불 정책 (14-Day Refund Policy)</h3>
+                <p>
+                  결제일로부터 <strong>14일 이내</strong>에는 사유를 불문하고 전액 환불을 요청하실 수 있습니다.
+                  환불을 원하실 경우 아래 이메일로 가입 이메일 또는 결제 영수증(주문번호)을 보내주시면 영업일 기준 3일 이내에 처리해 드립니다.
+                </p>
+                <p>
+                  <em>
+                    <strong>English Summary:</strong> Worship-Book offers a 3-day free trial followed by a one-time
+                    1-Year Pass (₩19,000 KRW / $15 USD, no automatic renewal). Refunds may be requested within
+                    <strong> 14 days</strong> of purchase by contacting{' '}
+                    <a href={`mailto:${LEGAL_CONTACT_EMAIL}`}>{LEGAL_CONTACT_EMAIL}</a>. Orders processed via Paddle
+                    are also eligible for Paddle&apos;s buyer support and refund processing.
+                  </em>
+                </p>
+                <div className="legal-contact-box">
+                  <Mail size={14} />
+                  <span>
+                    환불·결제 문의: {LEGAL_OPERATOR_NAME} ·{' '}
+                    <a href={`mailto:${LEGAL_CONTACT_EMAIL}`}>{LEGAL_CONTACT_EMAIL}</a>
+                  </span>
+                </div>
+              </section>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

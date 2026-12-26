@@ -1018,6 +1018,15 @@ export default function HomePage({
               >
                 개인정보처리방침
               </button>
+              <span className="home-legal-dot" aria-hidden="true">·</span>
+              <button
+                id="btn-home-refund"
+                type="button"
+                className="home-legal-link"
+                onClick={() => onOpenLegal?.('refund')}
+              >
+                요금 · 환불 정책
+              </button>
             </div>
             <p className="home-legal-note">
               워십북은 찬양팀 예배 준비 도구이며, 업로드하는 악보·가사의 저작권(CCLI·정식 구매 등) 준수 책임은 이용자에게 있습니다.

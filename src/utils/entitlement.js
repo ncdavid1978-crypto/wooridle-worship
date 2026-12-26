@@ -5,14 +5,21 @@ import { isSupabaseConfigured, supabase } from './supabaseClient'
 export const SITE_ORIGIN = 'https://worshipbook.app'
 
 export const TRIAL_DAYS = 3
+export const ANNUAL_DAYS = 365
 const TRIAL_DURATION_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000
+const ANNUAL_DURATION_MS = ANNUAL_DAYS * 24 * 60 * 60 * 1000
 
-export const LIFETIME_PRICING = {
-  krw: 10000,
-  krwLabel: '₩10,000',
-  usd: 9,
-  usdLabel: '$9',
+export const ANNUAL_PRICING = {
+  krw: 19000,
+  krwLabel: '₩19,000',
+  usd: 15,
+  usdLabel: '$15',
+  periodKo: '1년 이용권 (자동결제 없음)',
+  periodEn: '1-Year Pass (No auto-renewal)',
 }
+
+// Keep alias export for any external imports
+export const LIFETIME_PRICING = ANNUAL_PRICING
 
 // Optional external checkout URLs (Paddle / Dodo Payments / PortOne payment links)
 // Set these in Vercel Environment Variables once your merchant account is approved.
@@ -86,7 +93,7 @@ export async function fetchUserEntitlement(user) {
     try {
       const { data, error } = await supabase
         .from('user_entitlements')
-        .select('plan_type, trial_started_at, trial_ends_at, paid_at, provider')
+        .select('plan_type, trial_started_at, trial_ends_at, paid_at, paid_ends_at, provider')
         .eq('user_id', user.id)
         .maybeSingle()
 
@@ -96,6 +103,7 @@ export async function fetchUserEntitlement(user) {
           trialStartedAt: data.trial_started_at || user.createdAt || new Date().toISOString(),
           trialEndsAt: data.trial_ends_at || null,
           paidAt: data.paid_at || null,
+          paidEndsAt: data.paid_ends_at || null,
           provider: data.provider || null,
         }
         writeLocalEntitlement(user.id, record)
@@ -218,12 +226,38 @@ export function computeEntitlementState({ user, record, isSharedView = false, no
       plan: 'lifetime',
       isActive: true,
       isLifetime: true,
+      isAnnual: false,
       isTrial: false,
       isExpired: false,
       daysLeft: 0,
       hoursLeft: 0,
       trialEndsAt: null,
-      badgeLabel: '평생 소장 ✓',
+      paidEndsAt: null,
+      badgeLabel: LIFETIME_OWNER_EMAILS.has(email) ? '관리자 · 평생 무료' : '평생 무료 ✓',
+    }
+  }
+
+  if (record?.planType === 'annual') {
+    const paidStartIso = record?.paidAt || new Date(nowMs).toISOString()
+    const paidEndMs = record?.paidEndsAt
+      ? new Date(record.paidEndsAt).getTime()
+      : new Date(paidStartIso).getTime() + ANNUAL_DURATION_MS
+    const remainingMs = paidEndMs - nowMs
+    const isExpired = remainingMs <= 0
+    const daysLeft = Math.max(0, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)))
+    const hoursLeft = Math.max(0, Math.ceil(remainingMs / (60 * 60 * 1000)))
+    return {
+      plan: isExpired ? 'expired' : 'annual',
+      isActive: !isExpired,
+      isLifetime: false,
+      isAnnual: !isExpired,
+      isTrial: false,
+      isExpired,
+      daysLeft,
+      hoursLeft,
+      trialEndsAt: null,
+      paidEndsAt: new Date(paidEndMs).toISOString(),
+      badgeLabel: isExpired ? '이용 만료 · 연장' : `연간 이용권 D-${daysLeft}`,
     }
   }
 
@@ -242,11 +276,13 @@ export function computeEntitlementState({ user, record, isSharedView = false, no
     plan: isExpired ? 'expired' : 'trial',
     isActive: !isExpired,
     isLifetime: false,
+    isAnnual: false,
     isTrial: !isExpired,
     isExpired,
     daysLeft,
     hoursLeft,
     trialEndsAt: new Date(endsMs).toISOString(),
+    paidEndsAt: null,
     badgeLabel: isExpired ? '체험 만료 · 구매' : `무료 체험 D-${daysLeft}`,
   }
 }

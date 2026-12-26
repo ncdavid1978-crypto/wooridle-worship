@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import {
+  CalendarCheck,
   Check,
   CheckCircle2,
   Crown,
@@ -12,8 +13,8 @@ import {
   X,
 } from 'lucide-react'
 import {
+  ANNUAL_PRICING,
   buildCheckoutUrl,
-  LIFETIME_PRICING,
   redeemLicenseCode,
 } from '../utils/entitlement'
 
@@ -25,6 +26,7 @@ export default function UpgradeModal({
   user,
   entitlement,
   onOpenAuth,
+  onOpenLegal,
   onUnlocked,
 }) {
   const [region, setRegion] = useState('kr') // 'kr' | 'global'
@@ -36,6 +38,7 @@ export default function UpgradeModal({
 
   const checkoutUrl = buildCheckoutUrl(region, user)
   const isLifetime = Boolean(entitlement?.isLifetime)
+  const isAnnual = Boolean(entitlement?.isAnnual)
   const isExpired = Boolean(entitlement?.isExpired)
 
   const handleCheckout = () => {
@@ -49,10 +52,10 @@ export default function UpgradeModal({
       return
     }
     const subject = encodeURIComponent(
-      `[워십북] 평생 소장 라이선스 구매 문의 (${region === 'global' ? '$9 Global' : '₩10,000 국내'})`
+      `[워십북] 1년 이용권 구매 문의 (${region === 'global' ? `${ANNUAL_PRICING.usdLabel}/yr Global` : `${ANNUAL_PRICING.krwLabel}/년 국내`})`
     )
     const body = encodeURIComponent(
-      `안녕하세요. 워십북 평생 소장(${region === 'global' ? '$9' : '₩10,000'}) 구매를 희망합니다.\n\n가입 이메일: ${user.email || ''}\n이름/팀명: ${user.name || ''}`
+      `안녕하세요. 워십북 1년 이용권(${region === 'global' ? ANNUAL_PRICING.usdLabel : ANNUAL_PRICING.krwLabel}) 구매를 희망합니다.\n\n가입 이메일: ${user.email || ''}\n이름/팀명: ${user.name || ''}`
     )
     window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`
   }
@@ -71,7 +74,7 @@ export default function UpgradeModal({
       setCode('')
       setCodeStatus({
         type: 'success',
-        message: '평생 소장 라이선스가 활성화되었습니다! 이제 모든 기능을 평생 자유롭게 사용하세요.',
+        message: '이용권이 정상 활성화되었습니다! 이제 모든 기능을 자유롭게 사용하세요.',
       })
       onUnlocked?.(res.record)
     } else {
@@ -98,14 +101,22 @@ export default function UpgradeModal({
         </button>
 
         <div className="upgrade-modal-hero">
-          <span className={`upgrade-status-pill ${isLifetime ? 'is-lifetime' : isExpired ? 'is-expired' : 'is-trial'}`}>
+          <span
+            className={`upgrade-status-pill ${
+              isLifetime || isAnnual ? 'is-lifetime' : isExpired ? 'is-expired' : 'is-trial'
+            }`}
+          >
             {isLifetime ? (
               <>
-                <CheckCircle2 size={13} /> 평생 소장 활성화됨
+                <CheckCircle2 size={13} /> 평생 무료 활성화됨
+              </>
+            ) : isAnnual ? (
+              <>
+                <CalendarCheck size={13} /> {entitlement?.badgeLabel || '연간 이용권 사용 중'}
               </>
             ) : isExpired ? (
               <>
-                <Crown size={13} /> 3일 무료 체험 종료
+                <Crown size={13} /> 이용 기간 만료
               </>
             ) : (
               <>
@@ -115,15 +126,17 @@ export default function UpgradeModal({
           </span>
           <h2 id="upgrade-modal-title">
             {isLifetime
-              ? '워십북 평생 소장을 이용 중입니다'
-              : '한 번 결제로 워십북을 평생 소장하세요'}
+              ? '워십북 평생 무료 계정을 이용 중입니다'
+              : isAnnual
+                ? '워십북 1년 이용권을 이용 중입니다'
+                : '부담 없는 1년 이용권으로 워십북을 쓰세요'}
           </h2>
           <p>
-            매달 나가는 구독료 없이 <strong>단 한 번 결제</strong>로 모든 예배 준비 기능을 평생 사용할 수 있습니다.
+            자동결제 걱정 없이 <strong>연 1회 결제</strong>(월 약 1,580원 꼴)로 모든 예배 준비 기능을 1년간 온전히 사용할 수 있습니다.
           </p>
         </div>
 
-        {/* Price Selector: Korea ₩10,000 / Global $9 */}
+        {/* Price Selector: Korea ₩19,000 / Global $15 (1-Year Pass, No Auto-Renewal) */}
         {!isLifetime && (
           <div className="upgrade-region-grid" role="radiogroup" aria-label="결제 통화 선택">
             <button
@@ -133,8 +146,8 @@ export default function UpgradeModal({
               onClick={() => setRegion('kr')}
             >
               <span className="upgrade-price-region">🇰🇷 국내 결제</span>
-              <strong>{LIFETIME_PRICING.krwLabel}</strong>
-              <em>1회 결제 · 평생 사용</em>
+              <strong>{ANNUAL_PRICING.krwLabel}</strong>
+              <em>{ANNUAL_PRICING.periodKo}</em>
             </button>
             <button
               id="btn-upgrade-region-global"
@@ -145,8 +158,8 @@ export default function UpgradeModal({
               <span className="upgrade-price-region">
                 <Globe size={13} /> Global / 해외
               </span>
-              <strong>{LIFETIME_PRICING.usdLabel}</strong>
-              <em>One-time · Lifetime</em>
+              <strong>{ANNUAL_PRICING.usdLabel}</strong>
+              <em>{ANNUAL_PRICING.periodEn}</em>
             </button>
           </div>
         )}
@@ -186,8 +199,8 @@ export default function UpgradeModal({
                   <Crown size={16} />
                   <span>
                     {region === 'global'
-                      ? `Buy Lifetime (${LIFETIME_PRICING.usdLabel})`
-                      : `평생 소장 결제하기 (${LIFETIME_PRICING.krwLabel})`}
+                      ? `${isAnnual ? 'Extend 1 Year' : 'Buy 1-Year Pass'} (${ANNUAL_PRICING.usdLabel})`
+                      : `${isAnnual ? '1년 이용권 연장하기' : '1년 이용권 결제하기'} (${ANNUAL_PRICING.krwLabel})`}
                   </span>
                 </>
               ) : !user?.id ? (
@@ -200,21 +213,21 @@ export default function UpgradeModal({
                   <Mail size={16} />
                   <span>
                     {region === 'global'
-                      ? `구매 신청하기 (${LIFETIME_PRICING.usdLabel})`
-                      : `평생 소장 구매 신청 (${LIFETIME_PRICING.krwLabel})`}
+                      ? `Purchase Request (${ANNUAL_PRICING.usdLabel} / yr)`
+                      : `1년 이용권 구매 신청 (${ANNUAL_PRICING.krwLabel})`}
                   </span>
                 </>
               )}
             </button>
             {!checkoutUrl && user?.id && (
               <p className="upgrade-checkout-note">
-                자동 결제창(Paddle / 토스페이먼츠) 연동 준비 중입니다. 위 버튼으로 이메일 신청 시 이용 코드를 발급해 드립니다.
+                Paddle 자동 결제창 심사·연동 중입니다. 위 버튼으로 이메일 신청 시 이용 코드를 발급해 드립니다.
               </p>
             )}
           </div>
         )}
 
-        {/* License code activation (works for Naver/church bulk/email-issued codes) */}
+        {/* License code activation */}
         <form className="upgrade-code-box" onSubmit={handleRedeem}>
           <label htmlFor="input-license-code">
             <KeyRound size={13} /> 이용 코드(라이선스 키)가 있으신가요?
@@ -247,7 +260,21 @@ export default function UpgradeModal({
 
         <p className="upgrade-footer-trust">
           <ShieldCheck size={13} />
-          <span>만료되더라도 기존 콘티와 악보 데이터는 삭제되지 않고 안전하게 보관됩니다.</span>
+          <span>
+            만료 후에도 기존 데이터는 안전하게 보관됩니다.{' '}
+            {onOpenLegal && (
+              <button
+                type="button"
+                className="home-legal-link"
+                onClick={() => {
+                  onClose?.()
+                  onOpenLegal('refund')
+                }}
+              >
+                14일 환불 정책
+              </button>
+            )}
+          </span>
         </p>
       </div>
     </div>

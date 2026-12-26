@@ -2213,6 +2213,7 @@ export default function App() {
         user={user}
         entitlement={entitlement}
         onOpenAuth={() => setTeamModalOpen(true)}
+        onOpenLegal={(tab) => setLegalModalTab(tab || 'refund')}
         onUnlocked={(rec) => setEntitlementRecord(rec)}
       />
       {isOwnerUser(user) && (

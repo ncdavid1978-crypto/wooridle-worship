@@ -3,14 +3,20 @@
 
 create table if not exists public.user_entitlements (
   user_id uuid primary key references auth.users (id) on delete cascade,
-  plan_type text not null default 'trial' check (plan_type in ('trial', 'lifetime')),
+  plan_type text not null default 'trial' check (plan_type in ('trial', 'annual', 'lifetime')),
   trial_started_at timestamptz not null default now(),
   trial_ends_at timestamptz not null default (now() + interval '3 days'),
   paid_at timestamptz,
-  provider text, -- 'paddle' | 'dodo' | 'portone' | 'license_code' | 'owner'
+  paid_ends_at timestamptz,
+  provider text, -- 'paddle' | 'dodo' | 'portone' | 'license_code' | 'gift' | 'owner'
   order_id text,
   updated_at timestamptz not null default now()
 );
+
+-- 기존 테이블에 안전하게 컬럼/제약 추가 (이미 실행한 경우에도 에러 없이 통과)
+alter table public.user_entitlements add column if not exists paid_ends_at timestamptz;
+alter table public.user_entitlements drop constraint if exists user_entitlements_plan_type_check;
+alter table public.user_entitlements add constraint user_entitlements_plan_type_check check (plan_type in ('trial', 'annual', 'lifetime'));
 
 alter table public.user_entitlements enable row level security;
 
