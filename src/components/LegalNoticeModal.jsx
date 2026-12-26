@@ -228,7 +228,7 @@ export default function LegalNoticeModal({ isOpen, initialTab = 'copyright', onC
                     <strong>3일 무료 체험 (3-Day Free Trial):</strong> 신규 가입 후 3일간 모든 기능을 무료로 체험할 수 있습니다.
                   </li>
                   <li>
-                    <strong>1년 이용권 (1-Year Pass):</strong> 국내 <strong>₩19,000</strong> / 해외 <strong>$15</strong> (1회 결제 · <strong>자동결제 없음</strong> · 365일 이용).
+                    <strong>1년 이용권 (1-Year Pass):</strong> 국내 <strong>₩15,000</strong> / 해외 <strong>$12</strong> (1회 결제 · <strong>자동결제 없음</strong> · 365일 이용).
                   </li>
                   <li>
                     <strong>공유 링크 무료 열람:</strong> 이용자가 공유한 콘티 링크(<code>?view=...</code>)를 받은 팀원은 결제 없이 해당 콘티를 무료로 열람할 수 있습니다.
@@ -253,7 +253,7 @@ export default function LegalNoticeModal({ isOpen, initialTab = 'copyright', onC
                 <p>
                   <em>
                     <strong>English Summary:</strong> Worship-Book offers a 3-day free trial followed by a one-time
-                    1-Year Pass (₩19,000 KRW / $15 USD, no automatic renewal). Refunds may be requested within
+                    1-Year Pass (₩15,000 KRW / $12 USD, no automatic renewal). Refunds may be requested within
                     <strong> 14 days</strong> of purchase by contacting{' '}
                     <a href={`mailto:${LEGAL_CONTACT_EMAIL}`}>{LEGAL_CONTACT_EMAIL}</a>. Orders processed via Paddle
                     are also eligible for Paddle&apos;s buyer support and refund processing.

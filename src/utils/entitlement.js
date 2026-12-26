@@ -10,10 +10,10 @@ const TRIAL_DURATION_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000
 const ANNUAL_DURATION_MS = ANNUAL_DAYS * 24 * 60 * 60 * 1000
 
 export const ANNUAL_PRICING = {
-  krw: 19000,
-  krwLabel: '₩19,000',
-  usd: 15,
-  usdLabel: '$15',
+  krw: 15000,
+  krwLabel: '₩15,000',
+  usd: 12,
+  usdLabel: '$12',
   periodKo: '1년 이용권 (자동결제 없음)',
   periodEn: '1-Year Pass (No auto-renewal)',
 }
