@@ -15,6 +15,8 @@ import {
 import {
   ANNUAL_PRICING,
   buildCheckoutUrl,
+  openPaddleCheckout,
+  PADDLE_CLIENT_TOKEN,
   redeemLicenseCode,
 } from '../utils/entitlement'
 
@@ -32,20 +34,41 @@ export default function UpgradeModal({
   const [region, setRegion] = useState('kr') // 'kr' | 'global'
   const [code, setCode] = useState('')
   const [redeeming, setRedeeming] = useState(false)
+  const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [codeStatus, setCodeStatus] = useState({ type: '', message: '' })
 
   if (!isOpen) return null
 
   const checkoutUrl = buildCheckoutUrl(region, user)
+  const hasNativePaddle = Boolean(PADDLE_CLIENT_TOKEN)
+  const canCheckoutDirect = hasNativePaddle || Boolean(checkoutUrl)
   const isLifetime = Boolean(entitlement?.isLifetime)
   const isAnnual = Boolean(entitlement?.isAnnual)
   const isExpired = Boolean(entitlement?.isExpired)
 
-  const handleCheckout = () => {
+  const handleCheckout = async () => {
     if (!user?.id) {
       onClose?.()
       onOpenAuth?.()
       return
+    }
+    if (hasNativePaddle) {
+      setCheckoutBusy(true)
+      const res = await openPaddleCheckout({
+        region,
+        user,
+        onCompleted: () => {
+          setCodeStatus({
+            type: 'success',
+            message: '결제가 완료되었습니다! 잠시 후 1년 이용권이 자동 활성화됩니다.',
+          })
+          const paidAt = new Date().toISOString()
+          const paidEndsAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+          onUnlocked?.({ planType: 'annual', paidAt, paidEndsAt, provider: 'paddle' })
+        },
+      })
+      setCheckoutBusy(false)
+      if (res.ok) return
     }
     if (checkoutUrl) {
       window.open(checkoutUrl, '_blank', 'noopener,noreferrer')
@@ -192,9 +215,15 @@ export default function UpgradeModal({
               id="btn-upgrade-checkout"
               type="button"
               className="btn-primary upgrade-checkout-btn"
+              disabled={checkoutBusy}
               onClick={handleCheckout}
             >
-              {checkoutUrl ? (
+              {checkoutBusy ? (
+                <>
+                  <Crown size={16} />
+                  <span>{region === 'global' ? 'Opening checkout...' : '결제창 여는 중...'}</span>
+                </>
+              ) : canCheckoutDirect ? (
                 <>
                   <Crown size={16} />
                   <span>
@@ -219,7 +248,7 @@ export default function UpgradeModal({
                 </>
               )}
             </button>
-            {!checkoutUrl && user?.id && (
+            {!canCheckoutDirect && user?.id && (
               <p className="upgrade-checkout-note">
                 Paddle 자동 결제창 심사·연동 중입니다. 위 버튼으로 이메일 신청 시 이용 코드를 발급해 드립니다.
               </p>

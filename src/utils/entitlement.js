@@ -21,10 +21,80 @@ export const ANNUAL_PRICING = {
 // Keep alias export for any external imports
 export const LIFETIME_PRICING = ANNUAL_PRICING
 
-// Optional external checkout URLs (Paddle / Dodo Payments / PortOne payment links)
-// Set these in Vercel Environment Variables once your merchant account is approved.
+// Paddle Billing catalog IDs (public identifiers)
+export const PADDLE_PRICE_ID_KR =
+  (import.meta.env?.VITE_PADDLE_PRICE_ID_KR || '').trim() || 'pri_01mat9ekfddy1rv1ynvdgc6a4a'
+export const PADDLE_PRICE_ID_GLOBAL =
+  (import.meta.env?.VITE_PADDLE_PRICE_ID_GLOBAL || '').trim() || 'pri_01mat9fnmrk781cxwkygxpnq3w'
+// Set VITE_PADDLE_CLIENT_TOKEN (live_... from Paddle Developer tools → Authentication) in Vercel
+export const PADDLE_CLIENT_TOKEN = (import.meta.env?.VITE_PADDLE_CLIENT_TOKEN || '').trim()
+
+// Optional external checkout URLs (fallback if not using Paddle.js overlay)
 export const CHECKOUT_URL_KR = (import.meta.env?.VITE_CHECKOUT_URL_KR || '').trim()
 export const CHECKOUT_URL_GLOBAL = (import.meta.env?.VITE_CHECKOUT_URL_GLOBAL || '').trim()
+
+let paddleInitPromise = null
+
+function loadPaddleSdk() {
+  if (typeof window === 'undefined') return Promise.resolve(null)
+  if (window.Paddle?.Checkout) return Promise.resolve(window.Paddle)
+  if (paddleInitPromise) return paddleInitPromise
+  paddleInitPromise = new Promise((resolve) => {
+    const existing = document.querySelector('script[data-paddle-sdk="v2"]')
+    const onLoad = () => resolve(window.Paddle || null)
+    const onError = () => {
+      paddleInitPromise = null
+      resolve(null)
+    }
+    if (existing) {
+      existing.addEventListener('load', onLoad, { once: true })
+      existing.addEventListener('error', onError, { once: true })
+      return
+    }
+    const script = document.createElement('script')
+    script.src = 'https://cdn.paddle.com/paddle/v2/paddle.js'
+    script.async = true
+    script.dataset.paddleSdk = 'v2'
+    script.addEventListener('load', onLoad, { once: true })
+    script.addEventListener('error', onError, { once: true })
+    document.head.appendChild(script)
+  })
+  return paddleInitPromise
+}
+
+export async function openPaddleCheckout({ region = 'kr', user, onCompleted }) {
+  if (!PADDLE_CLIENT_TOKEN) return { ok: false, reason: 'missing_token' }
+  const Paddle = await loadPaddleSdk()
+  if (!Paddle?.Checkout) return { ok: false, reason: 'sdk_failed' }
+
+  const priceId = region === 'global' ? PADDLE_PRICE_ID_GLOBAL : PADDLE_PRICE_ID_KR
+  try {
+    Paddle.Initialize({
+      token: PADDLE_CLIENT_TOKEN,
+      eventCallback(evt) {
+        if (evt?.name === 'checkout.completed') {
+          onCompleted?.(evt)
+        }
+      },
+    })
+    Paddle.Checkout.open({
+      items: [{ priceId, quantity: 1 }],
+      customer: user?.email ? { email: user.email } : undefined,
+      customData: {
+        user_id: user?.id || '',
+        email: user?.email || '',
+        region,
+      },
+      settings: {
+        displayMode: 'overlay',
+        locale: region === 'global' ? 'en' : 'ko',
+      },
+    })
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, reason: 'open_failed', error: err?.message }
+  }
+}
 
 // Admin/owner accounts always retain full lifetime access and can access the Admin panel
 const LIFETIME_OWNER_EMAILS = new Set(['ncdavid1978@gmail.com'])
