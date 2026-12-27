@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import {
+  autoFindLyricsApi,
   autoFormatLyricsForPpt,
   buildLyricsSearchUrl,
   buildPresentationDeckModel,
@@ -74,8 +75,12 @@ export default function LyricsPptModal({
   const [activeTab, setActiveTab] = useState('lyrics') // 'lyrics' | 'ppt'
   const [lyricsMap, setLyricsMap] = useState({})
   const [cachedLoadedIds, setCachedLoadedIds] = useState(() => new Set())
+  const [autoFoundIds, setAutoFoundIds] = useState(() => new Set())
+  const [autoFindingIds, setAutoFindingIds] = useState(() => new Set())
+  const [autoFindingBatch, setAutoFindingBatch] = useState(false)
   const [extractingIds, setExtractingIds] = useState(() => new Set())
   const [batchExtracting, setBatchExtracting] = useState(false)
+  const autoSearchRunIdRef = useRef(0)
   const [statusNotice, setStatusNotice] = useState(null) // { type: 'info' | 'success' | 'error', text }
   const [copied, setCopied] = useState(false)
   const [generatingPpt, setGeneratingPpt] = useState(false)
@@ -207,11 +212,14 @@ export default function LyricsPptModal({
   const songs = useMemo(() => conti?.songs || [], [conti])
 
   // Initialize lyricsMap from each song's saved lyricsText / chordChart / vector sections,
-  // and auto-fill in 0ms from Team Sheet Library cache whenever previously saved!
+  // auto-fill in 0ms from Team Sheet Library cache, AND automatically search public lyrics
+  // first for any songs that are still empty!
   useEffect(() => {
-    if (!isOpen || !conti) return
+    if (!isOpen || !conti) return undefined
+    const runId = ++autoSearchRunIdRef.current
     const initial = {}
     const fromCache = new Set()
+    const missingSongs = []
     for (const song of conti.songs || []) {
       const builtIn = extractBuiltInLyricsFromSong(song)
       if (builtIn) {
@@ -219,21 +227,114 @@ export default function LyricsPptModal({
       } else {
         const cached = findCachedLyricsInLibrary(song, librarySongs)
         initial[song.id] = cached || ''
-        if (cached) fromCache.add(song.id)
+        if (cached) {
+          fromCache.add(song.id)
+        } else {
+          missingSongs.push(song)
+        }
       }
     }
     setLyricsMap(initial)
     setCachedLoadedIds(fromCache)
-    setStatusNotice(
-      fromCache.size > 0
-        ? {
-            type: 'success',
-            text: `내 악보 보관함에 저장되어 있던 ${fromCache.size}곡의 가사를 즉시 불러왔습니다!`,
-          }
-        : null
-    )
+    setAutoFoundIds(new Set())
+    setAutoFindingIds(new Set())
+    setAutoFindingBatch(false)
     setCopied(false)
     setPreviewIdx(0)
+
+    if (missingSongs.length === 0) {
+      setStatusNotice(
+        fromCache.size > 0
+          ? {
+              type: 'success',
+              text: `내 악보 보관함에 저장되어 있던 ${fromCache.size}곡의 가사를 즉시 불러왔습니다!`,
+            }
+          : null
+      )
+      return undefined
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return undefined
+    }
+
+    // Automatically search public lyrics in parallel (up to 3 at a time)
+    setAutoFindingBatch(true)
+    setStatusNotice({
+      type: 'info',
+      text: `가사가 비어 있는 ${missingSongs.length}곡의 가사를 자동으로 찾아 채우는 중...`,
+    })
+
+    const queue = [...missingSongs]
+    let foundCount = 0
+
+    const worker = async () => {
+      while (queue.length > 0 && autoSearchRunIdRef.current === runId) {
+        const song = queue.shift()
+        if (!song) break
+        setAutoFindingIds((prev) => new Set(prev).add(song.id))
+        try {
+          const res = await autoFindLyricsApi(song)
+          if (autoSearchRunIdRef.current !== runId) return
+          if (res?.found && res.lyrics) {
+            const formatted = autoFormatLyricsForPpt(res.lyrics, {
+              maxCharsPerLine: 22,
+              linesPerStanza: 2,
+            })
+            const finalLyrics = formatted || res.lyrics
+            foundCount += 1
+            setLyricsMap((prev) => {
+              // Do not overwrite if the user started typing manually
+              if (String(prev[song.id] || '').trim()) return prev
+              return { ...prev, [song.id]: finalLyrics }
+            })
+            setAutoFoundIds((prev) => new Set(prev).add(song.id))
+            if (onUpdateSong) {
+              onUpdateSong(song.id, { lyricsText: finalLyrics })
+            }
+          }
+        } finally {
+          if (autoSearchRunIdRef.current === runId) {
+            setAutoFindingIds((prev) => {
+              const next = new Set(prev)
+              next.delete(song.id)
+              return next
+            })
+          }
+        }
+      }
+    }
+
+    const concurrency = Math.min(3, missingSongs.length)
+    Promise.all(Array.from({ length: concurrency }, () => worker())).then(() => {
+      if (autoSearchRunIdRef.current !== runId) return
+      setAutoFindingBatch(false)
+      if (foundCount > 0) {
+        const remaining = missingSongs.length - foundCount
+        setStatusNotice({
+          type: 'success',
+          text:
+            remaining > 0
+              ? `가사 ${foundCount}곡을 자동으로 찾아 2줄 정리까지 완료했습니다! (나머지 ${remaining}곡은 [이미지 가사 추출] 또는 [가사 검색]을 이용해 주세요)`
+              : `비어 있던 ${foundCount}곡의 가사를 모두 자동으로 찾아 채웠습니다!`,
+        })
+      } else {
+        setStatusNotice(
+          fromCache.size > 0
+            ? {
+                type: 'info',
+                text: `보관함 ${fromCache.size}곡은 불러왔습니다. 나머지 곡은 [이미지 가사 추출] 또는 [가사 검색]을 이용해 주세요.`,
+              }
+            : null
+        )
+      }
+    })
+
+    return () => {
+      if (autoSearchRunIdRef.current === runId) {
+        autoSearchRunIdRef.current += 1
+      }
+    }
   }, [isOpen, conti?.id])
 
   const imageSongsNeedingOcr = useMemo(
@@ -243,6 +344,11 @@ export default function LyricsPptModal({
           (s.sheetType === 'image' || s.sheetType === 'smart-image' || s.imageUrl || s.originalImageUrl) &&
           !String(lyricsMap[s.id] || '').trim()
       ),
+    [songs, lyricsMap]
+  )
+
+  const emptySongsForAutoFind = useMemo(
+    () => songs.filter((s) => !String(lyricsMap[s.id] || '').trim()),
     [songs, lyricsMap]
   )
 
@@ -331,6 +437,93 @@ export default function LyricsPptModal({
       type: 'success',
       text: `"${song.title}" 가사를 PPT용 2줄 단위로 깔끔하게 정리했습니다!`,
     })
+  }
+
+  const handleAutoFindSingle = async (song) => {
+    if (!song || autoFindingIds.has(song.id) || extractingIds.has(song.id)) return
+    setAutoFindingIds((prev) => new Set(prev).add(song.id))
+    setStatusNotice({
+      type: 'info',
+      text: `"${song.title}"의 가사를 자동으로 검색하고 있습니다...`,
+    })
+    try {
+      const res = await autoFindLyricsApi(song)
+      if (res?.found && res.lyrics) {
+        const formatted = autoFormatLyricsForPpt(res.lyrics, {
+          maxCharsPerLine: 22,
+          linesPerStanza: 2,
+        })
+        handleLyricsChange(song.id, formatted || res.lyrics)
+        setAutoFoundIds((prev) => new Set(prev).add(song.id))
+        setStatusNotice({
+          type: 'success',
+          text: `"${song.title}" 가사를 자동으로 찾아 2줄 정리까지 마쳤습니다! (오타·반복 구간만 확인해 주세요)`,
+        })
+      } else {
+        setStatusNotice({
+          type: 'info',
+          text: `"${song.title}"의 공개 가사를 찾지 못했습니다. [이미지 가사 추출] 또는 [가사 검색]을 이용해 주세요.`,
+        })
+      }
+    } finally {
+      setAutoFindingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(song.id)
+        return next
+      })
+    }
+  }
+
+  const handleAutoFindMissing = async () => {
+    if (autoFindingBatch || emptySongsForAutoFind.length === 0) return
+    setAutoFindingBatch(true)
+    const queue = [...emptySongsForAutoFind]
+    const total = queue.length
+    let foundCount = 0
+    setStatusNotice({
+      type: 'info',
+      text: `빈 곡 ${total}곡의 가사를 자동으로 찾고 있습니다...`,
+    })
+
+    const worker = async () => {
+      while (queue.length > 0) {
+        const song = queue.shift()
+        if (!song) break
+        setAutoFindingIds((prev) => new Set(prev).add(song.id))
+        try {
+          const res = await autoFindLyricsApi(song)
+          if (res?.found && res.lyrics) {
+            const formatted = autoFormatLyricsForPpt(res.lyrics, {
+              maxCharsPerLine: 22,
+              linesPerStanza: 2,
+            })
+            handleLyricsChange(song.id, formatted || res.lyrics)
+            setAutoFoundIds((prev) => new Set(prev).add(song.id))
+            foundCount += 1
+          }
+        } finally {
+          setAutoFindingIds((prev) => {
+            const next = new Set(prev)
+            next.delete(song.id)
+            return next
+          })
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(3, total) }, () => worker()))
+    setAutoFindingBatch(false)
+    setStatusNotice(
+      foundCount > 0
+        ? {
+            type: 'success',
+            text: `${foundCount}곡의 가사를 자동으로 찾아 채웠습니다!`,
+          }
+        : {
+            type: 'info',
+            text: '공개 가사 데이터베이스에서 일치하는 곡을 찾지 못했습니다. [이미지 가사 추출] 또는 [가사 검색]을 이용해 주세요.',
+          }
+    )
   }
 
   const handleExtractSingleImage = async (song) => {
@@ -528,22 +721,41 @@ export default function LyricsPptModal({
               <div className="lyrics-songs-col">
                 <div className="lyrics-col-head">
                   <strong>곡별 가사 편집 (빈 줄 = 다음 슬라이드)</strong>
-                  {imageSongsNeedingOcr.length > 0 && (
-                    <button
-                      id="btn-extract-all-lyrics"
-                      type="button"
-                      className="btn-extract-lyrics-cta"
-                      disabled={batchExtracting}
-                      onClick={handleExtractAllImages}
-                    >
-                      {batchExtracting ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
-                      <span>
-                        {batchExtracting
-                          ? '가사 추출 중...'
-                          : `이미지 악보 가사 추출 (${imageSongsNeedingOcr.length}곡)`}
-                      </span>
-                    </button>
-                  )}
+                  <div className="lyrics-col-head-actions">
+                    {emptySongsForAutoFind.length > 0 && (
+                      <button
+                        id="btn-auto-find-all-lyrics"
+                        type="button"
+                        className="btn-extract-lyrics-cta is-autofind"
+                        disabled={autoFindingBatch || batchExtracting}
+                        onClick={handleAutoFindMissing}
+                        title="곡 제목으로 공개 찬양 가사를 먼저 자동 검색해 빈 칸을 채웁니다"
+                      >
+                        {autoFindingBatch ? <Loader2 size={13} className="spin" /> : <Search size={13} />}
+                        <span>
+                          {autoFindingBatch
+                            ? '자동 찾는 중...'
+                            : `가사 자동 찾기 (${emptySongsForAutoFind.length}곡)`}
+                        </span>
+                      </button>
+                    )}
+                    {imageSongsNeedingOcr.length > 0 && (
+                      <button
+                        id="btn-extract-all-lyrics"
+                        type="button"
+                        className="btn-extract-lyrics-cta"
+                        disabled={batchExtracting || autoFindingBatch}
+                        onClick={handleExtractAllImages}
+                      >
+                        {batchExtracting ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                        <span>
+                          {batchExtracting
+                            ? '가사 추출 중...'
+                            : `이미지 악보 가사 추출 (${imageSongsNeedingOcr.length}곡)`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {songs.length === 0 ? (
@@ -556,7 +768,9 @@ export default function LyricsPptModal({
                         song.sheetType === 'image' || song.sheetType === 'smart-image' || song.imageUrl || song.originalImageUrl
                       )
                       const isBusy = extractingIds.has(song.id)
+                      const isFinding = autoFindingIds.has(song.id)
                       const isCached = cachedLoadedIds.has(song.id)
+                      const isAutoFound = autoFoundIds.has(song.id)
                       return (
                         <div key={song.id} className="lyrics-song-card">
                           <div className="lyrics-song-card-head">
@@ -570,8 +784,24 @@ export default function LyricsPptModal({
                                   <span>보관함</span>
                                 </span>
                               )}
+                              {isAutoFound && !isCached && (
+                                <span className="lyrics-cached-chip is-autofound" title="곡 제목으로 자동 검색해 채운 가사">
+                                  <Sparkles size={10} />
+                                  <span>자동 검색</span>
+                                </span>
+                              )}
                             </div>
                             <div className="lyrics-song-card-actions">
+                              <button
+                                type="button"
+                                className="lyrics-mini-tool-btn is-autofind"
+                                disabled={isFinding || isBusy || autoFindingBatch}
+                                onClick={() => handleAutoFindSingle(song)}
+                                title="곡 제목으로 공개 가사를 자동으로 찾아 입력창에 채웁니다"
+                              >
+                                {isFinding ? <Loader2 size={12} className="spin" /> : <Search size={12} />}
+                                <span>{isFinding ? '찾는 중...' : '자동 찾기'}</span>
+                              </button>
                               <a
                                 href={buildLyricsSearchUrl(song.title, song.artist)}
                                 target="_blank"
@@ -580,7 +810,7 @@ export default function LyricsPptModal({
                                 title="네이버에서 오타 없는 원곡 가사 바로 찾기"
                               >
                                 <Search size={12} />
-                                <span>가사 검색</span>
+                                <span>네이버</span>
                               </a>
                               {val.trim() && (
                                 <button
@@ -597,7 +827,7 @@ export default function LyricsPptModal({
                                 <button
                                   type="button"
                                   className="lyrics-mini-extract-btn"
-                                  disabled={isBusy || batchExtracting}
+                                  disabled={isBusy || isFinding || batchExtracting}
                                   onClick={() => handleExtractSingleImage(song)}
                                   title="첨부된 악보 이미지에서 고속으로 가사만 읽어옵니다"
                                 >

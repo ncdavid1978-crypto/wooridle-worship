@@ -354,6 +354,44 @@ export async function extractLyricsFromImageApi(song) {
   return data
 }
 
+/**
+ * Search public lyrics databases (LRCLIB / lyrics.ovh) automatically by song title & artist
+ * BEFORE falling back to slower image OCR.
+ */
+export async function autoFindLyricsApi(song) {
+  const title = String(song?.title || '').trim()
+  if (!title) return { found: false, lyrics: '', source: 'none' }
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 9000)
+  try {
+    const res = await fetch(buildApiUrl('/api/find-lyrics'), {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title,
+        artist: String(song?.artist || '').trim(),
+      }),
+    })
+    if (!res.ok) return { found: false, lyrics: '', source: 'none' }
+    const ct = (res.headers.get('content-type') || '').toLowerCase()
+    if (!ct.includes('application/json')) return { found: false, lyrics: '', source: 'none' }
+    const data = await res.json().catch(() => ({}))
+    return {
+      found: Boolean(data?.found && data?.lyrics),
+      lyrics: String(data?.lyrics || '').trim(),
+      title: String(data?.title || ''),
+      artist: String(data?.artist || ''),
+      source: String(data?.source || 'none'),
+    }
+  } catch {
+    return { found: false, lyrics: '', source: 'none' }
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 export function formatContiLyricsText(
   conti,
   lyricsMap = {},

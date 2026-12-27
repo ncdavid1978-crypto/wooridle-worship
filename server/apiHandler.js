@@ -1108,6 +1108,30 @@ export async function handleApiRequest(req, res) {
       return true
     }
 
+    // Auto-search public lyrics (LRCLIB -> lyrics.ovh fallback) before image OCR
+    if ((req.method === 'POST' || req.method === 'GET') && parsed.pathname === '/api/find-lyrics') {
+      let title = ''
+      let artist = ''
+      if (req.method === 'POST') {
+        const body = await readJsonBody(req, 64 * 1024).catch(() => ({}))
+        title = String(body.title || body.titleHint || '').trim()
+        artist = String(body.artist || '').trim()
+      } else {
+        title = String(parsed.searchParams.get('title') || '').trim()
+        artist = String(parsed.searchParams.get('artist') || '').trim()
+      }
+
+      if (!title) {
+        sendJson(res, 400, { found: false, error: '검색할 곡 제목이 필요합니다.' })
+        return true
+      }
+
+      const found = await autoSearchPublicLyrics(title, artist)
+      res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400')
+      sendJson(res, 200, found)
+      return true
+    }
+
     // Live Auto-Updating New Worship Songs Feed from Top Korean Worship Teams' Official YouTube RSS
     if (req.method === 'GET' && parsed.pathname === '/api/worship-updates') {
       const forceRefresh = parsed.searchParams.get('refresh') === '1'
@@ -1818,6 +1842,152 @@ async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint
     throw new Error('AI 가사 추출 서버가 일시적으로 혼잡합니다. 잠시 후 다시 시도하거나 [가사 검색]으로 바로 붙여넣어 주세요.')
   }
   throw new Error(lastError)
+}
+
+function cleanSongQueryForLyrics(rawTitle = '', rawArtist = '') {
+  const title = String(rawTitle || '')
+    .replace(/\([^)]*(?:샘플|악보|코드|key|키|ver|version|live|inst|mr|가사)[^)]*\)/gi, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\b(?:[A-G][#b]?m?)\s*(?:키|key)\b/gi, ' ')
+    .replace(/\.(?:png|jpe?g|webp|pdf)$/i, '')
+    .replace(/[_]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+
+  const artist = String(rawArtist || '')
+    .replace(/찬양팀 악보|웹 악보 이미지|팀 보관함 악보|내 보관함 악보|워십북 체험용 악보|직접 업로드 악보/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+
+  return { title, artist }
+}
+
+function stripLrcTimestamps(raw = '') {
+  return String(raw || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/^\s*(?:\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]\s*)+/, '').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+function normalizeMatchToken(s = '') {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9가-힣]/g, '')
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = 4500) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Worship-Book/1.0 (https://worshipbook.app)',
+        Accept: 'application/json',
+      },
+    })
+    if (!res.ok) return null
+    return await res.json().catch(() => null)
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function autoSearchPublicLyrics(rawTitle = '', rawArtist = '') {
+  const { title, artist } = cleanSongQueryForLyrics(rawTitle, rawArtist)
+  if (!title) return { found: false, lyrics: '', source: 'none' }
+
+  const normTargetTitle = normalizeMatchToken(title)
+  const normTargetArtist = normalizeMatchToken(artist)
+
+  // 1. LRCLIB search (fast, free, supports Korean & English worship songs)
+  const queries = []
+  if (artist) queries.push(`${title} ${artist}`)
+  queries.push(title)
+
+  let bestCandidate = null
+  let bestScore = -1
+
+  for (const q of queries) {
+    const data = await fetchJsonWithTimeout(
+      `https://lrclib.net/api/search?q=${encodeURIComponent(q)}`,
+      5000
+    )
+    if (!Array.isArray(data) || data.length === 0) continue
+
+    for (const item of data) {
+      if (!item || item.instrumental) continue
+      const rawLyrics = item.plainLyrics || item.syncedLyrics || ''
+      const cleanedLyrics = stripLrcTimestamps(rawLyrics)
+      if (cleanedLyrics.length < 35) continue
+
+      const candTitle = String(item.trackName || item.name || '')
+      const candArtist = String(item.artistName || '')
+      const normCandTitle = normalizeMatchToken(candTitle)
+      const normCandArtist = normalizeMatchToken(candArtist)
+
+      let score = 0
+      if (normCandTitle === normTargetTitle) score += 100
+      else if (normTargetTitle && normCandTitle.includes(normTargetTitle)) score += 62
+      else if (normCandTitle && normTargetTitle.includes(normCandTitle) && normCandTitle.length >= 2) {
+        score += 36
+      } else {
+        continue
+      }
+
+      // Strongly prefer single songs over multi-song medleys containing '/'
+      if (candTitle.includes('/')) score -= 18
+      // Prefer matches that also share artist name
+      if (normTargetArtist && (normCandArtist.includes(normTargetArtist) || normTargetArtist.includes(normCandArtist))) {
+        score += 24
+      }
+      // Prefer lyrics with reasonable song length
+      const lineCount = cleanedLyrics.split('\n').filter(Boolean).length
+      if (lineCount >= 6 && lineCount <= 120) score += 10
+
+      if (score > bestScore) {
+        bestScore = score
+        bestCandidate = {
+          found: true,
+          title: candTitle,
+          artist: candArtist,
+          lyrics: cleanedLyrics,
+          source: 'lrclib',
+        }
+      }
+    }
+
+    if (bestCandidate && bestScore >= 60) break
+  }
+
+  if (bestCandidate && bestScore >= 36) {
+    return bestCandidate
+  }
+
+  // 2. Fallback for English worship songs via lyrics.ovh
+  if (artist && /^[a-z0-9\s'&.,!?-]+$/i.test(title)) {
+    const ovh = await fetchJsonWithTimeout(
+      `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`,
+      4200
+    )
+    const cleaned = stripLrcTimestamps(ovh?.lyrics || '')
+    if (cleaned.length >= 35) {
+      return {
+        found: true,
+        title,
+        artist,
+        lyrics: cleaned,
+        source: 'lyrics.ovh',
+      }
+    }
+  }
+
+  return { found: false, lyrics: '', source: 'none' }
 }
 
 // ============================================================================

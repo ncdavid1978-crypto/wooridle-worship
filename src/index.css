@@ -16102,6 +16102,41 @@ html:-webkit-full-screen #root {
   }
 }
 
+.lyrics-col-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.btn-extract-lyrics-cta.is-autofind {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+.btn-extract-lyrics-cta.is-autofind:hover:not(:disabled) {
+  background: #115e59;
+  border-color: #115e59;
+}
+.lyrics-mini-tool-btn.is-autofind {
+  background: rgba(15, 118, 110, 0.1);
+  border-color: rgba(15, 118, 110, 0.34);
+  color: #0f766e;
+  font-weight: 700;
+}
+.stage-dark .lyrics-mini-tool-btn.is-autofind {
+  background: rgba(45, 212, 191, 0.14);
+  border-color: rgba(45, 212, 191, 0.32);
+  color: #5eead4;
+}
+.lyrics-cached-chip.is-autofound {
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+}
+.stage-dark .lyrics-cached-chip.is-autofound {
+  background: rgba(45, 212, 191, 0.16);
+  color: #5eead4;
+}
+
 
 
 
