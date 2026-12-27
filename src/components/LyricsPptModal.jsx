@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AlignCenter,
   AlignLeft,
+  AlignRight,
   BookMarked,
   Check,
   ChevronLeft,
@@ -9,7 +11,9 @@ import {
   Download,
   FileText,
   Loader2,
+  Move,
   Presentation,
+  RotateCcw,
   Search,
   Sparkles,
   X,
@@ -27,6 +31,38 @@ import {
   PPT_THEMES,
 } from '../utils/lyricsPpt'
 import { findCachedLyricsInLibrary } from '../utils/songLibrary'
+
+const PPT_LAYOUT_STORAGE_KEY = 'worshipbook_ppt_layout_v1'
+const DEFAULT_PPT_LAYOUT = {
+  fontSize: 40,
+  textXPercent: 50,
+  textYPercent: 50,
+  boxWidthPercent: 86,
+  lineHeight: 1.4,
+  textAlign: 'center',
+  showLowerThirdBg: false,
+}
+
+function readSavedPptLayout() {
+  try {
+    const raw = window.localStorage.getItem(PPT_LAYOUT_STORAGE_KEY)
+    if (!raw) return DEFAULT_PPT_LAYOUT
+    const parsed = JSON.parse(raw)
+    return {
+      fontSize: Math.max(18, Math.min(72, Number(parsed.fontSize) || 40)),
+      textXPercent: Math.max(15, Math.min(85, Number(parsed.textXPercent) || 50)),
+      textYPercent: Math.max(12, Math.min(88, Number(parsed.textYPercent) || 50)),
+      boxWidthPercent: Math.max(30, Math.min(96, Number(parsed.boxWidthPercent) || 86)),
+      lineHeight: Math.max(1.05, Math.min(2.0, Number(parsed.lineHeight) || 1.4)),
+      textAlign: ['left', 'center', 'right'].includes(parsed.textAlign)
+        ? parsed.textAlign
+        : 'center',
+      showLowerThirdBg: Boolean(parsed.showLowerThirdBg),
+    }
+  } catch {
+    return DEFAULT_PPT_LAYOUT
+  }
+}
 
 export default function LyricsPptModal({
   isOpen,
@@ -49,18 +85,124 @@ export default function LyricsPptModal({
   const [includeSongTitle, setIncludeSongTitle] = useState(true)
   const [includeSectionHeaders, setIncludeSectionHeaders] = useState(false)
 
-  // PPT Options
+  // PPT Options (detailed position & size persisted in localStorage)
+  const initialLayout = useMemo(() => readSavedPptLayout(), [])
   const [themeId, setThemeId] = useState('worship-dark')
   const [aspectRatio, setAspectRatio] = useState('16:9')
   const [linesPerSlide, setLinesPerSlide] = useState(2)
-  const [fontSize, setFontSize] = useState(40)
-  const [textPosition, setTextPosition] = useState('center')
+  const [fontSize, setFontSize] = useState(initialLayout.fontSize)
+  const [textXPercent, setTextXPercent] = useState(initialLayout.textXPercent)
+  const [textYPercent, setTextYPercent] = useState(initialLayout.textYPercent)
+  const [boxWidthPercent, setBoxWidthPercent] = useState(initialLayout.boxWidthPercent)
+  const [lineHeight, setLineHeight] = useState(initialLayout.lineHeight)
+  const [textAlign, setTextAlign] = useState(initialLayout.textAlign)
+  const [showLowerThirdBg, setShowLowerThirdBg] = useState(initialLayout.showLowerThirdBg)
   const [includeCoverSlide, setIncludeCoverSlide] = useState(true)
   const [includeSongTitleSlide, setIncludeSongTitleSlide] = useState(true)
   const [blankBetweenSongs, setBlankBetweenSongs] = useState(true)
   const [showFooterMeta, setShowFooterMeta] = useState(true)
   const [includeSectionBadge, setIncludeSectionBadge] = useState(false)
   const [previewIdx, setPreviewIdx] = useState(0)
+  const [isDraggingBox, setIsDraggingBox] = useState(false)
+  const stageRef = useRef(null)
+  const [stageWidthPx, setStageWidthPx] = useState(520)
+
+  const textPosition =
+    showLowerThirdBg && textYPercent >= 70
+      ? 'bottom'
+      : textYPercent <= 30
+        ? 'top'
+        : Math.abs(textYPercent - 50) <= 6 && Math.abs(textXPercent - 50) <= 4
+          ? 'center'
+          : 'custom'
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        PPT_LAYOUT_STORAGE_KEY,
+        JSON.stringify({
+          fontSize,
+          textXPercent,
+          textYPercent,
+          boxWidthPercent,
+          lineHeight,
+          textAlign,
+          showLowerThirdBg,
+        })
+      )
+    } catch {
+      // ignore storage errors
+    }
+  }, [fontSize, textXPercent, textYPercent, boxWidthPercent, lineHeight, textAlign, showLowerThirdBg])
+
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'ppt' || !stageRef.current) return undefined
+    const el = stageRef.current
+    const updateWidth = () => {
+      const w = el.getBoundingClientRect().width
+      if (w > 100) setStageWidthPx(w)
+    }
+    updateWidth()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(updateWidth)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [isOpen, activeTab, aspectRatio])
+
+  const applyLayoutPreset = (preset) => {
+    if (preset === 'center') {
+      setTextXPercent(50)
+      setTextYPercent(50)
+      setBoxWidthPercent(86)
+      setShowLowerThirdBg(false)
+      setTextAlign('center')
+    } else if (preset === 'bottom') {
+      setTextXPercent(50)
+      setTextYPercent(81)
+      setBoxWidthPercent(88)
+      setShowLowerThirdBg(true)
+      setTextAlign('center')
+    } else if (preset === 'top') {
+      setTextXPercent(50)
+      setTextYPercent(21)
+      setBoxWidthPercent(86)
+      setShowLowerThirdBg(false)
+      setTextAlign('center')
+    } else if (preset === 'reset') {
+      setFontSize(DEFAULT_PPT_LAYOUT.fontSize)
+      setTextXPercent(DEFAULT_PPT_LAYOUT.textXPercent)
+      setTextYPercent(DEFAULT_PPT_LAYOUT.textYPercent)
+      setBoxWidthPercent(DEFAULT_PPT_LAYOUT.boxWidthPercent)
+      setLineHeight(DEFAULT_PPT_LAYOUT.lineHeight)
+      setTextAlign(DEFAULT_PPT_LAYOUT.textAlign)
+      setShowLowerThirdBg(DEFAULT_PPT_LAYOUT.showLowerThirdBg)
+    }
+  }
+
+  const handleBoxPointerDown = (e) => {
+    if (!stageRef.current) return
+    e.preventDefault()
+    const stageRect = stageRef.current.getBoundingClientRect()
+    const startX = e.clientX
+    const startY = e.clientY
+    const origX = textXPercent
+    const origY = textYPercent
+    setIsDraggingBox(true)
+
+    const onMove = (ev) => {
+      const dxPct = ((ev.clientX - startX) / Math.max(1, stageRect.width)) * 100
+      const dyPct = ((ev.clientY - startY) / Math.max(1, stageRect.height)) * 100
+      setTextXPercent(Math.round(Math.max(15, Math.min(85, origX + dxPct))))
+      setTextYPercent(Math.round(Math.max(12, Math.min(88, origY + dyPct))))
+    }
+    const onUp = () => {
+      setIsDraggingBox(false)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
 
   const songs = useMemo(() => conti?.songs || [], [conti])
 
@@ -121,6 +263,12 @@ export default function LyricsPptModal({
       linesPerSlide,
       fontSize,
       textPosition,
+      textXPercent,
+      textYPercent,
+      boxWidthPercent,
+      lineHeight,
+      textAlign,
+      showLowerThirdBg,
       includeCoverSlide,
       includeSongTitleSlide,
       blankBetweenSongs,
@@ -133,6 +281,12 @@ export default function LyricsPptModal({
       linesPerSlide,
       fontSize,
       textPosition,
+      textXPercent,
+      textYPercent,
+      boxWidthPercent,
+      lineHeight,
+      textAlign,
+      showLowerThirdBg,
       includeCoverSlide,
       includeSongTitleSlide,
       blankBetweenSongs,
@@ -149,6 +303,9 @@ export default function LyricsPptModal({
   const clampedPreviewIdx = Math.min(Math.max(0, previewIdx), Math.max(0, deck.length - 1))
   const currentSlide = deck[clampedPreviewIdx] || null
   const activeTheme = getPptTheme(themeId)
+  // 1:1 WYSIWYG preview font scale matching PowerPoint pt -> slide width in inches (72 pt/in)
+  const slideWidthPt = (aspectRatio === '4:3' ? 10 : 13.333) * 72
+  const previewScale = stageWidthPx / slideWidthPt
 
   if (!isOpen || !conti) return null
 
@@ -538,6 +695,7 @@ export default function LyricsPptModal({
                 </div>
 
                 <div
+                  ref={stageRef}
                   className={`ppt-slide-stage ${aspectRatio === '4:3' ? 'ratio-4x3' : 'ratio-16x9'}`}
                   style={{
                     background: activeTheme.bgCss,
@@ -580,16 +738,50 @@ export default function LyricsPptModal({
                       </p>
                     </div>
                   ) : (
-                    <div className={`ppt-slide-lyric pos-${textPosition}`}>
+                    <div className="ppt-slide-lyric is-custom-layout">
                       {currentSlide.section && (
                         <span className="ppt-lyric-sec-tag" style={{ color: activeTheme.accentCss }}>
                           {currentSlide.section}
                         </span>
                       )}
+
+                      {showLowerThirdBg && (
+                        <div
+                          className="ppt-lyric-strip-bg"
+                          style={{
+                            top: `${textYPercent}%`,
+                            background: activeTheme.dark
+                              ? 'rgba(0, 0, 0, 0.72)'
+                              : 'rgba(239, 234, 224, 0.85)',
+                            height: `${Math.max(
+                              16,
+                              Math.min(
+                                88,
+                                (((currentSlide.lines?.length || 2) *
+                                  fontSize *
+                                  lineHeight *
+                                  previewScale) /
+                                  Math.max(1, stageWidthPx * (aspectRatio === '4:3' ? 0.75 : 0.5625))) *
+                                  100 +
+                                  10
+                              )
+                            )}%`,
+                          }}
+                          aria-hidden="true"
+                        />
+                      )}
+
                       <div
-                        className={`ppt-lyric-text-box ${textPosition === 'bottom' ? 'is-lower-third' : ''}`}
+                        className={`ppt-lyric-text-box is-draggable ${isDraggingBox ? 'is-dragging' : ''}`}
+                        onPointerDown={handleBoxPointerDown}
+                        title="드래그해서 가사 위치를 직접 이동할 수 있습니다"
                         style={{
-                          fontSize: `${Math.round(fontSize * 0.48)}px`,
+                          left: `${textXPercent}%`,
+                          top: `${textYPercent}%`,
+                          width: `${boxWidthPercent}%`,
+                          fontSize: `${Math.max(10, fontSize * previewScale)}px`,
+                          lineHeight,
+                          textAlign,
                           textShadow: activeTheme.dark ? '0 2px 8px rgba(0,0,0,0.65)' : 'none',
                         }}
                       >
@@ -597,6 +789,7 @@ export default function LyricsPptModal({
                           <div key={lIdx}>{line}</div>
                         ))}
                       </div>
+
                       {showFooterMeta && (
                         <div className="ppt-slide-footer" style={{ color: activeTheme.mutedCss }}>
                           <span>{currentSlide.songTitle}</span>
@@ -605,6 +798,11 @@ export default function LyricsPptModal({
                           </span>
                         </div>
                       )}
+
+                      <span className="ppt-drag-hint-pill" aria-hidden="true">
+                        <Move size={11} />
+                        <span>드래그로 위치 이동 ({textXPercent}%, {textYPercent}%)</span>
+                      </span>
                     </div>
                   )}
                 </div>
@@ -680,24 +878,175 @@ export default function LyricsPptModal({
                   </div>
                 </div>
 
+                <div className="ppt-setting-group">
+                  <div className="ppt-setting-head-row">
+                    <span className="ppt-setting-label">자막 위치 프리셋</span>
+                    <button
+                      type="button"
+                      className="ppt-reset-btn"
+                      onClick={() => applyLayoutPreset('reset')}
+                      title="가사 위치와 크기를 기본값으로 초기화합니다"
+                    >
+                      <RotateCcw size={12} />
+                      <span>초기화</span>
+                    </button>
+                  </div>
+                  <div className="ppt-seg-btns">
+                    <button
+                      type="button"
+                      className={textPosition === 'center' ? 'active' : ''}
+                      onClick={() => applyLayoutPreset('center')}
+                    >
+                      가운데
+                    </button>
+                    <button
+                      type="button"
+                      className={textPosition === 'bottom' ? 'active' : ''}
+                      onClick={() => applyLayoutPreset('bottom')}
+                    >
+                      하단 자막 (라이브)
+                    </button>
+                    <button
+                      type="button"
+                      className={textPosition === 'top' ? 'active' : ''}
+                      onClick={() => applyLayoutPreset('top')}
+                    >
+                      상단 자막
+                    </button>
+                  </div>
+                </div>
+
+                {/* Granular Sliders: Font Size, Y, X, Box Width, Line Height */}
+                <div className="ppt-detail-sliders">
+                  <div className="ppt-slider-row">
+                    <div className="ppt-slider-head">
+                      <label htmlFor="slider-ppt-font">글자 크기</label>
+                      <div className="ppt-slider-value-wrap">
+                        <button
+                          type="button"
+                          className="ppt-nudge-btn"
+                          onClick={() => setFontSize((v) => Math.max(18, v - 1))}
+                          aria-label="글자 크기 1pt 줄이기"
+                        >
+                          -
+                        </button>
+                        <strong>{fontSize} pt</strong>
+                        <button
+                          type="button"
+                          className="ppt-nudge-btn"
+                          onClick={() => setFontSize((v) => Math.min(72, v + 1))}
+                          aria-label="글자 크기 1pt 키우기"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      id="slider-ppt-font"
+                      type="range"
+                      min={18}
+                      max={72}
+                      step={1}
+                      value={fontSize}
+                      onChange={(e) => setFontSize(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="ppt-slider-grid-2">
+                    <div className="ppt-slider-row">
+                      <div className="ppt-slider-head">
+                        <label htmlFor="slider-ppt-y">세로 위치 (Y)</label>
+                        <strong>{textYPercent}%</strong>
+                      </div>
+                      <input
+                        id="slider-ppt-y"
+                        type="range"
+                        min={12}
+                        max={88}
+                        step={1}
+                        value={textYPercent}
+                        onChange={(e) => setTextYPercent(Number(e.target.value))}
+                      />
+                    </div>
+
+                    <div className="ppt-slider-row">
+                      <div className="ppt-slider-head">
+                        <label htmlFor="slider-ppt-x">가로 위치 (X)</label>
+                        <strong>{textXPercent}%</strong>
+                      </div>
+                      <input
+                        id="slider-ppt-x"
+                        type="range"
+                        min={15}
+                        max={85}
+                        step={1}
+                        value={textXPercent}
+                        onChange={(e) => setTextXPercent(Number(e.target.value))}
+                      />
+                    </div>
+
+                    <div className="ppt-slider-row">
+                      <div className="ppt-slider-head">
+                        <label htmlFor="slider-ppt-width">상자 너비</label>
+                        <strong>{boxWidthPercent}%</strong>
+                      </div>
+                      <input
+                        id="slider-ppt-width"
+                        type="range"
+                        min={30}
+                        max={96}
+                        step={1}
+                        value={boxWidthPercent}
+                        onChange={(e) => setBoxWidthPercent(Number(e.target.value))}
+                      />
+                    </div>
+
+                    <div className="ppt-slider-row">
+                      <div className="ppt-slider-head">
+                        <label htmlFor="slider-ppt-lh">줄 간격</label>
+                        <strong>{lineHeight.toFixed(2)}</strong>
+                      </div>
+                      <input
+                        id="slider-ppt-lh"
+                        type="range"
+                        min={1.05}
+                        max={2.0}
+                        step={0.05}
+                        value={lineHeight}
+                        onChange={(e) => setLineHeight(Number(e.target.value))}
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <div className="ppt-setting-row two-col">
                   <div className="ppt-setting-group">
-                    <span className="ppt-setting-label">글자 크기</span>
+                    <span className="ppt-setting-label">가로 정렬</span>
                     <div className="ppt-seg-btns">
-                      {[
-                        { val: 34, label: '보통' },
-                        { val: 40, label: '크게' },
-                        { val: 46, label: '특대' },
-                      ].map((opt) => (
-                        <button
-                          key={opt.val}
-                          type="button"
-                          className={fontSize === opt.val ? 'active' : ''}
-                          onClick={() => setFontSize(opt.val)}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
+                      <button
+                        type="button"
+                        className={textAlign === 'left' ? 'active' : ''}
+                        onClick={() => setTextAlign('left')}
+                        aria-label="왼쪽 정렬"
+                      >
+                        <AlignLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className={textAlign === 'center' ? 'active' : ''}
+                        onClick={() => setTextAlign('center')}
+                        aria-label="가운데 정렬"
+                      >
+                        <AlignCenter size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className={textAlign === 'right' ? 'active' : ''}
+                        onClick={() => setTextAlign('right')}
+                        aria-label="오른쪽 정렬"
+                      >
+                        <AlignRight size={14} />
+                      </button>
                     </div>
                   </div>
 
@@ -719,23 +1068,14 @@ export default function LyricsPptModal({
                 </div>
 
                 <div className="ppt-setting-group">
-                  <span className="ppt-setting-label">자막 위치</span>
-                  <div className="ppt-seg-btns">
-                    <button
-                      type="button"
-                      className={textPosition === 'center' ? 'active' : ''}
-                      onClick={() => setTextPosition('center')}
-                    >
-                      화면 가운데 (예배당 스크린)
-                    </button>
-                    <button
-                      type="button"
-                      className={textPosition === 'bottom' ? 'active' : ''}
-                      onClick={() => setTextPosition('bottom')}
-                    >
-                      하단 자막 (유튜브·라이브)
-                    </button>
-                  </div>
+                  <label className="ppt-bar-toggle">
+                    <input
+                      type="checkbox"
+                      checked={showLowerThirdBg}
+                      onChange={(e) => setShowLowerThirdBg(e.target.checked)}
+                    />
+                    <span>가사 뒤 반투명 배경 띠 표시 (영상·라이브 자막용)</span>
+                  </label>
                 </div>
 
                 <div className="ppt-setting-group">

@@ -262,7 +262,7 @@ export function autoFormatLyricsForPpt(rawText = '', { maxCharsPerLine = 22, lin
   return groups.join('\n\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-function compressImageForLyricsOcr(src, maxDim = 1024, quality = 0.72) {
+function compressImageForLyricsOcr(src, maxDim = 1600, quality = 0.84) {
   return new Promise((resolve) => {
     if (!src) {
       resolve('')
@@ -291,12 +291,7 @@ function compressImageForLyricsOcr(src, maxDim = 1024, quality = 0.72) {
         }
         ctx.fillStyle = '#FFFFFF'
         ctx.fillRect(0, 0, cw, ch)
-        // High-contrast grayscale boosts Hangul readability under staff lines while shrinking payload
-        try {
-          ctx.filter = 'grayscale(100%) contrast(135%) brightness(106%)'
-        } catch {
-          // fallback for older browsers without canvas filter
-        }
+        // Preserve original anti-aliased strokes (high contrast filters clip thin Hangul lines)
         ctx.drawImage(img, 0, 0, cw, ch)
         resolve(canvas.toDataURL('image/jpeg', quality))
       } catch {
@@ -314,9 +309,9 @@ export async function extractLyricsFromImageApi(song) {
     throw new Error('가사를 추출할 악보 이미지가 없습니다.')
   }
 
-  const preparedDataUrl = await compressImageForLyricsOcr(sourceUrl, 1024, 0.72)
+  const preparedDataUrl = await compressImageForLyricsOcr(sourceUrl, 1600, 0.84)
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 28000)
+  const timeout = setTimeout(() => controller.abort(), 36000)
 
   let res
   try {
@@ -545,9 +540,31 @@ export async function generateLyricsPptxFile(conti, lyricsMap = {}, options = {}
     themeId = 'worship-dark',
     aspectRatio = '16:9',
     fontSize = 40,
-    textPosition = 'center', // 'center' | 'bottom'
+    textPosition = 'center', // 'center' | 'bottom' | 'top' | 'custom'
+    textXPercent,
+    textYPercent,
+    boxWidthPercent = 86,
+    lineHeight = 1.4,
+    textAlign = 'center', // 'left' | 'center' | 'right'
+    showLowerThirdBg,
     showFooterMeta = true,
   } = options
+
+  const resolvedX =
+    typeof textXPercent === 'number' ? Math.max(10, Math.min(90, textXPercent)) : 50
+  const resolvedY =
+    typeof textYPercent === 'number'
+      ? Math.max(12, Math.min(88, textYPercent))
+      : textPosition === 'bottom'
+        ? 82
+        : textPosition === 'top'
+          ? 20
+          : 50
+  const resolvedW = Math.max(25, Math.min(98, Number(boxWidthPercent) || 86))
+  const resolvedLineHeight = Math.max(1.0, Math.min(2.2, Number(lineHeight) || 1.4))
+  const resolvedAlign = ['left', 'center', 'right'].includes(textAlign) ? textAlign : 'center'
+  const resolvedShowBar =
+    typeof showLowerThirdBg === 'boolean' ? showLowerThirdBg : textPosition === 'bottom'
 
   const deck = buildPresentationDeckModel(conti, lyricsMap, options)
   if (deck.length === 0) {
@@ -692,7 +709,11 @@ export async function generateLyricsPptxFile(conti, lyricsMap = {}, options = {}
       const lyricText = (item.lines || []).join('\n')
       const lineCount = Math.max(1, item.lines?.length || 1)
       const adjustedFontSize =
-        lineCount >= 4 ? Math.max(26, fontSize - 8) : lineCount === 3 ? Math.max(30, fontSize - 4) : fontSize
+        lineCount >= 4
+          ? Math.max(18, fontSize - 6)
+          : lineCount === 3
+            ? Math.max(18, fontSize - 3)
+            : Math.max(16, Math.min(84, fontSize))
 
       if (item.section) {
         slide.addText(item.section, {
@@ -708,46 +729,42 @@ export async function generateLyricsPptxFile(conti, lyricsMap = {}, options = {}
         })
       }
 
-      if (textPosition === 'bottom') {
-        // Lower-third broadcast subtitle strip
+      // Compute exact box bounds centered at (resolvedX%, resolvedY%)
+      const boxW = (W * resolvedW) / 100
+      const estTextH = (adjustedFontSize / 72) * resolvedLineHeight * lineCount + 0.55
+      const boxH = Math.min(H * 0.84, Math.max(1.3, estTextH))
+      const rawLeft = (W * resolvedX) / 100 - boxW / 2
+      const boxX = Math.max(0.15, Math.min(W - boxW - 0.15, rawLeft))
+      const rawTop = (H * resolvedY) / 100 - boxH / 2
+      const boxY = Math.max(0.15, Math.min(H - boxH - 0.15, rawTop))
+
+      if (resolvedShowBar) {
+        const barH = Math.min(H, boxH + 0.35)
+        const barY = Math.max(0, Math.min(H - barH, boxY - 0.175))
         slide.addShape(pptx.ShapeType.rect, {
           x: 0,
-          y: H - 2.35,
+          y: barY,
           w: W,
-          h: 2.35,
+          h: barH,
           fill: { color: theme.dark ? '000000' : theme.cardBg, transparency: theme.dark ? 28 : 15 },
           line: { type: 'none' },
         })
-        slide.addText(lyricText, {
-          x: W * 0.06,
-          y: H - 2.15,
-          w: W * 0.88,
-          h: 1.75,
-          fontFace,
-          fontSize: Math.max(28, adjustedFontSize - 4),
-          bold: true,
-          color: theme.text,
-          align: 'center',
-          valign: 'middle',
-          lineSpacingMultiple: 1.32,
-          shadow: textShadow,
-        })
-      } else {
-        slide.addText(lyricText, {
-          x: W * 0.07,
-          y: 0.9,
-          w: W * 0.86,
-          h: H - 1.9,
-          fontFace,
-          fontSize: adjustedFontSize,
-          bold: true,
-          color: theme.text,
-          align: 'center',
-          valign: 'middle',
-          lineSpacingMultiple: 1.42,
-          shadow: textShadow,
-        })
       }
+
+      slide.addText(lyricText, {
+        x: boxX,
+        y: boxY,
+        w: boxW,
+        h: boxH,
+        fontFace,
+        fontSize: adjustedFontSize,
+        bold: true,
+        color: theme.text,
+        align: resolvedAlign,
+        valign: 'middle',
+        lineSpacingMultiple: resolvedLineHeight,
+        shadow: textShadow,
+      })
 
       if (showFooterMeta) {
         slide.addText(`${item.songTitle}`, {

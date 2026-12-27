@@ -1216,7 +1216,7 @@ async function discoverGeminiVisionModels(apiKey) {
       .map((m) => String(m.name || '').replace(/^models\//, ''))
       .filter((name) => {
         if (!name.startsWith('gemini-')) return false
-        if (/embedding|aqa|imagen|veo|tts|audio|robotics|computer-use|deep-research|nano|gemma|1\.0|1\.5|2\.0/i.test(name)) {
+        if (/embedding|aqa|imagen|veo|tts|audio|robotics|computer-use|deep-research|nano|gemma|1\.0|1\.5/i.test(name)) {
           return false
         }
         return /flash|pro/i.test(name)
@@ -1226,8 +1226,8 @@ async function discoverGeminiVisionModels(apiKey) {
       let score = 0
       const verMatch = name.match(/^gemini-(\d+(?:\.\d+)?)/)
       if (verMatch) score += parseFloat(verMatch[1]) * 100
-      if (name.includes('flash-lite')) score += 55
-      else if (name.includes('flash')) score += 40
+      if (name.includes('flash') && !name.includes('flash-lite')) score += 55
+      else if (name.includes('flash-lite')) score += 45
       else if (name.includes('pro')) score += 20
       if (name.endsWith('-latest')) score += 10
       if (/preview|exp/i.test(name)) score -= 8
@@ -1678,20 +1678,28 @@ function cleanExtractedLyricsText(rawText = '') {
 }
 
 async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint = '' } = {}) {
-  const prompt = `한국 교회 찬양 악보 이미지에서 인쇄된 노래 가사만 정확히 추출하세요.
+  const prompt = `당신은 한국 교회 찬양 악보 OCR 전문가입니다. 첨부된 악보 이미지에서 인쇄된 노래 가사만 정확히 추출하세요.
 규칙:
-- 코드(G, D/F#, Em7 등), 마디번호, 박자, 템포, 작곡가, 저작권 문구 제외. 오직 노래 가사만 출력.
-- 절대 창작하지 말고 이미지에 적힌 한글/영문 가사 그대로 띄어쓰기하여 전사.
+- 코드(G, D/F#, Em7, Csus4 등), 마디번호, 박자, 템포, 악기/연주 지시어(Intro, Fine, D.S. 등), 작곡가, 저작권 문구 제외. 오직 노래 가사만 출력.
+- 절대 창작하지 말고 이미지에 적힌 한글/영문 가사 그대로 전사.
+- 음표 아래 음절마다 떨어져 있는 한글 가사("나 같 은 죄 인 살 리 신")는 반드시 자연스러운 한국어 띄어쓰기("나 같은 죄인 살리신")로 합쳐서 출력.
 - PPT 자막용으로 한 줄 12~22자 내외 자연스러운 호흡으로 줄바꿈, 절/후렴/브릿지 사이는 빈 줄 1줄.
-- 1절·2절이 오선지 아래 두 줄로 나란히 있으면 1절 끝까지 적고 빈 줄 뒤 2절 작성.
+- 1절·2절이 오선지 아래 두 줄로 나란히 있으면 1절을 끝까지 먼저 적고, 빈 줄 1줄 뒤 2절을 작성.
+- 사진이 다소 흐리거나 기울어졌어도 보이는 가사는 최대한 정확히 판독.
 - 가사가 전혀 안 보이면 정확히 NO_LYRICS 만 출력.
 - 설명·코드블록 없이 가사 본문만 출력.${titleHint ? `\n- 곡명 참고: ${titleHint}` : ''}`
 
-  // Ultra-fast lite model first (typically 1.5~4s), single standard flash fallback
-  const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash']
+  // Strong Korean vision OCR model first, with fast & stable fallbacks if overloaded
+  const models = [
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.0-flash',
+    'gemini-2.0-flash-lite',
+  ]
   let discoveredTried = false
   let lastError = '악보 이미지에서 가사를 추출하지 못했습니다.'
-  const overallDeadline = Date.now() + 24000
+  let sawHighDemand = false
+  const overallDeadline = Date.now() + 32000
 
   const callOnce = async (model, includeThinkingZero, timeoutMs) => {
     const controller = new AbortController()
@@ -1699,10 +1707,10 @@ async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint
     try {
       const generationConfig = {
         temperature: 0.05,
-        maxOutputTokens: 1400,
+        maxOutputTokens: 1600,
         responseMimeType: 'text/plain',
       }
-      if (includeThinkingZero) {
+      if (includeThinkingZero && /^gemini-2\.5/i.test(model)) {
         generationConfig.thinkingConfig = { thinkingBudget: 0 }
       }
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
@@ -1729,18 +1737,18 @@ async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint
     }
   }
 
-  for (let i = 0; i < models.length && i < 3; i++) {
+  for (let i = 0; i < models.length && i < 6; i++) {
     const remainingMs = overallDeadline - Date.now()
-    if (remainingMs < 3000) break
+    if (remainingMs < 2500) break
 
     const model = models[i]
-    const attemptTimeout = Math.min(11500, remainingMs)
+    const attemptTimeout = Math.min(10000, remainingMs)
     try {
       let { res, data } = await callOnce(model, true, attemptTimeout)
       if (!res.ok && res.status === 400 && /thinking/i.test(String(data?.error?.message || ''))) {
         const retryRemain = overallDeadline - Date.now()
-        if (retryRemain >= 3000) {
-          ;({ res, data } = await callOnce(model, false, Math.min(10000, retryRemain)))
+        if (retryRemain >= 2500) {
+          ;({ res, data } = await callOnce(model, false, Math.min(9500, retryRemain)))
         }
       }
 
@@ -1748,7 +1756,7 @@ async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint
         const errMsg = String(data?.error?.message || `Gemini API 오류 (${res.status})`)
         lastError = errMsg
 
-        // Fail fast on API key or quota errors instead of wasting 30+ seconds retrying
+        // Fail fast on API key or quota errors instead of wasting retries
         if (res.status === 401 || res.status === 403) {
           throw new Error('Vercel에 등록된 GEMINI_API_KEY가 올바르지 않거나 권한이 없습니다. API 키를 확인해 주세요.')
         }
@@ -1756,7 +1764,16 @@ async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint
           throw new Error('무료 AI 호출 한도에 잠시 도달했습니다. 1분 뒤 다시 시도하거나 [가사 검색]으로 붙여넣어 주세요.')
         }
 
-        if (!discoveredTried && (res.status === 404 || /no longer available|not found/i.test(errMsg))) {
+        const isOverloaded =
+          res.status === 503 ||
+          res.status === 500 ||
+          /high demand|overloaded|unavailable|temporarily/i.test(errMsg)
+        if (isOverloaded) sawHighDemand = true
+
+        if (
+          !discoveredTried &&
+          (isOverloaded || res.status === 404 || /no longer available|not found/i.test(errMsg))
+        ) {
           discoveredTried = true
           const live = await discoverGeminiVisionModels(apiKey)
           for (const m of live) {
@@ -1772,7 +1789,6 @@ async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint
         .trim()
 
       if (/^NO_LYRICS$/i.test(rawText)) {
-        // Model clearly saw the image and found no lyrics — don't waste time retrying slower models
         throw new Error('악보 이미지에서 가사를 읽지 못했습니다. [가사 검색]으로 복사해 붙여넣거나 더 선명한 악보를 사용해 주세요.')
       }
 
@@ -1798,6 +1814,9 @@ async function extractLyricsWithGemini(apiKey, { mimeType, base64 }, { titleHint
     }
   }
 
+  if (sawHighDemand) {
+    throw new Error('AI 가사 추출 서버가 일시적으로 혼잡합니다. 잠시 후 다시 시도하거나 [가사 검색]으로 바로 붙여넣어 주세요.')
+  }
   throw new Error(lastError)
 }
 
