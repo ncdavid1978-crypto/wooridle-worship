@@ -84,9 +84,7 @@ export function buildYoutubeThumbnailUrl(input = '') {
   return `https://i.ytimg.com/vi/${id}/mqdefault.jpg`
 }
 
-export function buildYoutubeSearchUrl(title = '', key = '', artist = '') {
-  const query = [String(title || '').trim(), key ? `${key}키` : '', String(artist || '').trim(), '찬양']
-    .filter(Boolean)
-    .join(' ')
+export function buildYoutubeSearchUrl(title = '') {
+  const query = String(title || '').trim()
   return `https://www.youtube.com/results?search_query=${encodeURIComponent(query || '찬양 예배')}`
 }

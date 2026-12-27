@@ -69,7 +69,7 @@ export default function YoutubeReferenceBar({
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
   const embedUrl = buildYoutubeEmbedUrl(videoId, { enableJsApi: true, origin })
   const watchUrl = buildYoutubeWatchUrl(videoId)
-  const searchUrl = buildYoutubeSearchUrl(song?.title, song?.key, song?.artist)
+  const searchUrl = buildYoutubeSearchUrl(song?.title)
 
   // Sync URL form and reset playback readouts when song or videoId changes
   useEffect(() => {
@@ -568,7 +568,7 @@ export default function YoutubeReferenceBar({
             >
               <Search size={12} />
               <span>
-                유튜브에서 &quot;{song.title} {song.key ? `${song.key}키` : ''}&quot; 바로 찾아 선택하기
+                유튜브에서 &quot;{song.title}&quot; 바로 찾아 선택하기
               </span>
             </button>
             <a href={searchUrl} target="_blank" rel="noreferrer" className="yt-ref-ext-fallback">

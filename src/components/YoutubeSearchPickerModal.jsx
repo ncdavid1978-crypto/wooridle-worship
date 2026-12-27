@@ -5,12 +5,7 @@ import { buildYoutubeSearchUrl, normalizeYoutubeUrl } from '../utils/youtube'
 
 function buildInitialQuery(song) {
   if (!song) return ''
-  const title = String(song.title || '').trim()
-  const key = song.key ? `${song.key}키` : ''
-  const rawArtist = String(song.artist || '')
-    .replace(/찬양팀 악보|웹 악보 이미지|팀 보관함 악보|내 보관함 악보|워십북 체험용 악보|직접 업로드 악보/g, '')
-    .trim()
-  return [title, key, rawArtist].filter(Boolean).join(' ')
+  return String(song.title || '').trim()
 }
 
 export default function YoutubeSearchPickerModal({ isOpen, song, onSelectVideo, onClose }) {
@@ -62,7 +57,7 @@ export default function YoutubeSearchPickerModal({ isOpen, song, onSelectVideo, 
 
   if (!isOpen || !song) return null
 
-  const fallbackSearchUrl = buildYoutubeSearchUrl(song.title, song.key, song.artist)
+  const fallbackSearchUrl = buildYoutubeSearchUrl(song.title)
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -101,7 +96,7 @@ export default function YoutubeSearchPickerModal({ isOpen, song, onSelectVideo, 
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="곡명 · 키 · 예배팀으로 검색 (예: 십자가 그 사랑 마커스)"
+              placeholder="곡명으로 검색 (예: 이 세상 험하고, 십자가 그 사랑 마커스)"
               autoFocus
             />
           </div>
