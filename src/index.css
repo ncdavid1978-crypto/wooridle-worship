@@ -15380,6 +15380,538 @@ html:-webkit-full-screen #root {
   }
 }
 
+/* ===== Unified Music Tools Modal (Tuner / Piano Keyboard / Guitar Chord Chart) ===== */
+.home-tuner-modal.music-tools-modal {
+  width: min(860px, 96vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #faf7f0;
+  color: #1c1917;
+  border: 1px solid rgba(15, 118, 110, 0.22);
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.28);
+}
+.stage-dark .home-tuner-modal.music-tools-modal {
+  background: #0f172a;
+  color: #f8fafc;
+  border-color: rgba(45, 212, 191, 0.28);
+}
+.home-tuner-modal.music-tools-modal.is-tab-tuner {
+  width: min(640px, 96vw);
+}
+
+.music-tools-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #f5efe3;
+  border-bottom: 1px solid rgba(120, 113, 108, 0.18);
+}
+.stage-dark .music-tools-header {
+  background: #172033;
+  border-bottom-color: rgba(148, 163, 184, 0.2);
+}
+
+.music-tools-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.music-tools-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 113, 108, 0.22);
+  background: rgba(255, 255, 255, 0.72);
+  color: #44403c;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.music-tools-tab.is-active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.24);
+}
+.stage-dark .music-tools-tab {
+  background: rgba(30, 41, 59, 0.75);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+}
+.stage-dark .music-tools-tab.is-active {
+  background: #0f766e;
+  border-color: #14b8a6;
+  color: #ffffff;
+}
+
+.music-tools-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 113, 108, 0.22);
+  background: rgba(255, 255, 255, 0.75);
+  color: #44403c;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.stage-dark .music-tools-close {
+  background: rgba(30, 41, 59, 0.8);
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+}
+
+.music-tools-body {
+  overflow-y: auto;
+  flex: 1;
+}
+.music-tools-body .guitar-tuner-bar {
+  border-bottom: none;
+}
+
+/* Shared Tool Selectors */
+.piano-tool-panel,
+.guitar-chord-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 16px;
+}
+
+.tool-selector-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tool-selector-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #78716c;
+  min-width: 28px;
+}
+.stage-dark .tool-selector-label {
+  color: #94a3b8;
+}
+.tool-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+.tool-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(120, 113, 108, 0.24);
+  background: #ffffff;
+  color: #292524;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  min-width: 34px;
+}
+.tool-chip:hover {
+  border-color: rgba(15, 118, 110, 0.45);
+}
+.tool-chip.is-active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+.stage-dark .tool-chip {
+  background: #1e293b;
+  border-color: rgba(148, 163, 184, 0.26);
+  color: #e2e8f0;
+}
+.stage-dark .tool-chip.is-active {
+  background: #0f766e;
+  border-color: #2dd4bf;
+  color: #ffffff;
+}
+
+.tool-helper-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #78716c;
+  word-break: keep-all;
+}
+.stage-dark .tool-helper-hint {
+  color: #94a3b8;
+}
+
+/* Piano Keyboard Panel */
+.piano-chord-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 118, 110, 0.2);
+}
+.stage-dark .piano-chord-banner {
+  background: #141e30;
+  border-color: rgba(45, 212, 191, 0.24);
+}
+.piano-chord-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.piano-chord-name-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.piano-chord-title {
+  font-size: 24px;
+  font-weight: 900;
+  color: #0f766e;
+  line-height: 1.1;
+}
+.stage-dark .piano-chord-title {
+  color: #5eead4;
+}
+.piano-chord-notes {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #44403c;
+}
+.stage-dark .piano-chord-notes {
+  color: #cbd5e1;
+}
+.piano-chord-korean {
+  font-size: 12px;
+  color: #78716c;
+}
+.stage-dark .piano-chord-korean {
+  color: #94a3b8;
+}
+
+.piano-play-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 11px;
+  border: none;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.24);
+  white-space: nowrap;
+}
+.piano-play-btn:hover {
+  background: #115e59;
+}
+
+.piano-scroll-wrap {
+  overflow-x: auto;
+  padding: 6px 2px 8px;
+  -webkit-overflow-scrolling: touch;
+}
+.piano-keyboard {
+  position: relative;
+  min-width: 600px;
+  width: 100%;
+  height: 184px;
+  user-select: none;
+  touch-action: manipulation;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(28, 25, 23, 0.28);
+  background: #1c1917;
+  padding: 3px;
+}
+.piano-white-layer {
+  display: grid;
+  grid-template-columns: repeat(15, minmax(0, 1fr));
+  gap: 2px;
+  height: 100%;
+}
+.piano-white-key {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-bottom: 10px;
+  border: 1px solid rgba(120, 113, 108, 0.28);
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(180deg, #ffffff 0%, #f5f2eb 100%);
+  color: #57534e;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.08s ease, transform 0.08s ease;
+}
+.piano-white-key.is-chord {
+  background: linear-gradient(180deg, #f0fdfa 0%, #ccfbf1 100%);
+  color: #0f766e;
+}
+.piano-white-key.is-root {
+  background: linear-gradient(180deg, #ccfbf1 0%, #99f6e4 100%);
+  color: #115e59;
+}
+.piano-white-key.is-pressed,
+.piano-white-key:active {
+  background: #99f6e4;
+  transform: translateY(1px);
+}
+.piano-black-layer {
+  position: absolute;
+  inset: 3px 3px 3px 3px;
+  pointer-events: none;
+}
+.piano-black-key {
+  position: absolute;
+  top: 0;
+  width: calc(100% / 15 * 0.62);
+  height: 60%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 8px;
+  border: 1px solid #0c0a09;
+  border-radius: 0 0 5px 5px;
+  background: linear-gradient(180deg, #292524 0%, #0c0a09 100%);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.piano-black-key.is-chord {
+  background: linear-gradient(180deg, #115e59 0%, #042f2e 100%);
+}
+.piano-black-key.is-root {
+  background: linear-gradient(180deg, #0d9488 0%, #0f766e 100%);
+}
+.piano-black-key.is-pressed,
+.piano-black-key:active {
+  background: #14b8a6;
+}
+.piano-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #14b8a6;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+.piano-white-key.is-root .piano-dot {
+  background: #0f766e;
+  width: 13px;
+  height: 13px;
+}
+.piano-dot.is-on-black {
+  background: #5eead4;
+  width: 10px;
+  height: 10px;
+}
+.piano-black-key.is-root .piano-dot.is-on-black {
+  background: #ffffff;
+}
+.piano-key-label {
+  font-size: 10.5px;
+  line-height: 1;
+}
+
+/* Guitar Chord Chart Panel */
+.guitar-spotlight-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 118, 110, 0.2);
+}
+.stage-dark .guitar-spotlight-card {
+  background: #141e30;
+  border-color: rgba(45, 212, 191, 0.24);
+}
+.guitar-spotlight-diagram {
+  flex-shrink: 0;
+}
+.guitar-spotlight-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.guitar-spotlight-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.guitar-spotlight-name {
+  font-size: 28px;
+  font-weight: 900;
+  color: #0f766e;
+  line-height: 1.1;
+}
+.stage-dark .guitar-spotlight-name {
+  color: #5eead4;
+}
+.guitar-alias-badge {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #78716c;
+}
+.guitar-fret-summary {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: #44403c;
+}
+.stage-dark .guitar-fret-summary {
+  color: #cbd5e1;
+}
+.guitar-tip-pill {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(180, 83, 9, 0.1);
+  border: 1px solid rgba(180, 83, 9, 0.24);
+  color: #b45309;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.stage-dark .guitar-tip-pill {
+  color: #fcd34d;
+  background: rgba(251, 191, 36, 0.14);
+}
+
+.guitar-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 113, 108, 0.26);
+  background: #ffffff;
+  color: #57534e;
+}
+.stage-dark .guitar-search-row {
+  background: #1e293b;
+  border-color: rgba(148, 163, 184, 0.26);
+  color: #cbd5e1;
+}
+.guitar-search-row input {
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  width: 100%;
+  font-size: 13px;
+}
+
+.guitar-chord-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 10px;
+}
+.guitar-chord-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(120, 113, 108, 0.2);
+  background: #ffffff;
+  color: #1c1917;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.guitar-chord-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(15, 118, 110, 0.42);
+}
+.guitar-chord-card.is-active {
+  border-color: #0f766e;
+  background: #f0fdfa;
+  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.14);
+}
+.stage-dark .guitar-chord-card {
+  background: #141e30;
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #f8fafc;
+}
+.stage-dark .guitar-chord-card.is-active {
+  background: rgba(15, 118, 110, 0.22);
+  border-color: #2dd4bf;
+}
+.guitar-card-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+/* SVG Chord Diagram Colors */
+.chord-nut { fill: #1c1917; }
+.chord-grid-line { stroke: #78716c; stroke-width: 1; }
+.chord-fret-num { fill: #57534e; font-family: inherit; }
+.chord-mute { fill: #b91c1c; font-family: inherit; }
+.chord-open { stroke: #0f766e; }
+.chord-barre { fill: #0f766e; opacity: 0.88; }
+.chord-dot { fill: #0f766e; }
+.chord-finger-text { fill: #ffffff; font-family: inherit; }
+.chord-str-label { fill: #78716c; font-family: inherit; }
+
+.stage-dark .chord-nut { fill: #e2e8f0; }
+.stage-dark .chord-grid-line { stroke: #64748b; }
+.stage-dark .chord-fret-num { fill: #cbd5e1; }
+.stage-dark .chord-mute { fill: #fca5a5; }
+.stage-dark .chord-open { stroke: #5eead4; }
+.stage-dark .chord-barre { fill: #14b8a6; }
+.stage-dark .chord-dot { fill: #0d9488; }
+.stage-dark .chord-str-label { fill: #94a3b8; }
+
+.guitar-empty-state {
+  padding: 26px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: #78716c;
+}
+
+@media (max-width: 560px) {
+  .guitar-spotlight-card {
+    flex-direction: column;
+    text-align: center;
+    gap: 10px;
+  }
+  .guitar-spotlight-info {
+    align-items: center;
+  }
+  .guitar-chord-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .music-tools-tab {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+}
+
 
 
 
