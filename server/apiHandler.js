@@ -1132,6 +1132,19 @@ export async function handleApiRequest(req, res) {
       return true
     }
 
+    // In-app YouTube Search Picker (no API key needed; parses ytInitialData)
+    if (req.method === 'GET' && parsed.pathname === '/api/youtube-search') {
+      const q = String(parsed.searchParams.get('q') || '').trim()
+      if (!q) {
+        sendJson(res, 400, { items: [], error: '검색어를 입력해 주세요.' })
+        return true
+      }
+      const result = await searchYoutubeVideos(q, 12)
+      res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=1800')
+      sendJson(res, 200, result)
+      return true
+    }
+
     // Live Auto-Updating New Worship Songs Feed from Top Korean Worship Teams' Official YouTube RSS
     if (req.method === 'GET' && parsed.pathname === '/api/worship-updates') {
       const forceRefresh = parsed.searchParams.get('refresh') === '1'
@@ -1988,6 +2001,77 @@ async function autoSearchPublicLyrics(rawTitle = '', rawArtist = '') {
   }
 
   return { found: false, lyrics: '', source: 'none' }
+}
+
+async function searchYoutubeVideos(query, limit = 12) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 7500)
+  try {
+    const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'ko-KR,ko;q=0.9,en;q=0.8',
+      },
+    })
+    if (!res.ok) {
+      return { items: [], error: `유튜브 검색 응답 오류 (${res.status})` }
+    }
+    const html = await res.text()
+    const match =
+      html.match(/var ytInitialData = (\{.+?\});<\/script>/s) ||
+      html.match(/window\["ytInitialData"\] = (\{.+?\});<\/script>/s)
+    if (!match) {
+      return { items: [], error: '유튜브 검색 결과를 읽지 못했습니다.' }
+    }
+    const data = JSON.parse(match[1])
+    const sections =
+      data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
+        ?.contents || []
+    const items = []
+    const seen = new Set()
+    for (const sec of sections) {
+      for (const entry of sec?.itemSectionRenderer?.contents || []) {
+        const v = entry?.videoRenderer
+        if (!v?.videoId || seen.has(v.videoId)) continue
+        seen.add(v.videoId)
+        const title = (v.title?.runs || []).map((r) => r.text).join('').trim()
+        const channel = (v.ownerText?.runs || []).map((r) => r.text).join('').trim()
+        const duration = String(v.lengthText?.simpleText || '').trim()
+        const views = String(
+          v.shortViewCountText?.simpleText || v.viewCountText?.simpleText || ''
+        ).trim()
+        const thumbs = v.thumbnail?.thumbnails || []
+        const thumbnail =
+          thumbs[thumbs.length - 1]?.url ||
+          `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`
+        items.push({
+          videoId: v.videoId,
+          title,
+          channel,
+          duration,
+          views,
+          thumbnail,
+          url: `https://www.youtube.com/watch?v=${v.videoId}`,
+        })
+        if (items.length >= limit) break
+      }
+      if (items.length >= limit) break
+    }
+    return { items, query }
+  } catch (err) {
+    return {
+      items: [],
+      error:
+        err?.name === 'AbortError'
+          ? '유튜브 검색 응답이 지연되었습니다. 잠시 후 다시 시도해 주세요.'
+          : err?.message || '유튜브 검색 중 오류가 발생했습니다.',
+    }
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 // ============================================================================

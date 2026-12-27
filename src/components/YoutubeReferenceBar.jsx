@@ -23,6 +23,7 @@ import {
   formatMediaTime,
   normalizeYoutubeUrl,
 } from '../utils/youtube'
+import YoutubeSearchPickerModal from './YoutubeSearchPickerModal'
 
 const YT_MODE_STORAGE_KEY = 'wooridle_yt_ref_mode_v1'
 const PLAYBACK_RATES = [0.75, 1, 1.25]
@@ -47,6 +48,7 @@ export default function YoutubeReferenceBar({
   const [draftUrl, setDraftUrl] = useState(song?.youtubeUrl || '')
   const [error, setError] = useState('')
   const [showEditor, setShowEditor] = useState(!song?.youtubeUrl)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [playMode, setPlayMode] = useState(() =>
     initialMode === 'audio' || initialMode === 'video' ? initialMode : loadSavedMode()
   ) // 'video' | 'audio'
@@ -300,8 +302,8 @@ export default function YoutubeReferenceBar({
     e.preventDefault()
     const trimmed = draftUrl.trim()
     if (!trimmed) {
-      onSaveYoutubeUrl?.('')
       setError('')
+      setPickerOpen(true)
       return
     }
     const parsedId = extractYoutubeVideoId(trimmed)
@@ -311,6 +313,14 @@ export default function YoutubeReferenceBar({
     }
     setError('')
     onSaveYoutubeUrl?.(normalizeYoutubeUrl(parsedId))
+    setShowEditor(false)
+  }
+
+  const handleSelectPickedVideo = (pickedUrl) => {
+    setDraftUrl(pickedUrl)
+    setError('')
+    setPickerOpen(false)
+    onSaveYoutubeUrl?.(pickedUrl)
     setShowEditor(false)
   }
 
@@ -551,14 +561,31 @@ export default function YoutubeReferenceBar({
             )}
           </div>
           <div className="yt-ref-form-foot">
-            <a href={searchUrl} target="_blank" rel="noreferrer" className="yt-ref-search-link">
+            <button
+              type="button"
+              className="yt-ref-search-link yt-ref-search-btn"
+              onClick={() => setPickerOpen(true)}
+            >
               <Search size={12} />
-              <span>유튜브에서 &quot;{song.title} {song.key ? `${song.key}키` : ''}&quot; 바로 찾기</span>
+              <span>
+                유튜브에서 &quot;{song.title} {song.key ? `${song.key}키` : ''}&quot; 바로 찾아 선택하기
+              </span>
+            </button>
+            <a href={searchUrl} target="_blank" rel="noreferrer" className="yt-ref-ext-fallback">
+              <ExternalLink size={11} />
+              <span>새 탭으로 열기</span>
             </a>
             {error && <span className="yt-ref-error">{error}</span>}
           </div>
         </form>
       )}
+
+      <YoutubeSearchPickerModal
+        isOpen={pickerOpen}
+        song={song}
+        onSelectVideo={handleSelectPickedVideo}
+        onClose={() => setPickerOpen(false)}
+      />
     </div>
   )
 }
