@@ -84,6 +84,8 @@ export default function ViewerPage({
   onGoHome,
   onBackToEditor,
   onUpdateSharedAnnotations,
+  stageDark: controlledStageDark,
+  onToggleStageDark,
 }) {
   // Access Control & Loading State (when viewing a shared link ?view=<id>)
   const [loading, setLoading] = useState(Boolean(shareId))
@@ -115,7 +117,18 @@ export default function ViewerPage({
   const [deviceView, setDeviceView] = useState('auto') // 'auto' | 'ipad' | 'spread' | 'mobile'
   const [activeSongIdx, setActiveSongIdx] = useState(() => Math.max(0, Number(initialSongIndex) || 0))
   const [zoom, setZoom] = useState(1)
-  const [stageDark, setStageDark] = useState(false)
+  const [localStageDark, setLocalStageDark] = useState(false)
+  const stageDark = typeof controlledStageDark === 'boolean' ? controlledStageDark : localStageDark
+  const toggleStageDark = () => {
+    if (onToggleStageDark) onToggleStageDark()
+    else setLocalStageDark((d) => !d)
+  }
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('stage-dark', stageDark)
+    document.body.classList.toggle('stage-dark', stageDark)
+  }, [stageDark])
+
   const [focusMode, setFocusMode] = useState(false)
   const [youtubeOpen, setYoutubeOpen] = useState(false)
   const [nativeFullscreen, setNativeFullscreen] = useState(() => isNativeFullscreenActive())
@@ -1146,7 +1159,7 @@ export default function ViewerPage({
           <button
             type="button"
             className="icon-btn-subtle"
-            onClick={() => setStageDark((d) => !d)}
+            onClick={toggleStageDark}
             title="무대 다크모드"
             aria-label="무대 다크모드"
           >
@@ -1467,27 +1480,29 @@ export default function ViewerPage({
                 )}
                 <span className="viewer-key-tag">Key {currentSong.key}</span>
                 <span className="viewer-bpm-tag">{currentSong.bpm || 76} BPM</span>
-                <div className="zoom-cluster">
-                  <button
-                    type="button"
-                    className="icon-btn-subtle"
-                    onClick={() => setZoom((z) => Math.max(0.7, Number((z - 0.1).toFixed(2))))}
-                    aria-label="축소"
-                  >
-                    <ZoomOut size={15} />
-                  </button>
-                  <button type="button" className="zoom-readout" onClick={() => setZoom(1)}>
-                    {Math.round(zoom * 100)}%
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn-subtle"
-                    onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
-                    aria-label="확대"
-                  >
-                    <ZoomIn size={15} />
-                  </button>
-                </div>
+                {roleView === 'session' && (
+                  <div className="zoom-cluster">
+                    <button
+                      type="button"
+                      className="icon-btn-subtle"
+                      onClick={() => setZoom((z) => Math.max(0.7, Number((z - 0.1).toFixed(2))))}
+                      aria-label="축소"
+                    >
+                      <ZoomOut size={15} />
+                    </button>
+                    <button type="button" className="zoom-readout" onClick={() => setZoom(1)}>
+                      {Math.round(zoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn-subtle"
+                      onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
+                      aria-label="확대"
+                    >
+                      <ZoomIn size={15} />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}

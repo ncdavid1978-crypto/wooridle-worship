@@ -265,10 +265,20 @@ export default function App() {
   const [recommendedDeepLink, setRecommendedDeepLink] = useState(() => readInitialRecommendedParam())
   const [isPreviewViewer, setIsPreviewViewer] = useState(false)
   const [isDemoViewer, setIsDemoViewer] = useState(false)
+  const [isDemoEditor, setIsDemoEditor] = useState(false)
+  const [demoConti, setDemoConti] = useState(() => JSON.parse(JSON.stringify(DEMO_CONTI)))
+  const isDemoEditorRef = useRef(false)
+  useEffect(() => {
+    isDemoEditorRef.current = isDemoEditor
+  }, [isDemoEditor])
 
   // Viewport & Display Optimization Modes
   const [displayMode, setDisplayMode] = useState('auto')
   const [stageDark, setStageDark] = useState(false)
+  useEffect(() => {
+    document.documentElement.classList.toggle('stage-dark', stageDark)
+    document.body.classList.toggle('stage-dark', stageDark)
+  }, [stageDark])
   const [zoom, setZoom] = useState(1)
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false)
   const [remasterPanelOpen, setRemasterPanelOpen] = useState(false)
@@ -635,6 +645,14 @@ export default function App() {
   // Compute next state OUTSIDE setContis so React StrictMode never double-triggers cloud writes
   const commitLocalContis = useCallback(
     (updater, { immediate = false, reprobeTeamColumn = false } = {}) => {
+      if (isDemoEditorRef.current) {
+        setDemoConti((prev) => {
+          const nextArr = typeof updater === 'function' ? updater([prev]) : updater
+          if (!Array.isArray(nextArr)) return prev
+          return nextArr.find((c) => c.id === prev.id) || nextArr[0] || prev
+        })
+        return
+      }
       const nextVersion = dirtyVersionRef.current + 1
       dirtyVersionRef.current = nextVersion
       hasUnsavedChangesRef.current = true
@@ -940,8 +958,8 @@ export default function App() {
   }, [viewerShareId])
 
   const activeConti = useMemo(
-    () => contis.find((c) => c.id === activeContiId) || contis[0],
-    [contis, activeContiId]
+    () => (isDemoEditor ? demoConti : contis.find((c) => c.id === activeContiId) || contis[0]),
+    [isDemoEditor, demoConti, contis, activeContiId]
   )
 
   useEffect(() => {
@@ -1017,6 +1035,7 @@ export default function App() {
     setViewerShareId(null)
     setIsPreviewViewer(false)
     setIsDemoViewer(false)
+    setIsDemoEditor(false)
     setSidebarOpenMobile(false)
     setActivePage('home')
     if (window.location.search || window.location.hash) {
@@ -1026,6 +1045,14 @@ export default function App() {
 
   const backToEditor = () => {
     exitNativeFullscreen()
+    const enteringDemoEditor = isDemoViewer || (!user && contis.length === 0)
+    if (enteringDemoEditor) {
+      setIsDemoEditor(true)
+      setActiveContiId(demoConti.id)
+      setActiveSongId((prev) =>
+        demoConti.songs.some((s) => s.id === prev) ? prev : demoConti.songs[0]?.id || ''
+      )
+    }
     setViewerShareId(null)
     setIsPreviewViewer(false)
     setIsDemoViewer(false)
@@ -1990,9 +2017,13 @@ export default function App() {
       <>
         <ViewerPage
           shareId={viewerShareId}
-          previewConti={isDemoViewer ? DEMO_CONTI : isPreviewViewer ? activeConti : null}
-          initialSongIndex={isDemoViewer ? 0 : activeSongIndex >= 0 ? activeSongIndex : 0}
+          previewConti={
+            isDemoViewer || isDemoEditor ? demoConti : isPreviewViewer ? activeConti : null
+          }
+          initialSongIndex={activeSongIndex >= 0 ? activeSongIndex : 0}
           user={user}
+          stageDark={stageDark}
+          onToggleStageDark={() => setStageDark((d) => !d)}
           onAuthChange={handleAuthChange}
           onOpenAuthModal={() => setTeamModalOpen(true)}
           onGoHome={goHome}
@@ -2573,6 +2604,22 @@ export default function App() {
         </div>
       </header>
 
+      {isDemoEditor && !user && (
+        <div id="demo-editor-banner" className="demo-editor-banner no-print" role="status">
+          <div className="demo-editor-banner-text">
+            <Sparkles size={14} />
+            <span>샘플 콘티 체험 중 · 수정 내용은 임시로만 유지되며 저장하려면 로그인하세요</span>
+          </div>
+          <button
+            type="button"
+            className="btn-primary-sm"
+            onClick={() => openModal('team')}
+          >
+            로그인 · 회원가입
+          </button>
+        </div>
+      )}
+
       {pendingRequests.length > 0 && (
         <div id="editor-pending-strip" className="editor-approval-strip no-print" role="status">
           <div className="editor-approval-text">
@@ -2677,7 +2724,7 @@ export default function App() {
         )}
 
         <ContiSidebar
-          contis={contis}
+          contis={isDemoEditor ? [demoConti] : contis}
           activeConti={activeConti}
           activeSongId={activeSong?.id}
           teams={teams}

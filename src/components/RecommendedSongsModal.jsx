@@ -235,6 +235,15 @@ export default function RecommendedSongsModal({
     return newFromYoutube.length > 0 ? [...newFromYoutube, ...enrichedBase] : enrichedBase
   }, [liveUpdates])
 
+  const baseSongCount = FULL_WORSHIP_SONG_INDEX.length
+  const liveAddedCount = Math.max(0, fullSongIndex.length - baseSongCount)
+  const baseSongCountLabel = baseSongCount.toLocaleString('ko-KR')
+  const totalSongCountLabel = fullSongIndex.length.toLocaleString('ko-KR')
+  const songCountBadgeText =
+    liveAddedCount > 0
+      ? `기본 ${baseSongCountLabel}곡 + 실시간 신곡 ${liveAddedCount.toLocaleString('ko-KR')}곡`
+      : `${baseSongCountLabel}곡`
+
   const indexKeyCounts = useMemo(() => {
     const map = { minor: 0 }
     for (const item of fullSongIndex) {
@@ -420,8 +429,8 @@ export default function RecommendedSongsModal({
     params.set('recommended', '1')
     params.set('tab', activeTab)
 
-    let viewTitle = `워십북 추천 찬양 선곡집 (${fullSongIndex.length}곡)`
-    let viewLabel = `전체 ${fullSongIndex.length}곡`
+    let viewTitle = `워십북 추천 찬양 선곡집 (${songCountBadgeText})`
+    let viewLabel = `전체 ${totalSongCountLabel}곡 (${songCountBadgeText})`
     let songLines = []
 
     if (activeTab === 'index') {
@@ -753,7 +762,7 @@ export default function RecommendedSongsModal({
             <div className="modal-title-status-row">
               <h2 id="recommended-songs-title">
                 <BookOpen size={19} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-                추천 찬양 선곡집 ({fullSongIndex.length}곡)
+                추천 찬양 선곡집 ({songCountBadgeText})
               </h2>
             </div>
             <p className="modal-subtitle">
@@ -932,7 +941,10 @@ export default function RecommendedSongsModal({
               onClick={() => setActiveTab('index')}
             >
               <List size={14} />
-              <span>곡목록만 보기 ({fullSongIndex.length}곡)</span>
+              <span>
+                곡목록만 보기 ({baseSongCountLabel}
+                {liveAddedCount > 0 ? `+신곡 ${liveAddedCount.toLocaleString('ko-KR')}` : ''}곡)
+              </span>
             </button>
             <button
               id="tab-rec-songs"

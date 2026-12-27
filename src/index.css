@@ -51,31 +51,34 @@
 }
 
 /* Optional Stage Dark Mode (for dim sanctuaries during evening worship) */
-.app-shell.stage-dark {
-  --bg-desk: #181715;
-  --bg-surface: #21201d;
-  --bg-elevated: #292724;
-  --bg-subtle: #312e2a;
-  --bg-hover: #3a3732;
+:root.stage-dark,
+body.stage-dark,
+.app-shell.stage-dark,
+.viewer-shell.stage-dark {
+  --bg-desk: #0b0f14;
+  --bg-surface: #11161d;
+  --bg-elevated: #151c24;
+  --bg-subtle: #1c2530;
+  --bg-hover: #24303e;
 
-  --ink-primary: #f5f3ef;
-  --ink-secondary: #cbc5bb;
-  --ink-muted: #9e978d;
-  --ink-faint: #756f66;
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #cbd5e1;
+  --ink-muted: #94a3b8;
+  --ink-faint: #64748b;
 
-  --border-subtle: #38342e;
-  --border-strong: #4a453e;
+  --border-subtle: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(148, 163, 184, 0.28);
 
-  --accent: #f59e0b;
-  --accent-bright: #fbbf24;
+  --accent: #b45309;
+  --accent-bright: #d97706;
   --accent-soft: rgba(245, 158, 11, 0.16);
-  --accent-border: rgba(245, 158, 11, 0.38);
+  --accent-border: rgba(245, 158, 11, 0.36);
 
   --teal: #2dd4bf;
   --teal-soft: rgba(45, 212, 191, 0.14);
   --teal-border: rgba(45, 212, 191, 0.34);
 
-  --shadow-paper: 0 18px 46px rgba(0, 0, 0, 0.55);
+  --shadow-paper: 0 18px 46px rgba(0, 0, 0, 0.6);
 }
 
 *,
@@ -279,8 +282,8 @@ button {
 
 .stage-dark .btn-primary,
 .stage-dark .btn-primary-sm {
-  background: var(--accent);
-  color: #1c1917;
+  background: #0f766e;
+  color: #ffffff;
 }
 
 .btn-primary {
@@ -12820,8 +12823,8 @@ html:-webkit-full-screen #root {
   gap: 16px;
 }
 .stage-dark .role-panel {
-  background: #141923;
-  color: #f8fafc;
+  background: #151c24;
+  color: #f1f5f9;
   border-color: rgba(148, 163, 184, 0.22);
 }
 .role-vocal-header,
