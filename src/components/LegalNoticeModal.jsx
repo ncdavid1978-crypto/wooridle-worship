@@ -198,6 +198,10 @@ export default function LegalNoticeModal({ isOpen, initialTab = 'copyright', onC
                     <strong>Vercel Inc. (미국 등 글로벌 엣지):</strong> 웹앱 호스팅 및 API 서버 운영
                   </li>
                   <li>
+                    <strong>Paddle.com (영국 등 해외 결제 대행, Merchant of Record):</strong> 1년 이용권 결제 처리,
+                    세금(VAT) 정산, 영수증 발행 및 환불 처리 지원
+                  </li>
+                  <li>
                     <strong>Google LLC (Gemini API):</strong> 이용자가 <em>가사 자동 추출(OCR)</em> 버튼을 직접
                     실행한 경우에 한해 해당 악보 이미지를 텍스트 추출 목적의 일회성 분석용으로 전송합니다.
                   </li>

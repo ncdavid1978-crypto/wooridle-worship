@@ -58,6 +58,7 @@ const TrashModal = lazy(() => import('./components/TrashModal'))
 const UpgradeModal = lazy(() => import('./components/UpgradeModal'))
 const UserGuideModal = lazy(() => import('./components/UserGuideModal'))
 import { computeEntitlementState, fetchUserEntitlement, isOwnerUser } from './utils/entitlement'
+import { DEMO_CONTI } from './data/demoConti'
 import { FULL_WORSHIP_SONG_INDEX } from './data/worshipSongIndex'
 import {
   countRecentLiveReleases,
@@ -196,20 +197,74 @@ export default function App() {
       return false
     }
   })
-  const [teamModalOpen, setTeamModalOpen] = useState(() => {
+  const [activeModal, setActiveModal] = useState(() => {
     try {
-      return (window.location.hash || '').includes('type=recovery')
+      if ((window.location.hash || '').includes('type=recovery')) return 'team'
+      if (readInitialRecommendedParam() && !readInitialViewParam() && !readInitialLibraryParam()) {
+        return 'recommended'
+      }
+      return null
+    } catch {
+      return null
+    }
+  })
+
+  const [showWelcome, setShowWelcome] = useState(() => {
+    if (initialUserId || readInitialViewParam() || readInitialRecommendedParam() || readInitialLibraryParam()) {
+      return false
+    }
+    if (typeof window === 'undefined') return false
+    if ((window.location.hash || '').includes('type=recovery')) return false
+    try {
+      return window.localStorage.getItem('wooridle_welcome_seen_v1') !== '1'
     } catch {
       return false
     }
   })
 
-  // App Page Mode: Main Home Menu vs Editor Studio vs Dedicated Finished Conti Viewer (?view=<id> or Preview)
+  const dismissWelcome = useCallback(() => {
+    setShowWelcome(false)
+    try {
+      window.localStorage.setItem('wooridle_welcome_seen_v1', '1')
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
+
+  const openModal = useCallback(
+    (name) => {
+      if (name) dismissWelcome()
+      setActiveModal(name || null)
+    },
+    [dismissWelcome]
+  )
+
+  const closeModal = useCallback((name) => {
+    setActiveModal((prev) => (!name || prev === name ? null : prev))
+  }, [])
+
+  const setNamedModalOpen = useCallback(
+    (name) => (next) => {
+      if (next) {
+        dismissWelcome()
+        setActiveModal(name)
+      } else {
+        setActiveModal((prev) => (prev === name ? null : prev))
+      }
+    },
+    [dismissWelcome]
+  )
+
+  const teamModalOpen = activeModal === 'team'
+  const setTeamModalOpen = useMemo(() => setNamedModalOpen('team'), [setNamedModalOpen])
+
+  // App Page Mode: Main Home Menu vs Editor Studio vs Dedicated Finished Conti Viewer (?view=<id> or Preview / Demo)
   const [activePage, setActivePage] = useState('home')
   const [viewerShareId, setViewerShareId] = useState(() => readInitialViewParam())
   const [sharedLibraryId, setSharedLibraryId] = useState(() => readInitialLibraryParam())
   const [recommendedDeepLink, setRecommendedDeepLink] = useState(() => readInitialRecommendedParam())
   const [isPreviewViewer, setIsPreviewViewer] = useState(false)
+  const [isDemoViewer, setIsDemoViewer] = useState(false)
 
   // Viewport & Display Optimization Modes
   const [displayMode, setDisplayMode] = useState('auto')
@@ -220,8 +275,10 @@ export default function App() {
   const [chordChartEditOpen, setChordChartEditOpen] = useState(false)
   const [songFormPanelOpen, setSongFormPanelOpen] = useState(false)
   const [youtubePanelOpen, setYoutubePanelOpen] = useState(false)
-  const [recommendedModalOpen, setRecommendedModalOpen] = useState(
-    () => Boolean(readInitialRecommendedParam() && !readInitialViewParam() && !readInitialLibraryParam())
+  const recommendedModalOpen = activeModal === 'recommended'
+  const setRecommendedModalOpen = useMemo(
+    () => setNamedModalOpen('recommended'),
+    [setNamedModalOpen]
   )
   const [searchPrefill, setSearchPrefill] = useState({ query: '', key: '' })
 
@@ -272,7 +329,11 @@ export default function App() {
     handleRefreshLiveWorshipUpdates(false)
   }, [handleRefreshLiveWorshipUpdates])
 
-  const [liveWorshipModalOpen, setLiveWorshipModalOpen] = useState(false)
+  const liveWorshipModalOpen = activeModal === 'liveWorship'
+  const setLiveWorshipModalOpen = useMemo(
+    () => setNamedModalOpen('liveWorship'),
+    [setNamedModalOpen]
+  )
   const [musicQueue, setMusicQueue] = useState([])
   const [musicIndex, setMusicIndex] = useState(-1)
   const [musicShuffle, setMusicShuffle] = useState(false)
@@ -302,17 +363,35 @@ export default function App() {
   )
   const totalRecommendedSongCount = FULL_WORSHIP_SONG_INDEX.length
 
-  // Modals & PWA Install Guide
+  // Modals & PWA Install Guide (backed by single activeModal state to prevent overlapping modals)
   const pwa = usePwaInstall()
-  const [installGuideOpen, setInstallGuideOpen] = useState(false)
-  const [userGuideOpen, setUserGuideOpen] = useState(false)
-  const [searchModalOpen, setSearchModalOpen] = useState(false)
-  const [libraryModalOpen, setLibraryModalOpen] = useState(false)
-  const [songbookModalOpen, setSongbookModalOpen] = useState(false)
-  const [trashModalOpen, setTrashModalOpen] = useState(false)
-  const [legalModalTab, setLegalModalTab] = useState('') // '' | 'copyright' | 'privacy'
-  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
-  const [adminModalOpen, setAdminModalOpen] = useState(false)
+  const installGuideOpen = activeModal === 'installGuide'
+  const setInstallGuideOpen = useMemo(
+    () => setNamedModalOpen('installGuide'),
+    [setNamedModalOpen]
+  )
+  const userGuideOpen = activeModal === 'userGuide'
+  const setUserGuideOpen = useMemo(() => setNamedModalOpen('userGuide'), [setNamedModalOpen])
+  const searchModalOpen = activeModal === 'search'
+  const setSearchModalOpen = useMemo(() => setNamedModalOpen('search'), [setNamedModalOpen])
+  const libraryModalOpen = activeModal === 'library'
+  const setLibraryModalOpen = useMemo(() => setNamedModalOpen('library'), [setNamedModalOpen])
+  const songbookModalOpen = activeModal === 'songbooks'
+  const setSongbookModalOpen = useMemo(() => setNamedModalOpen('songbooks'), [setNamedModalOpen])
+  const trashModalOpen = activeModal === 'trash'
+  const setTrashModalOpen = useMemo(() => setNamedModalOpen('trash'), [setNamedModalOpen])
+  const legalModalTab = activeModal?.startsWith('legal:') ? activeModal.slice(6) : ''
+  const setLegalModalTab = useCallback(
+    (tab) => {
+      if (tab) openModal(`legal:${tab}`)
+      else setActiveModal((prev) => (prev?.startsWith('legal:') ? null : prev))
+    },
+    [openModal]
+  )
+  const upgradeModalOpen = activeModal === 'upgrade'
+  const setUpgradeModalOpen = useMemo(() => setNamedModalOpen('upgrade'), [setNamedModalOpen])
+  const adminModalOpen = activeModal === 'admin'
+  const setAdminModalOpen = useMemo(() => setNamedModalOpen('admin'), [setNamedModalOpen])
   const [entitlementRecord, setEntitlementRecord] = useState(null)
 
   useEffect(() => {
@@ -341,32 +420,16 @@ export default function App() {
 
   const requireActivePlan = useCallback(() => {
     if (!user?.id || entitlement.isActive) return true
-    setUpgradeModalOpen(true)
+    openModal('upgrade')
     return false
-  }, [user?.id, entitlement.isActive])
+  }, [user?.id, entitlement.isActive, openModal])
 
-  const [showWelcome, setShowWelcome] = useState(() => {
-    if (initialUserId || viewerShareId || recommendedDeepLink || sharedLibraryId) return false
-    if (typeof window === 'undefined') return false
-    if ((window.location.hash || '').includes('type=recovery')) return false
-    try {
-      return window.localStorage.getItem('wooridle_welcome_seen_v1') !== '1'
-    } catch {
-      return false
-    }
-  })
-
-  const dismissWelcome = useCallback(() => {
-    setShowWelcome(false)
-    try {
-      window.localStorage.setItem('wooridle_welcome_seen_v1', '1')
-    } catch {
-      // ignore storage errors
-    }
-  }, [])
-  const [lyricsPptModalOpen, setLyricsPptModalOpen] = useState(false)
-  const [shareModalOpen, setShareModalOpen] = useState(false)
-  const [printModalOpen, setPrintModalOpen] = useState(false)
+  const lyricsPptModalOpen = activeModal === 'lyricsPpt'
+  const setLyricsPptModalOpen = useMemo(() => setNamedModalOpen('lyricsPpt'), [setNamedModalOpen])
+  const shareModalOpen = activeModal === 'share'
+  const setShareModalOpen = useMemo(() => setNamedModalOpen('share'), [setNamedModalOpen])
+  const printModalOpen = activeModal === 'print'
+  const setPrintModalOpen = useMemo(() => setNamedModalOpen('print'), [setNamedModalOpen])
   const [printOptions, setPrintOptions] = useState({
     scope: 'all',
     includeCover: true,
@@ -924,13 +987,26 @@ export default function App() {
   }
 
   const openPreviewViewer = () => {
+    closeModal()
     enterNativeFullscreen()
+    setIsDemoViewer(false)
     setIsPreviewViewer(true)
   }
 
+  const openDemoViewer = () => {
+    dismissWelcome()
+    closeModal()
+    enterNativeFullscreen()
+    setViewerShareId(null)
+    setIsPreviewViewer(false)
+    setIsDemoViewer(true)
+  }
+
   const openSharedViewer = (shareId) => {
+    closeModal()
     enterNativeFullscreen()
     setViewerShareId(shareId)
+    setIsDemoViewer(false)
     setIsPreviewViewer(false)
     const nextUrl = `${window.location.pathname}?view=${encodeURIComponent(shareId)}`
     window.history.pushState({}, '', nextUrl)
@@ -940,6 +1016,7 @@ export default function App() {
     exitNativeFullscreen()
     setViewerShareId(null)
     setIsPreviewViewer(false)
+    setIsDemoViewer(false)
     setSidebarOpenMobile(false)
     setActivePage('home')
     if (window.location.search || window.location.hash) {
@@ -951,6 +1028,7 @@ export default function App() {
     exitNativeFullscreen()
     setViewerShareId(null)
     setIsPreviewViewer(false)
+    setIsDemoViewer(false)
     setActivePage('editor')
     if (window.location.search || window.location.hash) {
       window.history.pushState({}, '', window.location.pathname)
@@ -1907,13 +1985,13 @@ export default function App() {
   }
 
   // ==================== DEDICATED FINISHED CONTI VIEWER PAGE ====================
-  if (viewerShareId || isPreviewViewer) {
+  if (viewerShareId || isPreviewViewer || isDemoViewer) {
     return (
       <>
         <ViewerPage
           shareId={viewerShareId}
-          previewConti={isPreviewViewer ? activeConti : null}
-          initialSongIndex={activeSongIndex >= 0 ? activeSongIndex : 0}
+          previewConti={isDemoViewer ? DEMO_CONTI : isPreviewViewer ? activeConti : null}
+          initialSongIndex={isDemoViewer ? 0 : activeSongIndex >= 0 ? activeSongIndex : 0}
           user={user}
           onAuthChange={handleAuthChange}
           onOpenAuthModal={() => setTeamModalOpen(true)}
@@ -2224,12 +2302,12 @@ export default function App() {
         />
       )}
       <WelcomeLandingModal
-        isOpen={showWelcome && !user && !viewerShareId}
+        isOpen={showWelcome && !activeModal && !user && !viewerShareId}
         stageDark={stageDark}
         onStart={dismissWelcome}
         onOpenAuth={() => {
           dismissWelcome()
-          setTeamModalOpen(true)
+          openModal('team')
         }}
       />
       <PrintDocument conti={activeConti} activeSongId={activeSong?.id} printOptions={printOptions} />
@@ -2270,6 +2348,7 @@ export default function App() {
             setActivePage('editor')
           }}
           onOpenViewer={openPreviewViewer}
+          onOpenDemoViewer={openDemoViewer}
           onOpenSearch={handleOpenSearchModal}
           onOpenLibrary={() => {
             if (!requireActivePlan()) return

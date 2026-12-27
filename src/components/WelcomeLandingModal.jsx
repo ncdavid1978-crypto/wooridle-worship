@@ -10,6 +10,10 @@ import {
   X,
 } from 'lucide-react'
 
+import { FULL_WORSHIP_SONG_INDEX } from '../data/worshipSongIndex'
+
+const SONG_COUNT_LABEL = FULL_WORSHIP_SONG_INDEX.length.toLocaleString('ko-KR')
+
 const FEATURES = [
   {
     icon: CloudOff,
@@ -26,8 +30,8 @@ const FEATURES = [
   {
     icon: BookOpen,
     tone: 'ink',
-    title: '1,994곡 선곡집 · 앱 자체 플레이어',
-    desc: '코드별 1,994곡 선곡집과 유튜브 찬양 신곡·주간/월간 베스트를 유튜브 이동 없이 전체·랜덤 재생합니다.',
+    title: `${SONG_COUNT_LABEL}곡 선곡집 · 앱 자체 플레이어`,
+    desc: `코드별 ${SONG_COUNT_LABEL}곡 선곡집과 유튜브 찬양 신곡·주간/월간 베스트를 유튜브 이동 없이 전체·랜덤 재생합니다.`,
   },
   {
     icon: BookMarked,

@@ -23,6 +23,9 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import { FULL_WORSHIP_SONG_INDEX } from '../data/worshipSongIndex'
+
+const SONG_COUNT_LABEL = FULL_WORSHIP_SONG_INDEX.length.toLocaleString('ko-KR')
 
 const GUIDE_SECTIONS = [
   {
@@ -80,13 +83,13 @@ const GUIDE_SECTIONS = [
     label: '선곡집·실시간 찬양',
     icon: Radio,
     tone: 'ink',
-    title: '3. 추천 선곡집 (1,994곡) & 실시간 찬양 · 베스트 플레이어',
-    summary: '코드별 1,994곡 선곡집과 유튜브 신곡·주간/월간 베스트를 앱 자체 뮤직 플레이어로 바로 들으세요.',
+    title: `3. 추천 선곡집 (${SONG_COUNT_LABEL}곡) & 실시간 찬양 · 베스트 플레이어`,
+    summary: `코드별 ${SONG_COUNT_LABEL}곡 선곡집과 유튜브 신곡·주간/월간 베스트를 앱 자체 뮤직 플레이어로 바로 들으세요.`,
     steps: [
       {
-        heading: '추천 찬양 선곡집 (1,994곡 코드별 · 가나다순 · 인기 예배팀)',
+        heading: `추천 찬양 선곡집 (${SONG_COUNT_LABEL}곡 코드별 · 가나다순 · 인기 예배팀)`,
         detail:
-          '10개 인기 예배팀 대표 찬양과 1,994곡 코드별 전체 곡목록을 한눈에 보고 클릭 한 번으로 콘티에 담을 수 있습니다. 유튜브 공식 채널에 새 찬양이 올라오면 선곡집 목록 상단에도 자동 추가되어 [NEW] 배지로 표시됩니다.',
+          `10개 인기 예배팀 대표 찬양과 ${SONG_COUNT_LABEL}곡 코드별 전체 곡목록을 한눈에 보고 클릭 한 번으로 콘티에 담을 수 있습니다. 유튜브 공식 채널에 새 찬양이 올라오면 선곡집 목록 상단에도 자동 추가되어 [NEW] 배지로 표시됩니다.`,
       },
       {
         heading: '실시간 찬양 · 베스트 (유튜브 신곡 / 주간 / 월간 베스트)',

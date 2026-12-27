@@ -74,6 +74,7 @@ export default function HomePage({
   onToggleStageDark,
   onOpenEditor,
   onOpenViewer,
+  onOpenDemoViewer,
   onOpenSearch,
   onOpenLibrary,
   onOpenSongbooks,
@@ -149,18 +150,20 @@ export default function HomePage({
     })
   }, [contis, contiQuery])
 
+  const songCountLabel = Number(recommendedCount || 0).toLocaleString('ko-KR')
+
   const handleShareApp = async () => {
     const shareUrl =
       typeof window !== 'undefined' && window.location?.origin
         ? `${window.location.origin}${window.location.pathname}`
         : 'https://worshipbook.app/'
-    const shareText = `📖 워십북 (Worship-Book)\n찬양 콘티 · 코드별 선곡집(${recommendedCount || 1994}곡) · 나만의 악보집 · 애플 펜슬 필기 · PPT 가사 제작까지 한 번에!\n👉 ${shareUrl}`
+    const shareText = `📖 워십북 (Worship-Book)\n찬양 콘티 · 코드별 선곡집(${songCountLabel}곡) · 나만의 악보집 · 애플 펜슬 필기 · PPT 가사 제작까지 한 번에!\n👉 ${shareUrl}`
 
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
           title: '워십북 (Worship-Book) — 찬양팀 예배 콘티·악보 앱',
-          text: `찬양 콘티 · 코드별 선곡집(${recommendedCount || 1994}곡) · 나만의 악보집 앱`,
+          text: `찬양 콘티 · 코드별 선곡집(${songCountLabel}곡) · 나만의 악보집 앱`,
           url: shareUrl,
         })
         return
@@ -251,10 +254,10 @@ export default function HomePage({
     {
       id: 'menu-recommended',
       title: '추천 찬양 선곡집',
-      description: `인기 예배팀 · 코드별 곡목록(${recommendedCount}곡)`,
+      description: `인기 예배팀 · 코드별 곡목록(${songCountLabel}곡)`,
       icon: BookOpen,
       tone: 'ink',
-      badge: recommendedCount > 0 ? recommendedCount : null,
+      badge: recommendedCount > 0 ? songCountLabel : null,
       onClick: onOpenRecommended,
     },
     {
@@ -609,72 +612,189 @@ export default function HomePage({
     </section>
   )
 
-  const renderMenuSection = () => (
-    <section className="home-section" aria-labelledby="home-menu-heading">
-      <div className="home-section-head">
-        <div>
-          <h2 id="home-menu-heading">예배 · 악보 메뉴</h2>
-          <p>자주 쓰는 핵심 기능과 선곡·방송실 도구를 정리했습니다</p>
+  const workflowSteps = [
+    {
+      step: '①',
+      title: '콘티 짜기 · 선곡',
+      description: `${songCountLabel}곡 코드별 선곡집과 악보 스튜디오로 주일 예배 콘티를 빠르게 만드세요.`,
+      actionLabel: '선곡집 둘러보기',
+      icon: ClipboardList,
+      tone: 'amber',
+      onClick: onOpenRecommended,
+    },
+    {
+      step: '②',
+      title: '팀 실시간 공유',
+      description: '공유 링크 한 개로 팀원에게 전달하세요. 공유받은 팀원은 무료로 바로 열람합니다.',
+      actionLabel: '팀 공유 안내 보기',
+      icon: Share2,
+      tone: 'teal',
+      onClick: onOpenShare,
+    },
+    {
+      step: '③',
+      title: '예배 전용 뷰어 · PPT',
+      description: '세션 악보, 보컬 가사 전체화면, 방송실 자막 송출과 PPT 제작까지 한 번에 연결됩니다.',
+      actionLabel: '체험용 뷰어 열기',
+      icon: Eye,
+      tone: 'ink',
+      onClick: () => (onOpenDemoViewer ? onOpenDemoViewer() : onOpenViewer?.()),
+    },
+  ]
+
+  const allMenuItems = [...worshipMenuItems, ...discoveryMenuItems]
+
+  const renderMenuSection = () => {
+    if (!user) {
+      return (
+        <>
+          <section
+            className="home-section home-workflow-section"
+            aria-labelledby="home-workflow-heading"
+          >
+            <div className="home-section-head">
+              <div>
+                <h2 id="home-workflow-heading">예배 준비는 딱 3단계면 충분합니다</h2>
+                <p>인도자부터 세션, 보컬, 방송실까지 하나의 콘티 흐름으로 이어집니다</p>
+              </div>
+            </div>
+
+            <div className="home-workflow-grid">
+              {workflowSteps.map((item) => {
+                const Icon = item.icon
+                return (
+                  <button
+                    key={item.step}
+                    type="button"
+                    className={`home-step-card tone-${item.tone}`}
+                    onClick={item.onClick}
+                  >
+                    <div className="home-step-head">
+                      <span className="home-step-num">{item.step}</span>
+                      <span className="home-step-icon" aria-hidden="true">
+                        <Icon size={18} />
+                      </span>
+                    </div>
+                    <strong className="home-step-title">{item.title}</strong>
+                    <p className="home-step-desc">{item.description}</p>
+                    <span className="home-step-link">
+                      {item.actionLabel}
+                      <ChevronRight size={14} aria-hidden="true" />
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          <section
+            className="home-section home-secondary-tools"
+            aria-labelledby="home-tools-heading"
+          >
+            <div className="home-section-head">
+              <div>
+                <h2 id="home-tools-heading">전체 도구 둘러보기</h2>
+                <p>필요한 찬양·악보·방송실 도구를 바로 열어볼 수 있습니다</p>
+              </div>
+            </div>
+
+            <div className="home-launcher-grid is-compact">
+              {allMenuItems.map((item) => {
+                const Icon = item.icon
+                return (
+                  <button
+                    key={item.id}
+                    id={item.id}
+                    type="button"
+                    className={`home-launcher-tile is-compact tone-${item.tone}`}
+                    onClick={item.onClick}
+                  >
+                    <div className="home-tile-compact-head">
+                      <span className="home-tile-icon is-compact" aria-hidden="true">
+                        <Icon size={17} />
+                      </span>
+                      <strong className="home-tile-title">{item.title}</strong>
+                      {item.badge != null && (
+                        <span className="home-menu-badge is-compact">{item.badge}</span>
+                      )}
+                    </div>
+                    <span className="home-tile-desc">{item.description}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        </>
+      )
+    }
+
+    return (
+      <section className="home-section" aria-labelledby="home-menu-heading">
+        <div className="home-section-head">
+          <div>
+            <h2 id="home-menu-heading">예배 · 악보 메뉴</h2>
+            <p>자주 쓰는 핵심 기능과 선곡·방송실 도구를 정리했습니다</p>
+          </div>
         </div>
-      </div>
 
-      <div className="home-launcher-grid home-grid-4">
-        {worshipMenuItems.map((item) => {
-          const Icon = item.icon
-          return (
-            <button
-              key={item.id}
-              id={item.id}
-              type="button"
-              className={`home-launcher-tile tone-${item.tone}`}
-              onClick={item.onClick}
-            >
-              <div className="home-tile-top">
-                <span className="home-tile-icon" aria-hidden="true">
-                  <Icon size={22} />
-                </span>
-                <div className="home-tile-top-right">
-                  {item.badge != null && <span className="home-menu-badge">{item.badge}</span>}
-                  <ChevronRight size={17} className="home-menu-arrow" aria-hidden="true" />
+        <div className="home-launcher-grid home-grid-4">
+          {worshipMenuItems.map((item) => {
+            const Icon = item.icon
+            return (
+              <button
+                key={item.id}
+                id={item.id}
+                type="button"
+                className={`home-launcher-tile tone-${item.tone}`}
+                onClick={item.onClick}
+              >
+                <div className="home-tile-top">
+                  <span className="home-tile-icon" aria-hidden="true">
+                    <Icon size={22} />
+                  </span>
+                  <div className="home-tile-top-right">
+                    {item.badge != null && <span className="home-menu-badge">{item.badge}</span>}
+                    <ChevronRight size={17} className="home-menu-arrow" aria-hidden="true" />
+                  </div>
                 </div>
-              </div>
-              <strong className="home-tile-title">{item.title}</strong>
-              <span className="home-tile-desc">{item.description}</span>
-            </button>
-          )
-        })}
-      </div>
+                <strong className="home-tile-title">{item.title}</strong>
+                <span className="home-tile-desc">{item.description}</span>
+              </button>
+            )
+          })}
+        </div>
 
-      <div className="home-menu-sublabel">선곡 · 공유 · 방송실 도구</div>
+        <div className="home-menu-sublabel">선곡 · 공유 · 방송실 도구</div>
 
-      <div className="home-launcher-grid home-grid-3">
-        {discoveryMenuItems.map((item) => {
-          const Icon = item.icon
-          return (
-            <button
-              key={item.id}
-              id={item.id}
-              type="button"
-              className={`home-launcher-tile tone-${item.tone}`}
-              onClick={item.onClick}
-            >
-              <div className="home-tile-top">
-                <span className="home-tile-icon" aria-hidden="true">
-                  <Icon size={22} />
-                </span>
-                <div className="home-tile-top-right">
-                  {item.badge != null && <span className="home-menu-badge">{item.badge}</span>}
-                  <ChevronRight size={17} className="home-menu-arrow" aria-hidden="true" />
+        <div className="home-launcher-grid home-grid-3">
+          {discoveryMenuItems.map((item) => {
+            const Icon = item.icon
+            return (
+              <button
+                key={item.id}
+                id={item.id}
+                type="button"
+                className={`home-launcher-tile tone-${item.tone}`}
+                onClick={item.onClick}
+              >
+                <div className="home-tile-top">
+                  <span className="home-tile-icon" aria-hidden="true">
+                    <Icon size={22} />
+                  </span>
+                  <div className="home-tile-top-right">
+                    {item.badge != null && <span className="home-menu-badge">{item.badge}</span>}
+                    <ChevronRight size={17} className="home-menu-arrow" aria-hidden="true" />
+                  </div>
                 </div>
-              </div>
-              <strong className="home-tile-title">{item.title}</strong>
-              <span className="home-tile-desc">{item.description}</span>
-            </button>
-          )
-        })}
-      </div>
-    </section>
-  )
+                <strong className="home-tile-title">{item.title}</strong>
+                <span className="home-tile-desc">{item.description}</span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+    )
+  }
 
   return (
     <div className={`app-shell home-shell ${stageDark ? 'stage-dark' : ''}`}>
@@ -722,7 +842,7 @@ export default function HomePage({
               type="button"
               className={`home-plan-pill is-${entitlement.plan}`}
               onClick={onOpenUpgrade}
-              title="3일 무료 체험 · 평생 소장(₩10,000 / $9) 안내 및 이용 코드 등록"
+              title="3일 무료 체험 · 1년 이용권(₩15,000 / $12) 안내 및 이용 코드 등록"
             >
               <Crown size={13} />
               <span>{entitlement.badgeLabel}</span>
@@ -919,70 +1039,201 @@ export default function HomePage({
             </section>
           )}
 
-          {/* Streamlined Welcome Hero (Zero duplicate CTAs) */}
-          <section className="home-welcome-card" aria-label="워십북 시작 화면">
-            <div className="home-welcome-brand-row">
-              <img src="/logo.png" alt="워십북 (Worship-Book) 로고" className="home-welcome-logo" />
-              <div className="home-welcome-text">
+          {/* Hero: Conversion-focused split hero with iPad preview for guests; compact hub for signed-in users */}
+          {!user ? (
+            <section
+              className="home-welcome-card home-hero-split"
+              aria-label="워십북 시작 화면"
+            >
+              <div className="home-hero-left">
                 <span className="home-eyebrow">워십북 · WORSHIP-BOOK</span>
-                <h1 className="home-welcome-title">
-                  {user ? `${user.name}님, 오늘의 예배를 준비하세요` : '워십북 (Worship-Book)'}
+                <h1 className="home-welcome-title home-hero-headline">
+                  찬양 콘티부터 팀 공유까지,
+                  <br />
+                  예배 준비를 가장 깔끔하게
                 </h1>
-                <p className="home-welcome-sub">
-                  {user && activeTeam
-                    ? `${activeTeam.church ? `${activeTeam.church} · ` : ''}${activeTeam.name} 찬양팀 공간`
-                    : '모든 찬양팀을 위한 예배 콘티 · A4 악보 · 1,994곡 선곡집 · 실시간 동기화'}
+                <p className="home-welcome-sub home-hero-sub">
+                  {songCountLabel}곡 코드별 선곡집, A4 악보, 애플 펜슬 필기, 보컬 가사 전체화면과 방송실 자막 송출까지 찬양팀에 필요한 흐름을 하나로 담았습니다.
                 </p>
+
+                <div className="home-hero-cta-row">
+                  <button
+                    id="btn-home-auth-cta"
+                    type="button"
+                    className="btn-primary home-hero-primary-btn"
+                    onClick={onOpenTeam}
+                  >
+                    <span>무료로 첫 콘티 짜보기</span>
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    id="btn-home-demo-viewer"
+                    type="button"
+                    className="btn-secondary home-hero-secondary-btn"
+                    onClick={() => (onOpenDemoViewer ? onOpenDemoViewer() : onOpenViewer?.())}
+                    title="로그인 없이 샘플 주일예배 콘티와 뷰어 화면을 바로 체험합니다"
+                  >
+                    <Eye size={15} />
+                    <span>체험용 콘티 보기</span>
+                  </button>
+                </div>
+
+                <div className="home-hero-meta-row">
+                  <span className="home-hero-meta-note">
+                    3일 무료 체험 · 공유받은 팀원은 무료 열람
+                  </span>
+                  <div className="home-hero-util-links">
+                    <button
+                      id="btn-home-tuner"
+                      type="button"
+                      className="home-hero-util-btn"
+                      onClick={() => setTunerOpen(true)}
+                      title="마이크 자동 음정 감지 & 6현 기준음 기타 튜너 열기"
+                    >
+                      <Guitar size={13} />
+                      <span>기타 튜너</span>
+                    </button>
+                    <button
+                      id="btn-home-share-app"
+                      type="button"
+                      className="home-hero-util-btn"
+                      onClick={handleShareApp}
+                      title="워십북 앱 주소를 카카오톡·문자로 팀원들에게 바로 공유합니다"
+                    >
+                      {appShareCopied ? <Check size={13} /> : <Share2 size={13} />}
+                      <span>{appShareCopied ? '복사됨 ✓' : '앱 공유'}</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
 
-            <div className="home-welcome-actions">
-              {user && activeConti ? (
+              <div className="home-hero-right">
                 <button
-                  id="btn-home-quick-viewer"
                   type="button"
-                  className="btn-primary home-quick-btn"
-                  onClick={onOpenViewer}
-                  title={`최근 콘티 「${activeConti.title}」를 예배 뷰어로 바로 열기`}
+                  className="home-ipad-mockup"
+                  onClick={() => (onOpenDemoViewer ? onOpenDemoViewer() : onOpenViewer?.())}
+                  aria-label="체험용 콘티 뷰어 미리보기 열기"
+                  title="클릭하면 로그인 없이 체험용 콘티 뷰어를 바로 열어볼 수 있습니다"
                 >
-                  <Eye size={15} />
-                  <span>최근 콘티 뷰어 열기</span>
+                  <span className="ipad-camera-dot" aria-hidden="true" />
+                  <div className="ipad-screen">
+                    <div className="ipad-topbar">
+                      <div className="ipad-topbar-title">
+                        <span className="ipad-live-dot" aria-hidden="true" />
+                        <strong>체험용 주일예배</strong>
+                      </div>
+                      <div className="ipad-role-pills" aria-hidden="true">
+                        <span className="is-active">세션</span>
+                        <span>보컬</span>
+                        <span>방송실</span>
+                      </div>
+                    </div>
+
+                    <div className="ipad-song-strip">
+                      <span className="ipad-song-pill is-active">1. 주님의 은혜 안에</span>
+                      <span className="ipad-song-pill">2. 기쁨의 노래</span>
+                      <span className="ipad-song-pill">3. 평안으로</span>
+                    </div>
+
+                    <div className="ipad-sheet-page">
+                      <div className="ipad-sheet-meta">
+                        <div>
+                          <span className="ipad-sheet-kicker">WORSHIP SHEET · PREVIEW</span>
+                          <strong className="ipad-sheet-title">주님의 은혜 안에 (샘플)</strong>
+                        </div>
+                        <div className="ipad-sheet-badges">
+                          <span className="ipad-badge-key">Key G</span>
+                          <span className="ipad-badge-bpm">74 BPM</span>
+                        </div>
+                      </div>
+
+                      <div className="ipad-form-row">
+                        <span className="ipad-form-tag">Intro</span>
+                        <span className="ipad-form-tag is-active">V1</span>
+                        <span className="ipad-form-tag">C</span>
+                        <span className="ipad-form-tag">V2</span>
+                        <span className="ipad-form-tag">C</span>
+                        <span className="ipad-form-tag">Bridge</span>
+                      </div>
+
+                      <div className="ipad-chord-lines">
+                        <div className="ipad-chord-block">
+                          <span className="ipad-chord-row">G &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; D/F# &nbsp;&nbsp;&nbsp;&nbsp; Em7 &nbsp;&nbsp;&nbsp;&nbsp; C2</span>
+                          <span className="ipad-lyric-row">오늘도 주님의 은혜 안에 두 손 들어 찬양합니다</span>
+                        </div>
+                        <div className="ipad-chord-block">
+                          <span className="ipad-chord-row">G &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; D &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Em7 → D &nbsp; C2</span>
+                          <span className="ipad-lyric-row">주를 찬양해 온 맘 다해 나의 구주 예수님</span>
+                        </div>
+                        <div className="ipad-cue-note">
+                          인도자 메모: 인트로 건반 패드로 시작 · 2절 후 드럼 빌드업
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="ipad-bottom-bar">
+                      <span>오프라인 준비됨</span>
+                      <span className="ipad-preview-cta">눌러서 직접 체험하기 →</span>
+                    </div>
+                  </div>
                 </button>
-              ) : !user ? (
+              </div>
+            </section>
+          ) : (
+            <section className="home-welcome-card" aria-label="워십북 시작 화면">
+              <div className="home-welcome-brand-row">
+                <img src="/logo.png" alt="워십북 (Worship-Book) 로고" className="home-welcome-logo" />
+                <div className="home-welcome-text">
+                  <span className="home-eyebrow">워십북 · WORSHIP-BOOK</span>
+                  <h1 className="home-welcome-title">
+                    {`${user.name}님, 오늘의 예배를 준비하세요`}
+                  </h1>
+                  <p className="home-welcome-sub">
+                    {activeTeam
+                      ? `${activeTeam.church ? `${activeTeam.church} · ` : ''}${activeTeam.name} 찬양팀 공간`
+                      : `모든 찬양팀을 위한 예배 콘티 · A4 악보 · ${songCountLabel}곡 선곡집 · 실시간 동기화`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="home-welcome-actions">
+                {activeConti && (
+                  <button
+                    id="btn-home-quick-viewer"
+                    type="button"
+                    className="btn-primary home-quick-btn"
+                    onClick={onOpenViewer}
+                    title={`최근 콘티 「${activeConti.title}」를 예배 뷰어로 바로 열기`}
+                  >
+                    <Eye size={15} />
+                    <span>최근 콘티 뷰어 열기</span>
+                  </button>
+                )}
+
                 <button
-                  id="btn-home-auth-cta"
+                  id="btn-home-tuner"
                   type="button"
-                  className="btn-primary home-quick-btn"
-                  onClick={onOpenTeam}
+                  className="btn-secondary home-quick-btn"
+                  onClick={() => setTunerOpen(true)}
+                  title="마이크 자동 음정 감지 & 6현 기준음 기타 튜너 열기"
                 >
-                  <LogIn size={15} />
-                  <span>로그인 · 회원가입</span>
+                  <Guitar size={15} />
+                  <span>기타 튜너</span>
                 </button>
-              ) : null}
 
-              <button
-                id="btn-home-tuner"
-                type="button"
-                className="btn-secondary home-quick-btn"
-                onClick={() => setTunerOpen(true)}
-                title="마이크 자동 음정 감지 & 6현 기준음 기타 튜너 열기"
-              >
-                <Guitar size={15} />
-                <span>기타 튜너</span>
-              </button>
-
-              <button
-                id="btn-home-share-app"
-                type="button"
-                className="btn-secondary home-quick-btn"
-                onClick={handleShareApp}
-                title="워십북 앱 주소를 카카오톡·문자로 팀원들에게 바로 공유합니다"
-              >
-                {appShareCopied ? <Check size={15} /> : <Share2 size={15} />}
-                <span>{appShareCopied ? '공유 링크 복사됨 ✓' : '앱 공유'}</span>
-              </button>
-            </div>
-          </section>
+                <button
+                  id="btn-home-share-app"
+                  type="button"
+                  className="btn-secondary home-quick-btn"
+                  onClick={handleShareApp}
+                  title="워십북 앱 주소를 카카오톡·문자로 팀원들에게 바로 공유합니다"
+                >
+                  {appShareCopied ? <Check size={15} /> : <Share2 size={15} />}
+                  <span>{appShareCopied ? '공유 링크 복사됨 ✓' : '앱 공유'}</span>
+                </button>
+              </div>
+            </section>
+          )}
 
           {/* Smart Ordering: Signed-in users see "내 예배 콘티" FIRST; guests see menus FIRST */}
           {user ? (
