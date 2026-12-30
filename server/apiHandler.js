@@ -2432,6 +2432,182 @@ const SERMON_FALLBACK_LIBRARY = [
     lyricMatch: '주님이 계신 곳 어디나 하늘나라가 된다는 기쁨의 찬송',
     reason: '죄의 짐을 벗고 얻은 기쁨과 감사를 밝게 나누는 찬송가입니다.',
   },
+  {
+    title: '달고 오묘한 그 말씀',
+    category: '찬송가',
+    source: '새찬송가 200장',
+    key: 'G',
+    tempo: '보통',
+    fitRole: '말씀 전',
+    themes: ['말씀', '성경', '진리', '생명', '빛', '등불', '시편', '119', '지혜', '교훈', '은혜'],
+    lyricMatch: '생명의 말씀이 우리 길의 빛이 되고 영혼을 새롭게 한다는 고백',
+    reason: '하나님의 말씀 자체의 능력과 달콤함을 묵상하는 본문에 가장 잘 맞습니다.',
+  },
+  {
+    title: '성령이여 강림하사',
+    category: '찬송가',
+    source: '새찬송가 190장',
+    key: 'F',
+    tempo: '느림',
+    fitRole: '고백/결단',
+    themes: ['성령', '임재', '바람', '불', '기도', '은혜', '충만', '사도행전', '오순절', '회복', '변화'],
+    lyricMatch: '성령께서 임하셔서 메마른 심령을 새롭게 채워주시길 구하는 기도',
+    reason: '성령의 역사와 내적 변화를 다루는 설교에 깊이를 더해 주는 찬송가입니다.',
+  },
+  {
+    title: '내 기도하는 그 시간',
+    category: '찬송가',
+    source: '새찬송가 364장',
+    key: 'D',
+    tempo: '느림',
+    fitRole: '고백/결단',
+    themes: ['기도', '간구', '위로', '시험', '염려', '아픔', '하나님', '동행', '빌립보서', '응답'],
+    lyricMatch: '세상 근심을 내려놓고 주님 앞에 무릎 꿇는 기도의 시간',
+    reason: '기도와 간구, 주님과의 교제를 강조하는 말씀 뒤에 부르기 좋습니다.',
+  },
+  {
+    title: '선한 목자 되신 우리 주',
+    category: '찬송가',
+    source: '새찬송가 569장',
+    key: 'D',
+    tempo: '보통',
+    fitRole: '고백/결단',
+    themes: ['목자', '양', '시편', '23', '요한', '10', '인도', '돌봄', '보호', '어린양', '사랑'],
+    lyricMatch: '선한 목자이신 주님이 양 떼를 푸른 초장으로 인도하신다는 고백',
+    reason: '목자와 양의 비유, 주님의 세심한 인도하심을 다룬 본문과 직접 연결됩니다.',
+  },
+  {
+    title: '주와 같이 길 가는 것',
+    category: '찬송가',
+    source: '새찬송가 430장',
+    key: 'Eb',
+    tempo: '보통',
+    fitRole: '응답/마무리',
+    themes: ['동행', '발걸음', '순종', '길', '에녹', '제자', '일상', '평안', '기쁨', '믿음'],
+    lyricMatch: '주님과 한 걸음씩 발맞추어 매일의 길을 걸어가겠다는 소박한 결단',
+    reason: '일상 속 하나님과의 동행과 제자의 삶을 강조하는 설교에 어울립니다.',
+  },
+  {
+    title: '내 주는 강한 성이요',
+    category: '찬송가',
+    source: '새찬송가 585장',
+    key: 'C',
+    tempo: '보통',
+    fitRole: '경배/열기',
+    themes: ['믿음', '반석', '승리', '보호', '전쟁', '영적', '에베소', '시편', '46', '피난처', '용기'],
+    lyricMatch: '어둠과 환난 속에서도 흔들리지 않는 요새 되신 하나님을 선포',
+    reason: '두려움을 이기는 믿음과 하나님의 보호하심을 힘차게 선포하는 곡입니다.',
+  },
+  {
+    title: '갈보리 산 위에',
+    category: '찬송가',
+    source: '새찬송가 150장',
+    key: 'Bb',
+    tempo: '느림',
+    fitRole: '고백/결단',
+    themes: ['십자가', '고난', '보혈', '대속', '사랑', '예수', '죽음', '희생', '사순절', '고린도'],
+    lyricMatch: '거친 십자가를 사랑하고 끝까지 붙들겠다는 경건한 결단',
+    reason: '십자가의 고난과 대속의 사랑을 깊이 묵상하는 본문에 가장 어울립니다.',
+  },
+  {
+    title: '나의 죄를 씻기는',
+    category: '찬송가',
+    source: '새찬송가 252장',
+    key: 'G',
+    tempo: '보통',
+    fitRole: '고백/결단',
+    themes: ['회개', '용서', '죄', '보혈', '정결', '피', '구원', '요한일서', '시편', '51', '거듭남'],
+    lyricMatch: '오직 예수의 보혈만이 우리의 죄를 씻고 정결하게 한다는 고백',
+    reason: '회개와 죄 사함, 정결한 마음을 구하는 말씀에 직관적으로 맞닿아 있습니다.',
+  },
+  {
+    title: '무덤에 머물러',
+    category: '찬송가',
+    source: '새찬송가 160장',
+    key: 'C',
+    tempo: '빠름',
+    fitRole: '경배/열기',
+    themes: ['부활', '승리', '생명', '죽음', '소망', '영생', '고린도전서', '15', '기쁨', '찬양'],
+    lyricMatch: '죽음의 권세를 깨뜨리고 부활하신 예수 그리스도의 승리를 선포',
+    reason: '부활과 새 생명, 사망을 이긴 승리의 복음을 전할 때 힘 있게 부르기 좋습니다.',
+  },
+  {
+    title: '주 예수보다 더 귀한 것은 없네',
+    category: '찬송가',
+    source: '새찬송가 94장',
+    key: 'C',
+    tempo: '느림',
+    fitRole: '응답/마무리',
+    themes: ['가치', '예수', '우선순위', '헌신', '세상', '명예', '재물', '빌립보서', '3장', '결단'],
+    lyricMatch: '세상 부귀와 명예보다 예수 한 분만을 가장 귀히 여기겠다는 고백',
+    reason: '삶의 우선순위와 세상의 유혹을 내려놓는 결단을 다루는 설교에 딱 맞습니다.',
+  },
+  {
+    title: '저 높은 곳을 향하여',
+    category: '찬송가',
+    source: '새찬송가 491장',
+    key: 'Ab',
+    tempo: '보통',
+    fitRole: '응답/마무리',
+    themes: ['소망', '천국', '푯대', '믿음', '전진', '성장', '비전', '빌립보서', '인내', '하늘'],
+    lyricMatch: '어제의 자리에 머물지 않고 하늘의 푯대를 향해 날마다 올라가겠다는 다짐',
+    reason: '영적 성장과 푯대를 향한 믿음의 전진을 선포하는 본문에 어울립니다.',
+  },
+  {
+    title: '감사하는 성도여',
+    category: '찬송가',
+    source: '새찬송가 589장',
+    key: 'G',
+    tempo: '빠름',
+    fitRole: '경배/열기',
+    themes: ['감사', '열매', '추수', '축복', '기쁨', '하나님', '은혜', '일용할', '찬양'],
+    lyricMatch: '모든 좋은 것을 베푸시고 열매 맺게 하신 하나님께 감사드리는 찬송',
+    reason: '감사와 하나님의 공급하심, 삶의 열매를 나누는 예배에 잘 맞습니다.',
+  },
+  {
+    title: '나의 갈 길 다 가도록',
+    category: '찬송가',
+    source: '새찬송가 384장',
+    key: 'Ab',
+    tempo: '느림',
+    fitRole: '응답/마무리',
+    themes: ['인도', '길', '신뢰', '염려', '미래', '광야', '생수', '반석', '동행', '평안'],
+    lyricMatch: '광야 같은 인생길에서도 주님이 선한 길로 인도하심을 신뢰하는 고백',
+    reason: '앞길을 알 수 없어 불안할 때 하나님의 선하신 인도를 믿게 합니다.',
+  },
+  {
+    title: '하나님의 진리 등대',
+    category: '찬송가',
+    source: '새찬송가 510장',
+    key: 'Bb',
+    tempo: '보통',
+    fitRole: '응답/마무리',
+    themes: ['빛', '어둠', '이웃', '사랑', '선교', '증인', '소금', '세상', '마태', '5장', '섬김'],
+    lyricMatch: '어두운 세상 속에서 주님의 작은 등불이 되어 빛을 비추겠다는 결단',
+    reason: '세상의 빛과 소금, 이웃 사랑과 증인의 삶을 다루는 말씀에 적합합니다.',
+  },
+  {
+    title: '구주 예수 의지함이',
+    category: '찬송가',
+    source: '새찬송가 542장',
+    key: 'Ab',
+    tempo: '보통',
+    fitRole: '고백/결단',
+    themes: ['의지', '신뢰', '믿음', '약속', '말씀', '순종', '기쁨', '확신', '평안'],
+    lyricMatch: '주의 약속을 믿고 의지할 때 얻는 참된 기쁨과 확신을 노래',
+    reason: '하나님의 약속을 단순하고 온전히 신뢰하도록 이끄는 설교에 잘 맞습니다.',
+  },
+  {
+    title: '내 주 하나님 넓고 큰 은혜는',
+    category: '찬송가',
+    source: '새찬송가 302장',
+    key: 'D',
+    tempo: '보통',
+    fitRole: '경배/열기',
+    themes: ['은혜', '바다', '넓음', '사랑', '자비', '구원', '하나님', '용납', '포용'],
+    lyricMatch: '저 큰 바다보다 넓고 깊은 하나님의 은혜와 사랑을 노래',
+    reason: '모든 이를 품으시는 하나님의 크고 넓은 사랑을 전할 때 어울립니다.',
+  },
   // CCM
   {
     title: '주 은혜임을',
@@ -2819,14 +2995,50 @@ function buildMeditationText(text, matchedThemes, mode) {
   return `본문(${snippet}${text.length > 70 ? '…' : ''})이 전하는 핵심은 ${themeText} 가운데 일하시는 하나님의 신실하심입니다. 예배 초반에는 감격과 기쁨으로 마음을 열고, 중·후반으로 갈수록 말씀의 진리에 깊이 젖어 드는 찬양 순서로 구성했습니다.`
 }
 
+const THEME_SYNONYMS = {
+  은혜: ['은총', '선물', '자비', '긍휼', '값없이', '에베소', '로마서'],
+  목자: ['양', '푸른', '초장', '물가', '시편 23', '요한 10', '인도', '돌봄'],
+  십자가: ['보혈', '피', '대속', '갈보리', '죽음', '고난', '희생', '사순절'],
+  성령: ['임재', '기름', '바람', '불', '보혜사', '오순절', '사도행전', '충만'],
+  기도: ['간구', '부르짖', '무릎', '응답', '중보', '새벽', '간절'],
+  말씀: ['성경', '진리', '율법', '등불', '빛', '교훈', '지혜', '시편 119'],
+  부활: ['생명', '승리', '무덤', '영생', '고린도전서 15', '소망'],
+  회개: ['용서', '죄', '정결', '회복', '돌이킴', '돌아감', '시편 51'],
+  사명: ['부르심', '선교', '전도', '증인', '제자', '파송', '섬김', '추수'],
+  평안: ['위로', '안식', '쉼', '두려움', '염려', '풍랑', '광야', '마태 11'],
+  믿음: ['신뢰', '의지', '확신', '반석', '요새', '피난처', '약속'],
+  감사: ['열매', '기쁨', '찬양', '찬송', '할렐루야', '축복'],
+}
+
+function hashTextSeed(text) {
+  let h = 2166136261
+  const s = String(text || '')
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return Math.abs(h)
+}
+
 function buildFallbackSermonRecommendations(text, count, mode = 'conti') {
   const lower = String(text || '').toLowerCase()
+  const seed = hashTextSeed(lower)
   const perCat = Math.max(1, Math.round(count / 3))
   const categories = ['찬송가', 'CCM', '복음성가']
   const picked = []
 
+  // Expand detected synonyms from input text
+  const expandedLowerTokens = new Set()
+  for (const [root, syns] of Object.entries(THEME_SYNONYMS)) {
+    if (lower.includes(root) || syns.some((syn) => lower.includes(syn.toLowerCase()))) {
+      expandedLowerTokens.add(root)
+      syns.forEach((syn) => expandedLowerTokens.add(syn.toLowerCase()))
+    }
+  }
+
   const scoreSong = (song, idx) => {
-    const hits = song.themes.filter((t) => lower.includes(t.toLowerCase())).length
+    const directHits = song.themes.filter((t) => lower.includes(t.toLowerCase())).length
+    const synHits = song.themes.filter((t) => expandedLowerTokens.has(t.toLowerCase())).length
     const modeBoost =
       mode === 'closing'
         ? song.fitRole === '응답/마무리' || song.fitRole === '고백/결단'
@@ -2835,7 +3047,9 @@ function buildFallbackSermonRecommendations(text, count, mode = 'conti') {
         : song.tempo === '빠름'
           ? 2
           : 0
-    return hits * 10 + modeBoost - idx * 0.01
+    // Mild deterministic rotation among equally-scored songs based on text hash
+    const tieJitter = ((seed + idx * 17) % 13) * 0.05
+    return directHits * 14 + synHits * 5 + modeBoost + tieJitter
   }
 
   for (const cat of categories) {
@@ -2843,7 +3057,6 @@ function buildFallbackSermonRecommendations(text, count, mode = 'conti') {
       .map((song, idx) => ({ song, score: scoreSong(song, idx) }))
       .sort((a, b) => b.score - a.score)
 
-    // Ensure at least 1 recent song per CCM/복음성가 bucket when available
     const chosen = []
     const recentFirst = pool.find((p) => p.song.isRecent)
     if (recentFirst && cat !== '찬송가') {
@@ -2862,7 +3075,7 @@ function buildFallbackSermonRecommendations(text, count, mode = 'conti') {
     new Set(
       picked
         .flatMap((s) => s.themes)
-        .filter((t) => t.length >= 2 && !/^\d+$/.test(t) && lower.includes(t.toLowerCase()))
+        .filter((t) => t.length >= 2 && !/^\d+$/.test(t) && (lower.includes(t.toLowerCase()) || expandedLowerTokens.has(t.toLowerCase())))
     )
   ).slice(0, 5)
 
@@ -2925,9 +3138,15 @@ function buildFallbackSermonRecommendations(text, count, mode = 'conti') {
     }
   }
 
+  const pickedHymns = picked.filter((s) => s.category === '찬송가').map((s) => `${s.title}(${s.source})`)
+
   return {
     mode,
     meditation: buildMeditationText(text, matchedThemes, mode),
+    comparisonNote:
+      pickedHymns.length > 0
+        ? `본문의 핵심 어휘(${matchedThemes.slice(0, 3).join(', ') || '은혜·신뢰'})와 가사 주제를 대조해 ${pickedHymns.join(', ')} 등을 선별했습니다.`
+        : '',
     summary:
       matchedThemes.length > 0
         ? `입력하신 내용의 핵심 키워드(${matchedThemes.join(', ')})와 가사가 맞닿는 찬송가·CCM(최신곡 포함)·복음성가를 균형 있게 골랐습니다.`
@@ -2938,7 +3157,7 @@ function buildFallbackSermonRecommendations(text, count, mode = 'conti') {
     contiPlan,
     songs: picked.slice(0, count),
     source: 'fallback',
-    notice: 'AI API 연결 전(또는 일시 혼잡)으로 기본 묵상·주제별 추천(최신곡 포함)을 표시했습니다.',
+    notice: 'AI API 연결 전(또는 일시 혼잡)으로 확장된 주제별 묵상·비교 추천(최신곡 포함)을 표시했습니다.',
   }
 }
 
@@ -2963,22 +3182,27 @@ async function recommendWorshipSongsFromText({ text, mode = 'conti', count = 9 }
   const prompt =
     mode === 'closing'
       ? `당신은 한국 교회에서 20년 이상 사역한 깊은 영성과 신학적 통찰을 지닌 찬양인도자이자 예배 디렉터입니다.
-아래 [성경구절 / 설교 본문 / 설교문]을 먼저 **말씀의 맥락·하나님의 마음·성도의 삶에 주는 도전** 관점에서 깊이 묵상하세요.
-그 묵상을 바탕으로 **설교 마지막 결단·응답·헌신·파송 시간**에 가사가 정확히 맞닿는 찬양을 총 ${count}곡 추천하세요.
+아래 [성경구절 / 설교 본문 / 설교문]을 **단순 키워드 매칭이 아닌 깊은 성경적·신학적 묵상**으로 분석하세요.
+
+[분석 및 비교 사고 절차 — 반드시 내부적으로 수행]
+1) 본문의 핵심 신학 주제, 구체적 성경 이미지(예: 목자/양, 등불/말씀, 바람/성령, 광야/반석, 보혈/십자가, 부활/열매, 푯대/전진 등), 성도의 회개·결단 포인트를 짚어냅니다.
+2) **찬송가 비교 선별 (매우 중요)**: 새찬송가 1~645장 전체에서 최소 6~8곡의 후보를 떠올린 뒤, 가사 1~4절이 본문의 메시지와 얼마나 구체적으로 맞닿는지 서로 비교하세요.
+   - ⚠️ "나 같은 죄인 살리신(305장)", "내 평생에 가는 길(413장)", "아 하나님의 은혜로(310장)" 같은 너무 흔한 기본 곡으로 관성적 추천을 피하고, 본문 고유의 말씀·이미지에 가장 적확한 찬송가(예: 94장, 150장, 160장, 190장, 200장, 252장, 302장, 323장, 338장, 364장, 384장, 425장, 430장, 491장, 510장, 542장, 569장, 585장, 589장 등)를 비교해 고르세요!
+3) 그 묵상과 비교를 바탕으로 **설교 마지막 결단·응답·헌신·파송 시간**에 부르기 가장 좋은 찬양을 총 ${count}곡 추천하세요.
 
 [필수 구성 및 최신곡 비율]
-- 찬송가 ${perCat}곡 (반드시 실제 새찬송가 장수를 source에 표기, 예: "새찬송가 305장")
+- 찬송가 ${perCat}곡 (반드시 실제 새찬송가 장수를 source에 표기, 예: "새찬송가 200장")
 - CCM ${perCat}곡 (마커스워십, 위러브 WELOVE, 제이어스, 어노인팅, 아이자야씩스티원, 팀룩워십, 히즈윌, 피아워십 등)
 - 복음성가 ${perCat}곡 (세대가 함께 부를 수 있는 친숙한 한국 복음성가 및 최신 복음성가)
-- **최신곡 비율**: 전체 ${count}곡 중 최소 **${minRecentCount}곡 이상**은 최근 몇 년간 한국 교회에서 사랑받는 최신 찬양(예: 은혜, 광야를 지나며, 공감하시네, 여호와께 돌아가자, 시간을 뚫고, 원하고 바라고 기도합니다, 주의 손에 나의 손을 포개고, 행복 등 최근 곡·최신 실황곡)으로 포함하고, 해당 곡에는 "isRecent": true 로 표시하세요.
+- **최신곡 비율**: 전체 ${count}곡 중 최소 **${minRecentCount}곡 이상**은 최근 몇 년간 한국 교회에서 사랑받는 최신 찬양(예: 은혜, 광야를 지나며, 공감하시네, 여호와께 돌아가자, 시간을 뚫고, 원하고 바라고 기도합니다, 감사함으로, 주의 손에 나의 손을 포개고, 행복 등)으로 포함하고 "isRecent": true 로 표시하세요.
 ${liveHint}
 [규칙]
 - 반드시 실존하고 한국 교회에서 실제로 불리는 곡만 추천하고, 가상의 곡명이나 틀린 장수는 절대 만들지 마세요.
-- meditation에는 이 본문이 전하는 복음적 의미, 감정선, 회중이 붙들어야 할 기도를 2~3문장으로 깊이 있게 적어주세요.
-- lyricMatch에는 본문의 구체적 구절/메시지와 어떤 가사 고백이 연결되는지 정확하게 1문장으로 적어주세요.
+- comparisonNote에는 어떤 후보 곡/찬송가들을 비교한 끝에 왜 이 찬송가와 곡들이 본문의 이미지·가사와 가장 깊이 맞닿았는지 1~2문장으로 설명하세요.
 - 출력은 설명이나 마크다운 코드블록 없이 아래 JSON 스키마만 반환하세요:
 {
   "meditation": "본문을 깊이 묵상한 신학적·영적 통찰 및 예배 적용(2~3문장)",
+  "comparisonNote": "후보 찬송가·찬양들의 가사를 본문과 비교 분석한 선곡 이유(1~2문장)",
   "summary": "본문/설교의 핵심 결단 메시지 요약(1문장)",
   "keywords": ["핵심키워드1", "핵심키워드2", "핵심키워드3", "핵심키워드4"],
   "songs": [
@@ -2991,7 +3215,7 @@ ${liveHint}
       "isRecent": true,
       "fitRole": "고백/결단 | 응답/마무리 | 파송/헌신",
       "lyricMatch": "가사 내용과 본문 메시지의 구체적 연결 포인트(1문장)",
-      "reason": "설교 마지막 결단찬양으로 추천하는 이유(1문장)"
+      "reason": "비교 분석 결과 이 곡을 추천하는 구체적 이유(1문장)"
     }
   ]
 }
@@ -2999,19 +3223,23 @@ ${liveHint}
 [성경구절 / 설교 본문 / 설교문]
 ${text}`
       : `당신은 한국 교회에서 20년 이상 사역한 깊은 영성과 신학적 통찰을 지닌 찬양인도자이자 예배 디렉터입니다.
-아래 [성경구절 / 설교 본문 / 설교문]을 먼저 **말씀의 맥락·하나님의 마음·성도의 삶에 주는 도전** 관점에서 깊이 묵상하세요.
-그 묵상을 바탕으로:
-1) 실제 예배에서 바로 쓸 수 있는 **4곡짜리 흐름 있는 예배 콘티(contiPlan)**를 구성하고:
-   - 앞 1~2곡은 반드시 **빠른 템포("빠름")**의 활기찬 찬양으로 시작해, 보통 → 느린 묵상으로 자연스럽게 이어져야 합니다.
-   - 4곡 중 최소 **1~2곡은 최신 찬양("isRecent": true)**을 포함하고, Key 진행도 매끄럽게 연결하세요.
-2) 그 콘티와 본문에 함께 어울리는 **추가 추천 곡 목록(songs) ${count}곡**을 찬송가 ${perCat}곡 · CCM ${perCat}곡 · 복음성가 ${perCat}곡 비율로 추천하되, 전체 중 최소 **${minRecentCount}곡 이상은 최신 찬양("isRecent": true)**으로 포함하세요.
+아래 [성경구절 / 설교 본문 / 설교문]을 **단순 키워드 매칭이 아닌 깊은 성경적·신학적 묵상**으로 분석하세요.
+
+[분석 및 비교 사고 절차 — 반드시 내부적으로 수행]
+1) 본문의 핵심 신학 주제, 구체적 성경 이미지(예: 목자/양, 등불/말씀, 바람/성령, 광야/반석, 보혈/십자가, 부활/열매, 푯대/전진 등), 회중이 겪는 감정의 흐름을 깊이 묵상합니다.
+2) **찬송가 비교 선별 (매우 중요)**: 새찬송가 1~645장 전체에서 최소 6~8곡의 후보를 비교한 뒤, 가사 1~4절이 본문의 메시지와 가장 구체적으로 맞닿는 곡을 고르세요.
+   - ⚠️ "나 같은 죄인 살리신(305장)", "내 평생에 가는 길(413장)", "아 하나님의 은혜로(310장)" 같은 뻔한 기본 곡으로 관성적 추천을 피하고, 본문 고유의 말씀·이미지에 가장 적확한 찬송가를 선별하세요!
+3) 그 묵상과 비교를 바탕으로:
+   - 실제 예배에서 바로 쓸 수 있는 **4곡짜리 흐름 있는 예배 콘티(contiPlan)**를 구성하고 (앞 1~2곡은 반드시 **빠른 템포("빠름")**로 시작해 보통 → 느림으로 이어지며, 최신곡 1~2곡 포함, 매끄러운 Key 진행),
+   - 그 콘티와 본문에 함께 어울리는 **추가 추천 곡 목록(songs) ${count}곡**을 찬송가 ${perCat}곡 · CCM ${perCat}곡 · 복음성가 ${perCat}곡 비율로 추천하되, 전체 중 최소 **${minRecentCount}곡 이상은 최신 찬양("isRecent": true)**으로 포함하세요.
 ${liveHint}
 [규칙]
 - 반드시 실존하고 한국 교회에서 널리 불리는 곡만 추천하고, 가상의 곡명이나 틀린 장수는 절대 만들지 마세요.
-- meditation에는 본문이 전하는 복음적 의미와 예배의 영적 흐름을 2~3문장으로 깊이 있게 적어주세요.
+- comparisonNote에는 어떤 후보 찬송가/찬양들을 비교한 끝에 왜 이 조합이 본문의 메시지와 가장 깊이 맞닿았는지 1~2문장으로 설명하세요.
 - 출력은 설명이나 마크다운 코드블록 없이 아래 JSON 스키마만 반환하세요:
 {
   "meditation": "본문을 깊이 묵상한 신학적·영적 통찰 및 예배 적용(2~3문장)",
+  "comparisonNote": "후보 찬송가·찬양들의 가사를 본문과 비교 분석한 선곡 이유(1~2문장)",
   "summary": "본문/설교의 핵심 주제와 예배 분위기 요약(1문장)",
   "keywords": ["핵심키워드1", "핵심키워드2", "핵심키워드3", "핵심키워드4"],
   "contiPlan": {
@@ -3031,7 +3259,7 @@ ${liveHint}
         "fitRole": "1. 오프닝 · 빠른 경배",
         "transitionTip": "다음 곡과의 키/분위기 연결 팁",
         "lyricMatch": "가사 내용과 본문의 구체적 연결 포인트",
-        "reason": "이 순서에 배치한 이유"
+        "reason": "이 순서에 배치한 구체적 이유"
       }
     ]
   },
@@ -3045,7 +3273,7 @@ ${liveHint}
       "isRecent": false,
       "fitRole": "경배/열기 | 찬양/선포 | 고백/결단 | 응답/마무리",
       "lyricMatch": "가사 내용과 본문의 구체적 연결 포인트(1문장)",
-      "reason": "콘티/본문에 어울리는 이유(1문장)"
+      "reason": "비교 분석 결과 본문에 어울리는 구체적 이유(1문장)"
     }
   ]
 }
@@ -3075,18 +3303,18 @@ ${text}`
     reason: String(s?.reason || '').trim(),
   })
 
-  for (const model of models) {
+  const callModel = async (model, withThinking) => {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 22000)
     try {
       const generationConfig = {
-        temperature: 0.48,
-        maxOutputTokens: 3200,
+        temperature: 0.55,
+        maxOutputTokens: 3600,
         responseMimeType: 'application/json',
       }
-      if (/^gemini-2\.5/i.test(model)) {
+      if (withThinking && /^gemini-2\.5/i.test(model)) {
         generationConfig.thinkingConfig = {
-          thinkingBudget: model === 'gemini-2.5-flash' ? 1024 : 0,
+          thinkingBudget: model === 'gemini-2.5-flash' ? 1536 : 0,
         }
       }
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
@@ -3099,9 +3327,25 @@ ${text}`
           generationConfig,
         }),
       })
+      const data = await response.json().catch(() => ({}))
+      return { response, data }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  for (const model of models) {
+    try {
+      let { response, data } = await callModel(model, true)
+      if (!response.ok && response.status === 400 && /thinking/i.test(String(data?.error?.message || ''))) {
+        ;({ response, data } = await callModel(model, false))
+      }
       if (!response.ok) continue
-      const data = await response.json()
-      const rawText = (data?.candidates?.[0]?.content?.parts || [])
+
+      const parts = data?.candidates?.[0]?.content?.parts || []
+      // Exclude internal thought parts so JSON.parse only sees the final structured JSON
+      const answerParts = parts.filter((p) => !p?.thought && typeof p?.text === 'string')
+      const rawText = (answerParts.length > 0 ? answerParts : parts)
         .map((p) => p?.text || '')
         .join('')
         .trim()
@@ -3109,7 +3353,11 @@ ${text}`
         .replace(/\s*```$/i, '')
         .trim()
       if (!rawText) continue
-      const parsed = JSON.parse(rawText)
+
+      const jsonMatch = rawText.startsWith('{') ? rawText : rawText.match(/\{[\s\S]*\}/)?.[0] || ''
+      if (!jsonMatch) continue
+      const parsed = JSON.parse(jsonMatch)
+
       const songs = Array.isArray(parsed?.songs)
         ? parsed.songs.map(normalizeSong).filter((s) => s.title).slice(0, count)
         : []
@@ -3133,6 +3381,7 @@ ${text}`
         return {
           mode,
           meditation: String(parsed?.meditation || '').trim(),
+          comparisonNote: String(parsed?.comparisonNote || '').trim(),
           summary: String(parsed?.summary || '').trim() || '본문과 설교 흐름에 맞춘 추천 찬양 목록입니다.',
           keywords: Array.isArray(parsed?.keywords)
             ? parsed.keywords.map((k) => String(k || '').trim()).filter(Boolean).slice(0, 6)
@@ -3145,8 +3394,6 @@ ${text}`
       }
     } catch {
       // try next model
-    } finally {
-      clearTimeout(timer)
     }
   }
 

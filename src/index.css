@@ -17746,6 +17746,23 @@ html:-webkit-full-screen #root {
   gap: 8px;
 }
 
+.sermon-rec-comparison {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.1);
+  border-left: 3px solid var(--accent);
+  font-size: 12.2px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+  word-break: keep-all;
+}
+
+.sermon-rec-comparison strong {
+  color: var(--accent);
+}
+
+
 
 
 

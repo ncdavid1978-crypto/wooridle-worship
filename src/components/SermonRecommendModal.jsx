@@ -520,6 +520,7 @@ export default function SermonRecommendModal({
                               ? `[말씀 맞춤 예배 콘티 & 추천 곡]`
                               : `[설교 후 결단찬양 추천]`,
                             currentResult?.meditation ? `말씀 묵상: ${currentResult.meditation}` : '',
+                            currentResult?.comparisonNote ? `선곡 비교: ${currentResult.comparisonNote}` : '',
                             currentResult?.summary ? `핵심 메시지: ${currentResult.summary}` : '',
                             ...(currentResult?.contiPlan?.songs
                               ? [
@@ -547,6 +548,11 @@ export default function SermonRecommendModal({
                     </div>
                     {currentResult.meditation && (
                       <p className="sermon-rec-meditation">{currentResult.meditation}</p>
+                    )}
+                    {currentResult.comparisonNote && (
+                      <p className="sermon-rec-comparison">
+                        <strong>찬송가 · 찬양 비교 선별:</strong> {currentResult.comparisonNote}
+                      </p>
                     )}
                     <p className="sermon-rec-summary-sub">{currentResult.summary}</p>
                     {Array.isArray(currentResult.keywords) && currentResult.keywords.length > 0 && (
