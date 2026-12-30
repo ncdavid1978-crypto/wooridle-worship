@@ -16856,6 +16856,400 @@ html:-webkit-full-screen #root {
   }
 }
 
+/* ==========================================================================
+   AI Sermon & Bible Passage Worship Song Recommender Modal
+   ========================================================================== */
+.sermon-rec-modal {
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.sermon-rec-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+}
+
+.sermon-rec-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.sermon-rec-input-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.sermon-rec-sample-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sermon-rec-sample-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.sermon-rec-sample-chip {
+  padding: 4px 9px;
+  border-radius: 99px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.sermon-rec-sample-chip:hover {
+  border-color: var(--teal);
+  color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.sermon-rec-textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 110px;
+  padding: 12px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.55;
+  box-sizing: border-box;
+}
+
+.sermon-rec-textarea:focus {
+  outline: none;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+
+.sermon-rec-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sermon-rec-count-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sermon-rec-count-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  margin-right: 4px;
+}
+
+.sermon-rec-count-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sermon-rec-count-btn.active {
+  background: var(--teal-soft);
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.sermon-rec-submit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sermon-rec-error {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #dc2626;
+}
+
+.sermon-rec-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sermon-rec-summary-box {
+  padding: 13px 14px;
+  border-radius: 13px;
+  background: var(--teal-soft);
+  border: 1px solid var(--teal-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sermon-rec-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sermon-rec-summary-head strong {
+  font-size: 12.5px;
+  color: var(--teal);
+}
+
+.sermon-rec-summary-box p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}
+
+.sermon-rec-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--teal-border);
+  background: var(--bg-elevated);
+  color: var(--teal);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sermon-rec-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.sermon-rec-keyword-chip {
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(15, 118, 110, 0.12);
+  color: var(--teal);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sermon-rec-notice {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.sermon-rec-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sermon-rec-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sermon-rec-tab span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+.sermon-rec-tab.active {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+
+.sermon-rec-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 11px;
+}
+
+.sermon-rec-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.sermon-rec-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.sermon-rec-cat-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.sermon-rec-cat-badge.is-hymn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.sermon-rec-cat-badge.is-ccm {
+  background: #ccfbf1;
+  color: #115e59;
+}
+
+.sermon-rec-cat-badge.is-gospel {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.sermon-rec-meta-pill,
+.sermon-rec-role-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.sermon-rec-song-title {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  word-break: keep-all;
+}
+
+.sermon-rec-song-source {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.sermon-rec-lyric-line {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--teal);
+  background: var(--teal-soft);
+  padding: 6px 8px;
+  border-radius: 8px;
+  word-break: keep-all;
+}
+
+.sermon-rec-reason {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  word-break: keep-all;
+  flex: 1;
+}
+
+.sermon-rec-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.sermon-rec-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sermon-rec-action-btn:hover {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.sermon-rec-action-btn.is-primary {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+
+.sermon-rec-action-btn.is-primary.is-added {
+  background: #0f5132;
+  border-color: #0f5132;
+}
+
+.stage-dark .sermon-rec-cat-badge.is-hymn {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+}
+
+.stage-dark .sermon-rec-cat-badge.is-ccm {
+  background: rgba(20, 184, 166, 0.22);
+  color: #5eead4;
+}
+
+.stage-dark .sermon-rec-cat-badge.is-gospel {
+  background: rgba(99, 102, 241, 0.25);
+  color: #c7d2fe;
+}
+
+@media (max-width: 640px) {
+  .sermon-rec-grid {
+    grid-template-columns: 1fr;
+  }
+  .sermon-rec-submit-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 
 
 

@@ -1155,6 +1155,21 @@ export async function handleApiRequest(req, res) {
       return true
     }
 
+    // Recommend balanced worship songs (Hymn / CCM / Gospel) from Bible passage or sermon text
+    if (req.method === 'POST' && parsed.pathname === '/api/sermon-recommend') {
+      const body = await readJsonBody(req)
+      const text = String(body?.text || '').trim().slice(0, 12000)
+      const rawCount = Number(body?.count || 9)
+      const count = [6, 9, 12].includes(rawCount) ? rawCount : 9
+      if (text.length < 2) {
+        sendJson(res, 400, { error: '성경구절, 본문 또는 설교 내용을 입력해 주세요.' })
+        return true
+      }
+      const result = await recommendWorshipSongsFromText({ text, count })
+      sendJson(res, 200, result)
+      return true
+    }
+
     return false
   } catch (err) {
     sendJson(res, 500, { error: err.message || '서버 오류가 발생했습니다.' })
@@ -2310,4 +2325,469 @@ async function fetchLiveWorshipUpdates({ forceRefresh = false, teamFilter = '' }
 
   return payload
 }
+
+// ============================================================================
+// Sermon / Bible Passage -> Balanced Worship Song Recommender (찬송가 · CCM · 복음성가)
+// ============================================================================
+
+const SERMON_FALLBACK_LIBRARY = [
+  // 찬송가 (Hymns)
+  {
+    title: '나 같은 죄인 살리신',
+    category: '찬송가',
+    source: '새찬송가 305장',
+    key: 'G',
+    tempo: '느림',
+    fitRole: '고백/결단',
+    themes: ['은혜', '구원', '죄', '십자가', '용서', '감사', '사랑', '자비', '믿음', '요한', '에베소', '로마서'],
+    lyricMatch: '놀라운 은혜로 생명과 빛을 얻었다는 고백',
+    reason: '조건 없는 하나님의 은혜와 구원의 감격을 가장 깊이 있게 노래하는 대표 찬송가입니다.',
+  },
+  {
+    title: '주 하나님 지으신 모든 세계',
+    category: '찬송가',
+    source: '새찬송가 79장',
+    key: 'Bb',
+    tempo: '보통',
+    fitRole: '경배/열기',
+    themes: ['창조', '찬양', '영광', '경배', '하나님', '능력', '시편', '하늘', '기쁨', '감사', '위대'],
+    lyricMatch: '만물을 지으신 주님의 크심을 높이며 찬양하는 내용',
+    reason: '하나님의 창조 능력과 위대하심을 웅장하게 선포하며 예배를 여는 찬송가입니다.',
+  },
+  {
+    title: '내 평생에 가는 길',
+    category: '찬송가',
+    source: '새찬송가 413장',
+    key: 'C',
+    tempo: '느림',
+    fitRole: '응답/마무리',
+    themes: ['평안', '고난', '위로', '믿음', '소망', '길', '동행', '풍랑', '인도', '시편', '23', '영혼', '안식'],
+    lyricMatch: '어떤 형편과 풍랑 속에서도 내 영혼은 평안하다는 신앙 고백',
+    reason: '어려운 현실 속에서도 주님께 맡기는 평안과 믿음의 결단에 잘 어울립니다.',
+  },
+  {
+    title: '예수를 나의 구주 삼고',
+    category: '찬송가',
+    source: '새찬송가 288장',
+    key: 'D',
+    tempo: '보통',
+    fitRole: '경배/열기',
+    themes: ['구주', '성령', '찬송', '구원', '기쁨', '확신', '은혜', '피', '간증', '거듭남'],
+    lyricMatch: '성령과 피로 거듭난 기쁨으로 주님을 평생 찬송하겠다는 고백',
+    reason: '구원의 확신과 성령 충만한 기쁨을 밝게 함께 고백하기 좋습니다.',
+  },
+  {
+    title: '아 하나님의 은혜로',
+    category: '찬송가',
+    source: '새찬송가 310장',
+    key: 'Eb',
+    tempo: '보통',
+    fitRole: '응답/마무리',
+    themes: ['은혜', '믿음', '신뢰', '성령', '확신', '맡김', '구원', '미래', '인도', '염려', '디모데'],
+    lyricMatch: '다 알 수 없어도 주님이 끝까지 지키신다는 확신의 찬송',
+    reason: '앞날의 불확실함을 내려놓고 신실하신 주님을 의지하게 돕는 곡입니다.',
+  },
+  {
+    title: '주님의 뜻을 이루소서',
+    category: '찬송가',
+    source: '새찬송가 425장',
+    key: 'Eb',
+    tempo: '느림',
+    fitRole: '고백/결단',
+    themes: ['순종', '결단', '헌신', '기도', '뜻', '변화', '겸손', '토기장이', '성령', '사명'],
+    lyricMatch: '주님의 손에 나를 맡겨 뜻대로 빚어달라는 겸손한 기도',
+    reason: '말씀을 들은 뒤 순종과 변화의 결단으로 응답하는 시간에 알맞습니다.',
+  },
+  {
+    title: '내 주를 가까이 하게 함은',
+    category: '찬송가',
+    source: '새찬송가 338장',
+    key: 'G',
+    tempo: '느림',
+    fitRole: '말씀 전',
+    themes: ['십자가', '고난', '동행', '친밀', '기도', '위로', '야곱', '돌베개', '새벽', '간구'],
+    lyricMatch: '십자가와 고난의 자리에서도 주님께 더 가까이 나아가겠다는 고백',
+    reason: '고난 중에도 주님과의 친밀한 동행을 구하는 설교 본문과 잘 맞습니다.',
+  },
+  {
+    title: '부름 받아 나선 이 몸',
+    category: '찬송가',
+    source: '새찬송가 323장',
+    key: 'F',
+    tempo: '보통',
+    fitRole: '응답/마무리',
+    themes: ['사명', '부르심', '선교', '헌신', '섬김', '전도', '복음', '순종', '세상', '마태', '사도행전'],
+    lyricMatch: '어디든지 부르시는 곳으로 기꺼이 나아가겠다는 헌신의 찬송',
+    reason: '세상 속 파송과 제자도·사명을 강조하는 설교 마무리 곡으로 적합합니다.',
+  },
+  {
+    title: '내 영혼이 은총 입어',
+    category: '찬송가',
+    source: '새찬송가 438장',
+    key: 'G',
+    tempo: '빠름',
+    fitRole: '경배/열기',
+    themes: ['은혜', '은총', '기쁨', '자유', '천국', '동행', '죄', '구원', '감사', '평안', '할렐루야'],
+    lyricMatch: '주님이 계신 곳 어디나 하늘나라가 된다는 기쁨의 찬송',
+    reason: '죄의 짐을 벗고 얻은 기쁨과 감사를 밝게 나누는 찬송가입니다.',
+  },
+  // CCM
+  {
+    title: '주 은혜임을',
+    category: 'CCM',
+    source: '마커스워십',
+    key: 'G',
+    tempo: '느림',
+    fitRole: '응답/마무리',
+    themes: ['은혜', '고난', '동행', '겸손', '감사', '길', '믿음', '인도', '연약', '광야'],
+    lyricMatch: '지나온 모든 순간과 연약함까지도 주님의 은혜였다는 고백',
+    reason: '삶의 모든 발걸음을 은혜로 해석하게 하는 설교와 깊은 울림을 줍니다.',
+  },
+  {
+    title: '선하신 목자',
+    category: 'CCM',
+    source: '어노인팅',
+    key: 'G',
+    tempo: '느림',
+    fitRole: '고백/결단',
+    themes: ['목자', '시편', '23', '인도', '평안', '쉼', '안식', '위로', '보호', '동행', '두려움'],
+    lyricMatch: '부족함 없는 선하신 목자가 푸른 초장으로 인도하신다는 고백',
+    reason: '하나님의 세밀한 돌보심과 평안을 묵상할 때 가장 사랑받는 CCM입니다.',
+  },
+  {
+    title: '시선',
+    category: 'CCM',
+    source: '예수전도단',
+    key: 'A',
+    tempo: '느림',
+    fitRole: '고백/결단',
+    themes: ['믿음', '시선', '십자가', '고난', '결단', '사랑', '순종', '예수', '인내', '회복'],
+    lyricMatch: '상황이 아닌 주님과 십자가에 시선을 고정하겠다는 고백',
+    reason: '염려와 흔들림 속에서 주님만 바라보자는 설교 메시지와 정확히 맞닿아 있습니다.',
+  },
+  {
+    title: '그가 오신 이유',
+    category: 'CCM',
+    source: '마커스워십',
+    key: 'F',
+    tempo: '느림',
+    fitRole: '고백/결단',
+    themes: ['사랑', '십자가', '구원', '은혜', '복음', '예수', '생명', '용서', '요한', '3:16'],
+    lyricMatch: '죄인을 사랑하셔서 독생자 예수께서 이 땅에 오신 이유를 고백',
+    reason: '하나님의 사랑과 십자가 복음의 본질을 따뜻하고 진실하게 전합니다.',
+  },
+  {
+    title: '주의 음성을 내가 들으니',
+    category: 'CCM',
+    source: '아이자야씩스티원',
+    key: 'G',
+    tempo: '보통',
+    fitRole: '말씀 전',
+    themes: ['말씀', '음성', '부르심', '순종', '헌신', '기도', '십자가', '인도', '동행'],
+    lyricMatch: '주님의 음성 듣고 기꺼이 따르며 주님 앞에 나아가는 고백',
+    reason: '말씀에 반응하며 순종으로 나아가는 예배 흐름에 자연스럽게 연결됩니다.',
+  },
+  {
+    title: '하늘 위에 주님밖에',
+    category: 'CCM',
+    source: '어노인팅',
+    key: 'G',
+    tempo: '보통',
+    fitRole: '경배/열기',
+    themes: ['소망', '시편', '위로', '믿음', '영원', '하나님', '사랑', '평안', '신뢰', '기쁨'],
+    lyricMatch: '하늘과 땅에 주님 외에 사모할 이 없다는 전적 신뢰의 고백',
+    reason: '오직 하나님께만 소망을 두자는 메시지와 가사가 잘 어우러집니다.',
+  },
+  {
+    title: '오직 예수뿐이네',
+    category: 'CCM',
+    source: '마커스워십',
+    key: 'G',
+    tempo: '느림',
+    fitRole: '응답/마무리',
+    themes: ['예수', '은혜', '십자가', '복음', '구원', '고백', '오직', '믿음', '사랑', '용서'],
+    lyricMatch: '세상 무엇도 대신할 수 없는 오직 예수 그리스도의 은혜를 고백',
+    reason: '설교의 결론을 예수 그리스도 중심으로 집중시켜 주는 대표 CCM입니다.',
+  },
+  {
+    title: '꽃들도',
+    category: 'CCM',
+    source: '마커스워십 / 제이워십',
+    key: 'A',
+    tempo: '보통',
+    fitRole: '응답/마무리',
+    themes: ['기쁨', '감사', '소망', '부흥', '찬양', '회복', '봄', '생명', '창조', '기도', '사명'],
+    lyricMatch: '메마른 땅에도 생명의 꽃이 피듯 주님의 나라가 임한다는 소망',
+    reason: '회복과 새 소망을 선포하는 말씀 뒤에 힘차게 부르기 좋습니다.',
+  },
+  {
+    title: '야곱의 축복',
+    category: 'CCM',
+    source: '소리엘',
+    key: 'G',
+    tempo: '느림',
+    fitRole: '응답/마무리',
+    themes: ['축복', '사랑', '약속', '동행', '가족', '공동체', '교회', '은혜', '평안', '인도'],
+    lyricMatch: '어디에 있든지 하나님이 함께하시고 축복하신다는 위로와 선포',
+    reason: '공동체를 향한 사랑과 축복, 하나님의 신실하신 약속을 나누기에 좋습니다.',
+  },
+  // 복음성가 (Gospel Songs)
+  {
+    title: '나 무엇과도 주님을',
+    category: '복음성가',
+    source: '복음성가',
+    key: 'G',
+    tempo: '느림',
+    fitRole: '고백/결단',
+    themes: ['사랑', '결단', '헌신', '예수', '가치', '순종', '마음', '기쁨', '천국', '믿음'],
+    lyricMatch: '세상 무엇과도 주님을 바꾸지 않겠다는 진심 어린 사랑의 고백',
+    reason: '주님 한 분만으로 충분하다는 고백과 헌신의 말씀에 잘 어울립니다.',
+  },
+  {
+    title: '사명',
+    category: '복음성가',
+    source: '동방현주 / 복음성가',
+    key: 'D',
+    tempo: '느림',
+    fitRole: '응답/마무리',
+    themes: ['사명', '헌신', '부르심', '고난', '십자가', '선교', '전도', '눈물', '순종', '생명'],
+    lyricMatch: '주님이 맡기신 사명을 끝까지 감당하겠다는 눈물의 결단',
+    reason: '부르심과 헌신, 제자의 길을 다루는 설교에 큰 감동을 더합니다.',
+  },
+  {
+    title: '당신은 사랑받기 위해 태어난 사람',
+    category: '복음성가',
+    source: '복음성가',
+    key: 'G',
+    tempo: '보통',
+    fitRole: '응답/마무리',
+    themes: ['사랑', '축복', '위로', '은혜', '자존감', '공동체', '교회', '형제', '기쁨', '요한'],
+    lyricMatch: '하나님의 크신 사랑 안에 지음 받았다는 따뜻한 축복의 노래',
+    reason: '하나님의 무조건적인 사랑과 서로를 품는 공동체를 전할 때 딱 맞습니다.',
+  },
+  {
+    title: '주님 다시 오실 때까지',
+    category: '복음성가',
+    source: '복음성가',
+    key: 'G',
+    tempo: '보통',
+    fitRole: '고백/결단',
+    themes: ['재림', '소망', '믿음', '인내', '십자가', '복음', '사명', '충성', '길', '결단'],
+    lyricMatch: '주님 오실 그날까지 흔들림 없이 믿음의 길을 걷겠다는 다짐',
+    reason: '인내와 종말론적 소망, 끝까지 지키는 믿음을 강조하는 본문에 어울립니다.',
+  },
+  {
+    title: '주만 바라볼찌라',
+    category: '복음성가',
+    source: '복음성가',
+    key: 'D',
+    tempo: '느림',
+    fitRole: '말씀 전',
+    themes: ['시선', '신뢰', '기도', '소망', '고난', '하나님', '위로', '인도', '이사야', '40'],
+    lyricMatch: '연약하고 지친 순간에도 오직 주님만 바라보자는 고백',
+    reason: '힘이 빠진 성도들에게 새 힘을 주시는 하나님을 묵상하게 합니다.',
+  },
+  {
+    title: '누군가 널 위하여',
+    category: '복음성가',
+    source: '복음성가',
+    key: 'G',
+    tempo: '느림',
+    fitRole: '응답/마무리',
+    themes: ['기도', '위로', '중보', '고난', '지침', '외로움', '사랑', '안식', '쉼', '마태', '11:28'],
+    lyricMatch: '힘들고 지친 이에게 누군가 기도하고 있다는 위로의 메시지',
+    reason: '수고하고 무거운 짐 진 이들을 위로하시는 주님의 마음을 잘 전합니다.',
+  },
+  {
+    title: '내가 매일 기쁘게',
+    category: '복음성가',
+    source: '복음성가 / 새찬송가 191장',
+    key: 'Eb',
+    tempo: '빠름',
+    fitRole: '경배/열기',
+    themes: ['기쁨', '성령', '동행', '감사', '평안', '찬양', '빛', '구원', '은혜'],
+    lyricMatch: '성령과 함께 걸으며 매일 기쁨과 평안을 누린다는 찬양',
+    reason: '예배의 분위기를 밝고 힘 있게 열어 주며 성령님의 동행을 노래합니다.',
+  },
+  {
+    title: '실로암',
+    category: '복음성가',
+    source: '복음성가',
+    key: 'G',
+    tempo: '보통',
+    fitRole: '응답/마무리',
+    themes: ['빛', '어둠', '희망', '치유', '회복', '구원', '위로', '밤', '믿음', '기적'],
+    lyricMatch: '어두운 밤이 지나고 주님의 빛과 소망을 만난다는 고백',
+    reason: '절망 속에서 소망과 치유를 주시는 말씀과 깊이 연결됩니다.',
+  },
+  {
+    title: '은혜 아니면',
+    category: '복음성가',
+    source: '복음성가 / 조성은',
+    key: 'G',
+    tempo: '느림',
+    fitRole: '응답/마무리',
+    themes: ['은혜', '겸손', '십자가', '감사', '구원', '기도', '삶', '연약', '믿음'],
+    lyricMatch: '오직 하나님의 은혜가 아니면 살아갈 수 없다는 진솔한 고백',
+    reason: '인간의 공로가 아닌 전적인 은혜를 강조하는 본문과 잘 어울립니다.',
+  },
+]
+
+function buildFallbackSermonRecommendations(text, count) {
+  const lower = String(text || '').toLowerCase()
+  const perCat = Math.max(1, Math.round(count / 3))
+  const categories = ['찬송가', 'CCM', '복음성가']
+  const picked = []
+
+  for (const cat of categories) {
+    const scored = SERMON_FALLBACK_LIBRARY.filter((s) => s.category === cat)
+      .map((song, idx) => {
+        const hits = song.themes.filter((t) => lower.includes(t.toLowerCase())).length
+        return { song, score: hits * 10 - idx * 0.01 }
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, perCat)
+      .map((entry) => entry.song)
+    picked.push(...scored)
+  }
+
+  const matchedThemes = Array.from(
+    new Set(
+      picked
+        .flatMap((s) => s.themes)
+        .filter((t) => t.length >= 2 && !/^\d+$/.test(t) && lower.includes(t.toLowerCase()))
+    )
+  ).slice(0, 5)
+
+  return {
+    summary:
+      matchedThemes.length > 0
+        ? `입력하신 내용의 핵심 키워드(${matchedThemes.join(', ')})와 가사가 맞닿는 찬송가·CCM·복음성가를 균형 있게 골랐습니다.`
+        : '입력하신 말씀과 설교 흐름에 폭넓게 어울리는 찬송가·CCM·복음성가를 균형 있게 추천했습니다.',
+    keywords: matchedThemes.length > 0 ? matchedThemes : ['은혜', '믿음', '동행', '감사'],
+    songs: picked.slice(0, count),
+    source: 'fallback',
+    notice: 'AI API 연결 전(또는 일시 혼잡)으로 기본 주제별 추천 목록을 표시했습니다.',
+  }
+}
+
+async function recommendWorshipSongsFromText({ text, count = 9 }) {
+  const apiKey = resolveGeminiApiKey()
+  if (!apiKey) {
+    return buildFallbackSermonRecommendations(text, count)
+  }
+
+  const perCat = Math.round(count / 3)
+  const prompt = `당신은 한국 교회에서 20년 이상 사역한 노련한 찬양인도자이자 예배 디렉터입니다.
+아래 [성경구절 / 설교 본문 / 설교문]의 핵심 신학 메시지, 감정선, 키워드를 깊이 읽고, 내용과 가사가 잘 어울리는 한국 교회 찬양을 정확히 ${count}곡 추천하세요.
+
+[필수 구성]
+- 찬송가 ${perCat}곡 (반드시 실제 새찬송가 장수를 source에 표기, 예: "새찬송가 305장")
+- CCM ${perCat}곡 (마커스워십, 어노인팅, 예수전도단, 제이어스 등 한국 교회에서 널리 불리는 실제 곡)
+- 복음성가 ${perCat}곡 (세대가 함께 부를 수 있는 친숙한 한국 복음성가)
+
+[규칙]
+- 반드시 실존하고 한국 교회에서 널리 불리는 곡만 추천하고, 가상의 곡명이나 틀린 장수는 절대 만들지 마세요.
+- 저작권 보호를 위해 가사를 길게 인용하지 말고, lyricMatch에는 어떤 가사 주제/메시지가 본문과 연결되는지 짧은 한 문장으로만 작성하세요.
+- 출력은 설명이나 마크다운 코드블록 없이 아래 JSON 스키마만 반환하세요:
+{
+  "summary": "본문/설교의 핵심 메시지를 1~2문장으로 요약",
+  "keywords": ["핵심키워드1", "핵심키워드2", "핵심키워드3", "핵심키워드4"],
+  "songs": [
+    {
+      "title": "곡 제목",
+      "category": "찬송가 | CCM | 복음성가",
+      "source": "새찬송가 000장 또는 찬양팀/사역자명",
+      "key": "G",
+      "tempo": "느림 | 보통 | 빠름",
+      "fitRole": "경배/열기 | 말씀 전 | 고백/결단 | 응답/마무리",
+      "lyricMatch": "가사 내용과 본문의 연결 포인트(짧은 한 문장)",
+      "reason": "이 설교/구절에 추천하는 이유(한 문장)"
+    }
+  ]
+}
+
+[성경구절 / 설교 본문 / 설교문]
+${text}`
+
+  const models = [
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.0-flash',
+    'gemini-2.0-flash-lite',
+  ]
+
+  for (const model of models) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 16000)
+    try {
+      const generationConfig = {
+        temperature: 0.45,
+        maxOutputTokens: 2048,
+        responseMimeType: 'application/json',
+      }
+      if (/^gemini-2\.5/i.test(model)) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 }
+      }
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig,
+        }),
+      })
+      if (!response.ok) continue
+      const data = await response.json()
+      const rawText = (data?.candidates?.[0]?.content?.parts || [])
+        .map((p) => p?.text || '')
+        .join('')
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim()
+      if (!rawText) continue
+      const parsed = JSON.parse(rawText)
+      const validCats = new Set(['찬송가', 'CCM', '복음성가'])
+      const songs = Array.isArray(parsed?.songs)
+        ? parsed.songs
+            .map((s) => ({
+              title: String(s?.title || '').trim(),
+              category: validCats.has(String(s?.category || '').trim())
+                ? String(s.category).trim()
+                : 'CCM',
+              source: String(s?.source || '').trim() || '찬양곡',
+              key: normalizeKeyName(s?.key || 'G') || 'G',
+              tempo: String(s?.tempo || '보통').trim(),
+              fitRole: String(s?.fitRole || '고백/결단').trim(),
+              lyricMatch: String(s?.lyricMatch || '').trim(),
+              reason: String(s?.reason || '').trim(),
+            }))
+            .filter((s) => s.title)
+            .slice(0, count)
+        : []
+
+      if (songs.length >= 3) {
+        return {
+          summary: String(parsed?.summary || '').trim() || '본문과 설교 흐름에 맞춘 추천 찬양 목록입니다.',
+          keywords: Array.isArray(parsed?.keywords)
+            ? parsed.keywords.map((k) => String(k || '').trim()).filter(Boolean).slice(0, 6)
+            : [],
+          songs,
+          source: 'gemini',
+          model,
+        }
+      }
+    } catch {
+      // try next model
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  return buildFallbackSermonRecommendations(text, count)
+}
+
 

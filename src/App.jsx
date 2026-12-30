@@ -50,6 +50,7 @@ const LyricsPptModal = lazy(() => import('./components/LyricsPptModal'))
 const MySongbooksModal = lazy(() => import('./components/MySongbooksModal'))
 const RecommendedSongsModal = lazy(() => import('./components/RecommendedSongsModal'))
 const SearchAddSongModal = lazy(() => import('./components/SearchAddSongModal'))
+const SermonRecommendModal = lazy(() => import('./components/SermonRecommendModal'))
 const ShareModal = lazy(() => import('./components/ShareModal'))
 const SharedLibraryModal = lazy(() => import('./components/SharedLibraryModal'))
 const TeamAuthModal = lazy(() => import('./components/TeamAuthModal'))
@@ -342,6 +343,11 @@ export default function App() {
   const liveWorshipModalOpen = activeModal === 'liveWorship'
   const setLiveWorshipModalOpen = useMemo(
     () => setNamedModalOpen('liveWorship'),
+    [setNamedModalOpen]
+  )
+  const sermonRecommendModalOpen = activeModal === 'sermonRecommend'
+  const setSermonRecommendModalOpen = useMemo(
+    () => setNamedModalOpen('sermonRecommend'),
     [setNamedModalOpen]
   )
   const [musicQueue, setMusicQueue] = useState([])
@@ -2216,6 +2222,14 @@ export default function App() {
         activeTrackId={activeMusicTrackId}
         onPlayQueue={handlePlayMusicQueue}
       />
+      <SermonRecommendModal
+        isOpen={sermonRecommendModalOpen}
+        onClose={() => setSermonRecommendModalOpen(false)}
+        activeConti={activeConti}
+        canAddToActiveConti={canEditActiveConti}
+        onAddSongsToTargetConti={handleAddSongsToTargetConti}
+        onSearchSheetForSong={handleSearchSheetFromRecommended}
+      />
       <WorshipMusicPlayer
         queue={musicQueue}
         currentIndex={musicIndex}
@@ -2394,6 +2408,7 @@ export default function App() {
           onOpenLegal={(tab) => setLegalModalTab(tab || 'copyright')}
           onOpenRecommended={() => setRecommendedModalOpen(true)}
           onOpenLiveWorship={() => setLiveWorshipModalOpen(true)}
+          onOpenSermonRecommend={() => setSermonRecommendModalOpen(true)}
           onOpenLyricsPpt={() => setLyricsPptModalOpen(true)}
           onOpenShare={() => setShareModalOpen(true)}
           onOpenPrint={() => setPrintModalOpen(true)}
