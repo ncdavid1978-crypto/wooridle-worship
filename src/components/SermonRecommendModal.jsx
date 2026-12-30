@@ -86,6 +86,7 @@ function getCatSlug(cat) {
 export default function SermonRecommendModal({
   isOpen,
   onClose,
+  editableContis = [],
   activeConti,
   canAddToActiveConti = false,
   onAddSongsToTargetConti,
@@ -101,10 +102,22 @@ export default function SermonRecommendModal({
   const [addedTitles, setAddedTitles] = useState({})
   const [addedContiKeys, setAddedContiKeys] = useState({})
   const [copiedKey, setCopiedKey] = useState('')
+  const [pendingAdd, setPendingAdd] = useState(null)
+  const [selectedTargetId, setSelectedTargetId] = useState('')
+  const [newContiTitle, setNewContiTitle] = useState('')
+  const [addToast, setAddToast] = useState('')
   const textareaRef = useRef(null)
 
   const currentResult = activeMode === 'closing' ? resultsByMode.closing : resultsByMode.conti
   const songs = useMemo(() => (Array.isArray(currentResult?.songs) ? currentResult.songs : []), [currentResult])
+
+  const defaultTargetContiId = useMemo(() => {
+    if (canAddToActiveConti && activeConti?.id && editableContis.some((c) => c.id === activeConti.id)) {
+      return activeConti.id
+    }
+    if (editableContis.length > 0) return editableContis[0].id
+    return '__NEW__'
+  }, [canAddToActiveConti, activeConti?.id, editableContis])
 
   const categoryCounts = useMemo(() => {
     const counts = { 전체: songs.length, 찬송가: 0, CCM: 0, 복음성가: 0, 최신곡: 0 }
@@ -157,19 +170,56 @@ export default function SermonRecommendModal({
     }
   }
 
-  const handleAddSingleSong = (rec) => {
-    if (!onAddSongsToTargetConti || !activeConti?.id) return
-    const payload = buildSongPayloadFromRec(rec)
-    onAddSongsToTargetConti(activeConti.id, [payload])
-    setAddedTitles((prev) => ({ ...prev, [rec.title]: true }))
+  const openTargetPickerForSingle = (rec) => {
+    if (!onAddSongsToTargetConti) return
+    setSelectedTargetId(defaultTargetContiId)
+    setNewContiTitle(`${rec.title} 예배 콘티`)
+    setPendingAdd({
+      type: 'single',
+      songs: [rec],
+      label: `${rec.title} (Key ${rec.key || 'G'})`,
+    })
   }
 
-  const handleAddWholeConti = (contiKey, songList) => {
-    if (!onAddSongsToTargetConti || !activeConti?.id || !Array.isArray(songList) || songList.length === 0) return
-    const payloads = songList.map((s) => buildSongPayloadFromRec(s))
-    onAddSongsToTargetConti(activeConti.id, payloads)
-    setAddedContiKeys((prev) => ({ ...prev, [contiKey]: true }))
+  const openTargetPickerForConti = (contiKey, songList, contiTitle = '') => {
+    if (!onAddSongsToTargetConti || !Array.isArray(songList) || songList.length === 0) return
+    setSelectedTargetId(defaultTargetContiId)
+    setNewContiTitle(contiTitle || '말씀 맞춤 예배 콘티')
+    setPendingAdd({
+      type: 'conti',
+      contiKey,
+      songs: songList,
+      label: `${contiTitle || '추천 콘티'} (${songList.length}곡)`,
+    })
   }
+
+  const handleConfirmTargetAdd = () => {
+    if (!pendingAdd || !onAddSongsToTargetConti) return
+    const targetId = selectedTargetId || defaultTargetContiId
+    const customTitle = newContiTitle.trim() || '새 예배 찬양 콘티'
+    const payloads = pendingAdd.songs.map((s) => buildSongPayloadFromRec(s))
+    onAddSongsToTargetConti(targetId, payloads, { newContiTitle: customTitle })
+
+    if (pendingAdd.type === 'single') {
+      const songTitle = pendingAdd.songs[0]?.title
+      if (songTitle) setAddedTitles((prev) => ({ ...prev, [songTitle]: true }))
+    } else if (pendingAdd.contiKey) {
+      setAddedContiKeys((prev) => ({ ...prev, [pendingAdd.contiKey]: true }))
+    }
+
+    const targetContiName =
+      targetId === '__NEW__'
+        ? customTitle
+        : editableContis.find((c) => c.id === targetId)?.title || '선택한 콘티'
+    setAddToast(`"${targetContiName}"에 ${payloads.length}곡을 추가했습니다.`)
+    setTimeout(() => setAddToast(''), 2800)
+    setPendingAdd(null)
+  }
+
+  const handleAddSingleSong = (rec) => openTargetPickerForSingle(rec)
+
+  const handleAddWholeConti = (contiKey, songList, contiTitle = '') =>
+    openTargetPickerForConti(contiKey, songList, contiTitle)
 
   const handleCopyText = async (key, lines) => {
     try {
@@ -280,11 +330,11 @@ export default function SermonRecommendModal({
                             {copiedKey === gathering.id ? <Check size={13} /> : <Copy size={13} />}
                             <span>{copiedKey === gathering.id ? '복사됨!' : '콘티 복사'}</span>
                           </button>
-                          {canAddToActiveConti && activeConti && onAddSongsToTargetConti && (
+                          {onAddSongsToTargetConti && (
                             <button
                               type="button"
                               className={`sermon-rec-action-btn is-primary ${isContiAdded ? 'is-added' : ''}`}
-                              onClick={() => handleAddWholeConti(gathering.id, gathering.songs)}
+                              onClick={() => handleAddWholeConti(gathering.id, gathering.songs, gathering.title)}
                             >
                               {isContiAdded ? <Check size={13} /> : <Plus size={13} />}
                               <span>{isContiAdded ? '콘티 담김 ✓' : '콘티 전체 담기'}</span>
@@ -327,12 +377,12 @@ export default function SermonRecommendModal({
                               </p>
                             </div>
                             <div className="sermon-gathering-song-btns">
-                              {canAddToActiveConti && activeConti && onAddSongsToTargetConti && (
+                              {onAddSongsToTargetConti && (
                                 <button
                                   type="button"
                                   className={`sermon-rec-action-btn ${addedTitles[song.title] ? 'is-added' : ''}`}
                                   onClick={() => handleAddSingleSong(song)}
-                                  title="이 곡만 현재 콘티에 추가"
+                                  title="추가할 콘티 선택"
                                 >
                                   {addedTitles[song.title] ? <Check size={12} /> : <Plus size={12} />}
                                   <span>추가</span>
@@ -522,7 +572,7 @@ export default function SermonRecommendModal({
                             <p className="sermon-conti-plan-note">{currentResult.contiPlan.flowNote}</p>
                           )}
                         </div>
-                        {canAddToActiveConti && activeConti && onAddSongsToTargetConti && (
+                        {onAddSongsToTargetConti && (
                           <button
                             id="btn-add-recommended-conti"
                             type="button"
@@ -532,7 +582,8 @@ export default function SermonRecommendModal({
                             onClick={() =>
                               handleAddWholeConti(
                                 `ai-${currentResult.contiPlan.title}`,
-                                currentResult.contiPlan.songs
+                                currentResult.contiPlan.songs,
+                                currentResult.contiPlan.title
                               )
                             }
                           >
@@ -591,7 +642,7 @@ export default function SermonRecommendModal({
                               </p>
                             </div>
                             <div className="sermon-gathering-song-btns">
-                              {canAddToActiveConti && activeConti && onAddSongsToTargetConti && (
+                              {onAddSongsToTargetConti && (
                                 <button
                                   type="button"
                                   className={`sermon-rec-action-btn ${addedTitles[song.title] ? 'is-added' : ''}`}
@@ -688,7 +739,7 @@ export default function SermonRecommendModal({
                           {rec.reason && <p className="sermon-rec-reason">{rec.reason}</p>}
 
                           <div className="sermon-rec-card-actions">
-                            {canAddToActiveConti && activeConti && onAddSongsToTargetConti && (
+                            {onAddSongsToTargetConti && (
                               <button
                                 type="button"
                                 className={`sermon-rec-action-btn is-primary ${isAdded ? 'is-added' : ''}`}
@@ -730,6 +781,105 @@ export default function SermonRecommendModal({
             </>
           )}
         </div>
+
+        {addToast && (
+          <div className="sermon-rec-toast" role="status">
+            <Check size={14} />
+            <span>{addToast}</span>
+          </div>
+        )}
+
+        {pendingAdd && (
+          <div
+            className="sermon-target-picker-backdrop"
+            onClick={() => setPendingAdd(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="추가할 콘티 선택"
+          >
+            <div className="sermon-target-picker" onClick={(e) => e.stopPropagation()}>
+              <div className="sermon-target-picker-head">
+                <div>
+                  <strong>어느 콘티에 추가할까요?</strong>
+                  <span>{pendingAdd.label}</span>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn-subtle"
+                  onClick={() => setPendingAdd(null)}
+                  aria-label="닫기"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="sermon-target-list" role="radiogroup" aria-label="대상 콘티 목록">
+                {editableContis.map((c) => {
+                  const selected = selectedTargetId === c.id
+                  const isCurrent = activeConti?.id === c.id
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`sermon-target-option ${selected ? 'active' : ''}`}
+                      onClick={() => setSelectedTargetId(c.id)}
+                    >
+                      <div className="sermon-target-opt-main">
+                        <strong>{c.title || '제목 없는 콘티'}</strong>
+                        <span>
+                          {c.date || '날짜 미정'} · {c.songs?.length || 0}곡
+                        </span>
+                      </div>
+                      {isCurrent && <em className="sermon-target-current-pill">현재 콘티</em>}
+                    </button>
+                  )
+                })}
+
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={selectedTargetId === '__NEW__'}
+                  className={`sermon-target-option is-new ${selectedTargetId === '__NEW__' ? 'active' : ''}`}
+                  onClick={() => setSelectedTargetId('__NEW__')}
+                >
+                  <div className="sermon-target-opt-main">
+                    <strong>+ 새 콘티로 만들기</strong>
+                    <span>새로운 예배 콘티를 생성해 바로 담습니다</span>
+                  </div>
+                </button>
+              </div>
+
+              {selectedTargetId === '__NEW__' && (
+                <input
+                  type="text"
+                  className="sermon-target-new-input"
+                  value={newContiTitle}
+                  onChange={(e) => setNewContiTitle(e.target.value)}
+                  placeholder="새 콘티 제목을 입력하세요"
+                />
+              )}
+
+              <div className="sermon-target-picker-actions">
+                <button type="button" className="btn-ghost" onClick={() => setPendingAdd(null)}>
+                  취소
+                </button>
+                <button
+                  id="btn-confirm-target-conti-add"
+                  type="button"
+                  className="btn-primary"
+                  onClick={handleConfirmTargetAdd}
+                >
+                  <Check size={15} />
+                  <span>
+                    {selectedTargetId === '__NEW__' ? '새 콘티 만들어 추가' : '선택한 콘티에 추가'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

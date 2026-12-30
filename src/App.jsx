@@ -2225,6 +2225,7 @@ export default function App() {
       <SermonRecommendModal
         isOpen={sermonRecommendModalOpen}
         onClose={() => setSermonRecommendModalOpen(false)}
+        editableContis={contis.filter((c) => isContiOwner(c))}
         activeConti={activeConti}
         canAddToActiveConti={canEditActiveConti}
         onAddSongsToTargetConti={handleAddSongsToTargetConti}

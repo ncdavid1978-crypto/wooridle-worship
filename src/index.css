@@ -17596,6 +17596,157 @@ html:-webkit-full-screen #root {
   border-color: rgba(244, 114, 182, 0.35);
 }
 
+.sermon-rec-toast {
+  position: sticky;
+  bottom: 10px;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 99px;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+  z-index: 20;
+  margin-bottom: 8px;
+}
+
+.sermon-target-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1280;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.sermon-target-picker {
+  width: min(440px, 100%);
+  max-height: 82dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.24);
+}
+
+.sermon-target-picker-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sermon-target-picker-head strong {
+  display: block;
+  font-size: 16px;
+  color: var(--ink-primary);
+}
+
+.sermon-target-picker-head span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--teal);
+  font-weight: 600;
+}
+
+.sermon-target-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  max-height: 44dvh;
+  padding-right: 2px;
+}
+
+.sermon-target-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.sermon-target-option:hover {
+  border-color: var(--teal);
+}
+
+.sermon-target-option.active {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.sermon-target-opt-main {
+  min-width: 0;
+}
+
+.sermon-target-opt-main strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sermon-target-opt-main span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.sermon-target-option.is-new .sermon-target-opt-main strong {
+  color: var(--teal);
+}
+
+.sermon-target-current-pill {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.sermon-target-new-input {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.sermon-target-picker-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+
 
 
 
