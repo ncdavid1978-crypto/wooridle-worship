@@ -111,6 +111,9 @@ export default function HomePage({
   const [openRosterId, setOpenRosterId] = useState('')
   const [activeToolTab, setActiveToolTab] = useState('') // '' | 'tuner' | 'piano' | 'guitar'
   const [rosterDraft, setRosterDraft] = useState({})
+  const [expandedContiIds, setExpandedContiIds] = useState({})
+  const toggleExpandConti = (contiId) =>
+    setExpandedContiIds((prev) => ({ ...prev, [contiId]: !prev[contiId] }))
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine !== false
   )
@@ -412,25 +415,41 @@ export default function HomePage({
             )
             const rosterEntries = ROSTER_ROLES.filter((r) => String(stageMeta.roster?.[r.key] || '').trim())
             const isRosterOpen = openRosterId === conti.id
+            const isExpanded = Boolean(expandedContiIds[conti.id])
+            const visibleSongs = isExpanded ? conti.songs : conti.songs.slice(0, 5)
 
             return (
               <article
                 key={conti.id}
                 className={`home-conti-card ${isCurrent ? 'is-active' : ''}`}
               >
-                <div className="home-conti-card-top">
-                  <span className="home-conti-date">{conti.date || '날짜 미정'}</span>
-                  <span className="home-conti-count">{conti.songs.length}곡</span>
-                </div>
-                <h3 className="home-conti-title">{conti.title}</h3>
-                <div className="home-conti-song-pills">
-                  {conti.songs.slice(0, 4).map((song) => (
-                    <span key={song.id} className="home-song-pill">
-                      <em>{song.key}</em> {song.title}
-                    </span>
-                  ))}
-                  {conti.songs.length > 4 && (
-                    <span className="home-song-pill more">+{conti.songs.length - 4}곡</span>
+                <div className="home-conti-card-head">
+                  <div className="home-conti-card-top">
+                    <span className="home-conti-date">{conti.date || '날짜 미정'}</span>
+                    <span className="home-conti-count">{conti.songs.length}곡</span>
+                  </div>
+                  <h3 className="home-conti-title">{conti.title}</h3>
+                  {conti.songs.length > 0 && (
+                    <ol className="home-conti-song-list">
+                      {visibleSongs.map((song, sIdx) => (
+                        <li key={song.id || sIdx} className="home-conti-song-row">
+                          <span className="home-conti-song-num">{sIdx + 1}</span>
+                          {song.key && <span className="home-conti-song-key">{song.key}</span>}
+                          <span className="home-conti-song-name">{song.title}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {conti.songs.length > 5 && (
+                    <button
+                      type="button"
+                      className="home-conti-song-more"
+                      onClick={() => toggleExpandConti(conti.id)}
+                    >
+                      {isExpanded
+                        ? '접기 ▲'
+                        : `전체 ${conti.songs.length}곡 보기 (+${conti.songs.length - 5}곡) ▼`}
+                    </button>
                   )}
                 </div>
 
