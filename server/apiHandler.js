@@ -3282,10 +3282,10 @@ ${liveHint}
 ${text}`
 
   const models = [
+    'gemini-2.5-pro',
     'gemini-2.5-flash',
     'gemini-2.5-flash-lite',
     'gemini-2.0-flash',
-    'gemini-2.0-flash-lite',
   ]
 
   const validCats = new Set(['찬송가', 'CCM', '복음성가'])
@@ -3304,17 +3304,18 @@ ${text}`
   })
 
   const callModel = async (model, withThinking) => {
+    const isPro = /pro/i.test(model)
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 22000)
+    const timer = setTimeout(() => controller.abort(), isPro ? 28000 : 18000)
     try {
       const generationConfig = {
         temperature: 0.55,
-        maxOutputTokens: 3600,
+        maxOutputTokens: isPro ? 4096 : 3600,
         responseMimeType: 'application/json',
       }
       if (withThinking && /^gemini-2\.5/i.test(model)) {
         generationConfig.thinkingConfig = {
-          thinkingBudget: model === 'gemini-2.5-flash' ? 1536 : 0,
+          thinkingBudget: isPro ? 4096 : model === 'gemini-2.5-flash' ? 1536 : 0,
         }
       }
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`

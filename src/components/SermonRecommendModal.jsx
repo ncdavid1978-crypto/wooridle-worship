@@ -508,9 +508,14 @@ export default function SermonRecommendModal({
                 <section className="sermon-rec-results">
                   <div className="sermon-rec-summary-box">
                     <div className="sermon-rec-summary-head">
-                      <strong>
-                        {activeMode === 'conti' ? '말씀 묵상 · 예배 흐름' : '말씀 묵상 · 설교 결단 메시지'}
-                      </strong>
+                      <div className="sermon-rec-summary-title-wrap">
+                        <strong>
+                          {activeMode === 'conti' ? '말씀 묵상 · 예배 흐름' : '말씀 묵상 · 설교 결단 메시지'}
+                        </strong>
+                        {currentResult?.source === 'gemini' && currentResult?.model && (
+                          <span className="sermon-rec-model-pill">{currentResult.model}</span>
+                        )}
+                      </div>
                       <button
                         type="button"
                         className="sermon-rec-copy-btn"
