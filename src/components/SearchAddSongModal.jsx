@@ -105,6 +105,8 @@ export default function SearchAddSongModal({
   librarySongs = [],
   initialQuery = '',
   initialKey = '',
+  initialTab = 'search',
+  targetSongTitle = '',
 }) {
   const [activeTab, setActiveTab] = useState('search')
   const [query, setQuery] = useState('')
@@ -240,16 +242,30 @@ export default function SearchAddSongModal({
     [query, selectedKey, searchStyle]
   )
 
-  // Pre-fill query/key and auto-search when launched from Recommended Worship Songbook
+  // Pre-fill query/key/tab and auto-search when launched from empty sheet or songbook
   useEffect(() => {
-    if (!isOpen || !initialQuery) return
-    setActiveTab('search')
-    setQuery(initialQuery)
-    setSelectedKey(initialKey || '')
-    setImportTitle(initialQuery)
-    if (initialKey) setImportKey(initialKey)
-    runImageSearch(initialQuery, initialKey || '', '악보')
-  }, [isOpen, initialQuery, initialKey])
+    if (!isOpen) return
+    const nextTab = initialTab || 'search'
+    if (initialQuery) {
+      setQuery(initialQuery)
+      setSelectedKey(initialKey || '')
+      setImportTitle(initialQuery)
+      if (initialKey) setImportKey(initialKey)
+    } else if (initialKey) {
+      setSelectedKey(initialKey)
+      setImportKey(initialKey)
+    }
+    if (nextTab === 'import') {
+      setActiveTab('import')
+      return
+    }
+    if (initialQuery) {
+      setActiveTab('search')
+      runImageSearch(initialQuery, initialKey || '', '악보')
+    } else if (initialTab) {
+      setActiveTab(nextTab)
+    }
+  }, [isOpen, initialQuery, initialKey, initialTab])
 
   // Global clipboard paste support (Ctrl+V / Cmd+V) when modal is open
   useEffect(() => {
@@ -475,6 +491,14 @@ export default function SearchAddSongModal({
             <X size={20} />
           </button>
         </header>
+
+        {targetSongTitle && (
+          <div className="search-target-song-banner" role="status">
+            <span>
+              <strong>「{targetSongTitle}」</strong> 곡의 악보를 바로 채웁니다. 검색 결과에서 선택하거나 이미지를 올려 주세요.
+            </span>
+          </div>
+        )}
 
         {/* Tabs */}
         <div className="modal-tabs" role="tablist">

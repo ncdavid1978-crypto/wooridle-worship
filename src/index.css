@@ -17780,6 +17780,771 @@ html:-webkit-full-screen #root {
   border: 1px solid var(--teal-border);
 }
 
+.sermon-rec-catalog-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(15, 118, 110, 0.12);
+  color: var(--teal);
+  border: 1px solid var(--teal-border);
+}
+
+.stage-dark .sermon-rec-catalog-badge {
+  background: rgba(20, 184, 166, 0.22);
+  color: #5eead4;
+  border-color: rgba(45, 212, 191, 0.35);
+}
+
+/* ==========================================================================
+   Mobile 390px Clipping, Overlap & Korean keep-all Typography Fixes
+   ========================================================================== */
+.modal-header h2,
+.modal-subtitle,
+.modal-tab,
+.install-tab-btn,
+.legal-tab-btn,
+.home-menu-desc,
+.home-menu-title,
+.home-legal-footer,
+.home-legal-footer button,
+.home-legal-footer a,
+.home-hero-util-btn,
+.btn-home-nav,
+.songbook-cta-btn {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 767px) {
+  /* 1. Home Topbar: ensure 로그인·회원가입 never clips past 390px */
+  .home-topbar {
+    padding: 0 10px !important;
+    gap: 6px;
+  }
+
+  .home-topbar .brand-title-text {
+    font-size: 14px;
+  }
+
+  .home-topbar .topbar-actions {
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .home-topbar .btn-home-nav,
+  .home-topbar .btn-primary-sm,
+  .home-topbar #btn-home-auth {
+    padding: 5px 8px;
+    font-size: 11.5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  /* 2. Hero utility 4 buttons: 2x2 grid with nowrap */
+  .home-hero-utils {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    width: 100%;
+  }
+
+  .home-hero-util-btn {
+    justify-content: center;
+    white-space: nowrap;
+    width: 100%;
+    padding: 8px 10px;
+  }
+
+  /* 3. TeamLibraryModal (내 악보 보관함) header: stop title squeezing to 25px */
+  .team-library-modal .modal-header {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .team-library-modal .modal-header > div:first-child {
+    flex: 1 1 210px;
+    min-width: 0;
+  }
+
+  .team-library-modal .library-header-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  /* 4. SearchAddSongModal: scrollable single-line tabs + stacked input & key select */
+  .modal-tabs {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    padding: 6px 12px 0;
+    gap: 4px;
+  }
+
+  .modal-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .modal-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 9px 11px;
+    font-size: 12.5px;
+  }
+
+  .search-engine-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .search-input-wrap {
+    min-width: 0;
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .search-filter-select {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  /* 5. RecommendedSongsModal: stack team banner vertically on mobile */
+  .rec-team-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .rec-team-banner-info {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .rec-team-banner-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  /* 6. Viewer top overlay (.viewer-top-right): wrap instead of clipping offscreen */
+  .viewer-shell.is-sheet-view.controls-open .viewer-top-right {
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    gap: 5px;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .yt-ref-panel {
+    top: calc(env(safe-area-inset-top, 0px) + 156px);
+  }
+
+  /* 7. Install / Legal tabs: keep-all + clean wrapping */
+  .install-tab-bar,
+  .legal-tab-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .install-tab-btn,
+  .legal-tab-btn {
+    white-space: nowrap;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  /* 8. Guitar Tuner bottom string list: 4-col grid so 5th/6th strings never clip */
+  .tuner-strings-row {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    overflow-x: visible !important;
+    gap: 5px;
+  }
+
+  .tuner-string-btn {
+    min-width: 0 !important;
+    padding: 6px 4px;
+  }
+}
+
+/* ==========================================================================
+   Verified Live Worship Contis & Deep Structured Meditation UI
+   ========================================================================== */
+.sermon-gathering-head-info {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.sermon-gathering-team-en {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  letter-spacing: 0.03em;
+}
+
+.sermon-gathering-duration {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.sermon-gathering-subtitle {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--teal);
+  word-break: keep-all;
+}
+
+.sermon-gathering-service-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+  word-break: keep-all;
+}
+
+.sermon-gathering-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sermon-rec-action-btn.is-youtube {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #b91c1c;
+  font-weight: 700;
+}
+
+.sermon-rec-action-btn.is-youtube:hover {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+.sermon-gathering-title-en {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.sermon-gathering-ts-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(15, 118, 110, 0.1);
+  color: var(--teal);
+  border: 1px solid var(--teal-border);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sermon-gathering-ts-pill:hover {
+  background: var(--teal);
+  color: #ffffff;
+}
+
+.sermon-gathering-excluded-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+  white-space: nowrap;
+}
+
+.stage-dark .sermon-gathering-excluded-badge {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.sermon-gathering-source-note {
+  font-size: 11px;
+  color: var(--ink-muted);
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-subtle);
+  word-break: keep-all;
+}
+
+/* Deep Structured Meditation Card */
+.sermon-meditation-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sermon-meditation-structured {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sermon-meditation-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 800;
+  line-height: 1.45;
+  color: var(--ink-primary);
+  word-break: keep-all;
+}
+
+.sermon-meditation-verses {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sermon-meditation-verse-item {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: rgba(15, 118, 110, 0.08);
+  border-left: 3px solid var(--teal);
+  font-size: 12.8px;
+  font-weight: 600;
+  line-height: 1.65;
+  color: var(--ink-primary);
+  word-break: keep-all;
+}
+
+.stage-dark .sermon-meditation-verse-item {
+  background: rgba(20, 184, 166, 0.14);
+}
+
+.sermon-meditation-block {
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stage-dark .sermon-meditation-block {
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.sermon-meditation-block.is-bridge {
+  background: rgba(15, 118, 110, 0.06);
+  border-color: var(--teal-border);
+}
+
+.stage-dark .sermon-meditation-block.is-bridge {
+  background: rgba(20, 184, 166, 0.12);
+}
+
+.sermon-meditation-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--teal);
+  letter-spacing: 0.01em;
+}
+
+.sermon-meditation-para {
+  margin: 0 !important;
+  font-size: 13.2px;
+  line-height: 1.76;
+  color: var(--ink-primary);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* Per-song Meditation Link & Worship Leading Tip */
+.sermon-song-link-box,
+.sermon-song-tip-box {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12.2px;
+  line-height: 1.62;
+  color: var(--ink-primary);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sermon-song-link-box {
+  background: rgba(15, 118, 110, 0.07);
+  border-left: 3px solid var(--teal);
+}
+
+.sermon-song-link-box strong {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--teal);
+}
+
+.sermon-song-tip-box {
+  background: rgba(217, 119, 6, 0.08);
+  border-left: 3px solid #d97706;
+}
+
+.sermon-song-tip-box strong {
+  font-size: 11px;
+  font-weight: 800;
+  color: #b45309;
+}
+
+.stage-dark .sermon-song-link-box {
+  background: rgba(20, 184, 166, 0.14);
+}
+
+.stage-dark .sermon-song-tip-box {
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.stage-dark .sermon-song-tip-box strong {
+  color: #fbbf24;
+}
+
+@media (max-width: 767px) {
+  .sermon-gathering-card,
+  .sermon-conti-plan-card,
+  .sermon-rec-card,
+  .sermon-meditation-card {
+    padding: 12px;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .sermon-gathering-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sermon-gathering-head-info {
+    flex: 1 1 auto;
+  }
+
+  .sermon-gathering-title {
+    font-size: 15px;
+    line-height: 1.4;
+    word-break: keep-all;
+  }
+
+  .sermon-gathering-head-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .sermon-gathering-head-actions > * {
+    flex: 0 1 auto;
+    white-space: nowrap;
+  }
+
+  .sermon-gathering-song-row {
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px;
+  }
+
+  .sermon-gathering-song-main {
+    flex: 1 1 200px;
+  }
+
+  .sermon-gathering-song-btns {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    padding-left: 32px;
+  }
+
+  .sermon-meditation-title {
+    font-size: 15px;
+  }
+
+  .sermon-meditation-block {
+    padding: 10px 11px;
+  }
+
+  .sermon-meditation-para {
+    font-size: 12.8px;
+    line-height: 1.72;
+  }
+
+  .sermon-rec-card-actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* ==========================================================================
+   Empty Sheet Direct Search/Upload Actions & Mobile 390px Scrollable Toolbars
+   ========================================================================== */
+.a4-sheet-empty {
+  width: min(420px, 100%);
+  max-width: 100%;
+  margin: auto;
+  padding: 28px 20px;
+  border-radius: 14px;
+  border: 1.5px dashed #d6cfc2;
+  background: #faf8f4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  box-sizing: border-box;
+  position: relative;
+  z-index: 6;
+}
+
+.a4-sheet-empty-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #292524;
+  word-break: keep-all;
+}
+
+.a4-sheet-empty-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #57534e;
+  word-break: keep-all;
+}
+
+.a4-sheet-empty-actions {
+  margin-top: 8px;
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.a4-empty-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 11px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  word-break: keep-all;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.a4-empty-action-btn:active {
+  transform: scale(0.98);
+}
+
+.a4-empty-action-btn.is-primary {
+  background: #0f766e;
+  color: #ffffff;
+  border: 1px solid #0f766e;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.22);
+}
+
+.a4-empty-action-btn.is-primary:hover {
+  background: #115e59;
+}
+
+.a4-empty-action-btn.is-secondary {
+  background: #ffffff;
+  color: #1c1917;
+  border: 1px solid #d6d3d1;
+}
+
+.a4-empty-action-btn.is-secondary:hover {
+  background: #f5f5f4;
+  border-color: #a8a29e;
+}
+
+.search-target-song-banner {
+  margin: 0 20px 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--teal-soft);
+  border: 1px solid var(--teal-border);
+  color: var(--teal);
+  font-size: 12.5px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.search-target-song-banner strong {
+  color: var(--ink-primary);
+}
+
+@media (max-width: 767px) {
+  /* Keep page itself strictly within 390px while toolbars scroll internally */
+  .app-shell,
+  .studio-layout,
+  .sheet-stage {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
+  /* Empty sheet CTA: full-width vertical buttons on 390px */
+  .a4-sheet-empty {
+    padding: 20px 14px;
+    width: calc(100% - 12px);
+  }
+
+  .a4-sheet-empty-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .a4-empty-action-btn {
+    width: 100%;
+    min-height: 46px;
+    font-size: 14px;
+  }
+
+  .search-target-song-banner {
+    margin: 0 12px 8px;
+    font-size: 12px;
+  }
+
+  /* Row 1: Studio app-topbar horizontal scroll (leave .home-topbar untouched) */
+  .app-topbar:not(.home-topbar) {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    scrollbar-width: none;
+    max-width: 100%;
+    min-width: 0;
+    padding: calc(env(safe-area-inset-top, 0px) + 4px) 28px 4px 10px;
+    gap: 6px;
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), rgba(0, 0, 0, 0.25) 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), rgba(0, 0, 0, 0.25) 100%);
+  }
+
+  .app-topbar:not(.home-topbar)::-webkit-scrollbar {
+    display: none;
+  }
+
+  .app-topbar:not(.home-topbar) .topbar-left,
+  .app-topbar:not(.home-topbar) .topbar-right {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .app-topbar:not(.home-topbar) .topbar-left > *,
+  .app-topbar:not(.home-topbar) .topbar-right > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  /* Make 공유 and A4 출력 reachable by scrolling right on mobile studio topbar */
+  .app-topbar:not(.home-topbar) #btn-topbar-share,
+  .app-topbar:not(.home-topbar) #btn-topbar-print {
+    display: inline-flex;
+  }
+
+  /* Row 2: song-stage-bar horizontal scroll so buttons past 송폼 never clip */
+  .song-stage-bar {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    scrollbar-width: none;
+    max-width: 100%;
+    min-width: 0;
+    padding: 7px 28px 7px 10px;
+    gap: 6px;
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), rgba(0, 0, 0, 0.25) 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), rgba(0, 0, 0, 0.25) 100%);
+  }
+
+  .song-stage-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .song-stage-bar .stage-nav-group {
+    flex-shrink: 0;
+  }
+
+  .song-stage-bar .stage-song-identity {
+    flex: 0 0 auto;
+    max-width: 128px;
+  }
+
+  .song-stage-bar .stage-quick-controls {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .song-stage-bar .stage-quick-controls > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  /* Row 3: Bottom Pencil Dock horizontal scroll so 🔒 나만 보기 & trailing actions are reachable */
+  .pencil-dock-wrapper {
+    width: calc(100% - 12px);
+    max-width: calc(100% - 12px);
+    min-width: 0;
+  }
+
+  .pencil-dock {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    scrollbar-width: none;
+    padding: 4px 28px 4px 6px;
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), rgba(0, 0, 0, 0.25) 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), rgba(0, 0, 0, 0.25) 100%);
+  }
+
+  .pencil-dock::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pencil-dock > *,
+  .pencil-dock .dock-tools,
+  .pencil-dock .dock-scope-switch,
+  .pencil-dock .dock-actions,
+  .pencil-dock .dock-btn,
+  .pencil-dock .dock-scope-btn,
+  .pencil-dock .dock-pill,
+  .pencil-dock .dock-icon-btn,
+  .pencil-dock .dock-divider {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+
+
+
+
 
 
 

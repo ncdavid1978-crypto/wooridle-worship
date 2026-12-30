@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { Search, Upload } from 'lucide-react'
 import { getFallbackCssFilter, remasterSheetImageUrl } from '../utils/sheetRemaster'
 import { classifySongFormToken, parseSongFormTokens } from '../utils/songForm'
 import {
@@ -303,6 +304,9 @@ function RemasteredSheetImage({
   editChordsMode = false,
   onUpdateChordBoxes = null,
   onUpdateSectionMarkers = null,
+  canEdit = false,
+  onSearchSheetForCurrentSong = null,
+  onUploadSheetForCurrentSong = null,
 }) {
   const primarySrc = song.imageUrl || song.originalImageUrl || song.fallbackImageUrl || ''
   const chordBoxes = Array.isArray(song.chordBoxes) ? song.chordBoxes : []
@@ -385,9 +389,47 @@ function RemasteredSheetImage({
   }, [activeSrc, mode, autoCrop, strength, targetKey])
 
   if (!activeSrc) {
+    const hasActions = canEdit && (onSearchSheetForCurrentSong || onUploadSheetForCurrentSong)
     return (
       <div ref={frameRef} className="a4-image-frame">
-        <div className="a4-sheet-empty">악보 이미지가 없습니다.</div>
+        <div className="a4-sheet-empty">
+          <div className="a4-sheet-empty-title">악보 이미지가 없습니다.</div>
+          {hasActions ? (
+            <>
+              <p className="a4-sheet-empty-desc">
+                이 곡의 악보를 검색하거나 이미지를 올려 바로 채울 수 있어요.
+              </p>
+              <div className="a4-sheet-empty-actions no-print">
+                {onSearchSheetForCurrentSong && (
+                  <button
+                    id="btn-empty-sheet-search"
+                    type="button"
+                    className="a4-empty-action-btn is-primary"
+                    onClick={() => onSearchSheetForCurrentSong(song)}
+                  >
+                    <Search size={16} />
+                    <span>악보 이미지 검색하기</span>
+                  </button>
+                )}
+                {onUploadSheetForCurrentSong && (
+                  <button
+                    id="btn-empty-sheet-upload"
+                    type="button"
+                    className="a4-empty-action-btn is-secondary"
+                    onClick={() => onUploadSheetForCurrentSong(song)}
+                  >
+                    <Upload size={16} />
+                    <span>파일 업로드 / 붙여넣기</span>
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <p className="a4-sheet-empty-desc">
+              콘티 인도자가 악보를 등록하면 이 자리에 자동으로 표시됩니다.
+            </p>
+          )}
+        </div>
       </div>
     )
   }
@@ -599,6 +641,9 @@ export default function SheetMusicRenderer({
   editChordsMode = false,
   onUpdateChordBoxes = null,
   onUpdateSectionMarkers = null,
+  canEdit = false,
+  onSearchSheetForCurrentSong = null,
+  onUploadSheetForCurrentSong = null,
 }) {
   if (!song) return null
 
@@ -897,6 +942,9 @@ export default function SheetMusicRenderer({
         editChordsMode={editChordsMode}
         onUpdateChordBoxes={onUpdateChordBoxes}
         onUpdateSectionMarkers={onUpdateSectionMarkers}
+        canEdit={canEdit}
+        onSearchSheetForCurrentSong={onSearchSheetForCurrentSong}
+        onUploadSheetForCurrentSong={onUploadSheetForCurrentSong}
       />
 
       {song.leaderNote && (

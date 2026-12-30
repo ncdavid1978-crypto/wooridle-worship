@@ -240,6 +240,20 @@ export default function App() {
     [dismissWelcome]
   )
 
+  useEffect(() => {
+    if (!activeModal && !showWelcome) return
+    const handleKeyDown = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (activeModal) {
+        setActiveModal(null)
+      } else if (showWelcome) {
+        dismissWelcome()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [activeModal, showWelcome, dismissWelcome])
+
   const closeModal = useCallback((name) => {
     setActiveModal((prev) => (!name || prev === name ? null : prev))
   }, [])
@@ -291,7 +305,13 @@ export default function App() {
     () => setNamedModalOpen('recommended'),
     [setNamedModalOpen]
   )
-  const [searchPrefill, setSearchPrefill] = useState({ query: '', key: '' })
+  const [searchPrefill, setSearchPrefill] = useState({
+    query: '',
+    key: '',
+    tab: 'search',
+    targetSongId: null,
+    targetSongTitle: '',
+  })
 
   // Apple Pencil / Annotation State
   const [tool, setTool] = useState('view')
@@ -1094,6 +1114,7 @@ export default function App() {
       )
       return
     }
+    setSearchPrefill({ query: '', key: '', tab: 'search', targetSongId: null, targetSongTitle: '' })
     setSearchModalOpen(true)
   }, [activeConti, isContiOwner])
 
@@ -1331,7 +1352,7 @@ export default function App() {
       setActiveSongId(found.songs?.[0]?.id || '')
       setSongbookModalOpen(false)
       setActivePage('editor')
-      setSearchPrefill({ query: '', key: '' })
+      setSearchPrefill({ query: '', key: '', tab: 'search', targetSongId: null, targetSongTitle: '' })
       setSearchModalOpen(true)
     },
     [contis]
@@ -1613,9 +1634,87 @@ export default function App() {
 
   const handleSearchSheetFromRecommended = (title, key) => {
     setRecommendedModalOpen(false)
-    setSearchPrefill({ query: title || '', key: key || '' })
+    setSearchPrefill({
+      query: title || '',
+      key: key || '',
+      tab: 'search',
+      targetSongId: null,
+      targetSongTitle: '',
+    })
     setActivePage('editor')
     setSearchModalOpen(true)
+  }
+
+  const handleSearchSheetForCurrentSong = useCallback(
+    (song) => {
+      if (!canEditActiveConti || !song) return
+      setSearchPrefill({
+        query: song.title || '',
+        key: song.key || '',
+        tab: 'search',
+        targetSongId: song.id,
+        targetSongTitle: song.title || '',
+      })
+      setSearchModalOpen(true)
+    },
+    [canEditActiveConti, setSearchModalOpen]
+  )
+
+  const handleUploadSheetForCurrentSong = useCallback(
+    (song) => {
+      if (!canEditActiveConti || !song) return
+      setSearchPrefill({
+        query: song.title || '',
+        key: song.key || '',
+        tab: 'import',
+        targetSongId: song.id,
+        targetSongTitle: song.title || '',
+      })
+      setSearchModalOpen(true)
+    },
+    [canEditActiveConti, setSearchModalOpen]
+  )
+
+  const handleApplySheetToTargetSong = (targetSongId, incomingSongs) => {
+    const list = Array.isArray(incomingSongs) ? incomingSongs.filter(Boolean) : [incomingSongs].filter(Boolean)
+    if (!targetSongId || list.length === 0) return
+    if (!canEditActiveConti) {
+      setSharedNotice('악보 적용은 콘티를 만든 인도자만 할 수 있습니다.')
+      return
+    }
+    const primary = list[0]
+    const extras = list.slice(1)
+    let mergedPrimary = null
+    updateActiveConti(
+      (c) => {
+        const idx = c.songs.findIndex((s) => s.id === targetSongId)
+        if (idx === -1) return { ...c, songs: [...c.songs, ...list] }
+        const current = c.songs[idx]
+        mergedPrimary = {
+          ...current,
+          sheetType: primary.sheetType || 'image',
+          imageUrl: primary.imageUrl || '',
+          fallbackImageUrl: primary.fallbackImageUrl || '',
+          originalImageUrl: primary.originalImageUrl || '',
+          sections: primary.sections || current.sections,
+          catalogId: primary.catalogId || current.catalogId,
+          chordChartText: primary.chordChartText ?? current.chordChartText,
+          artist: current.artist || primary.artist || '',
+          key: primary.key || current.key || 'G',
+          originalKey: primary.originalKey || primary.key || current.originalKey || current.key || 'G',
+          bpm: current.bpm || primary.bpm || 76,
+          youtubeUrl: current.youtubeUrl || primary.youtubeUrl || '',
+          leaderNote: current.leaderNote || primary.leaderNote || '',
+        }
+        const nextSongs = [...c.songs]
+        nextSongs.splice(idx, 1, mergedPrimary, ...extras)
+        return { ...c, songs: nextSongs }
+      },
+      { immediate: true }
+    )
+    archiveSongsToLibraryState([mergedPrimary || primary, ...extras])
+    setActiveSongId(targetSongId)
+    setActivePage('editor')
   }
 
   const handleAddSong = (song) => {
@@ -2116,13 +2215,29 @@ export default function App() {
         isOpen={searchModalOpen}
         onClose={() => {
           setSearchModalOpen(false)
-          setSearchPrefill({ query: '', key: '' })
+          setSearchPrefill({
+            query: '',
+            key: '',
+            tab: 'search',
+            targetSongId: null,
+            targetSongTitle: '',
+          })
         }}
-        onAddSong={handleAddSong}
-        onAddSongs={handleAddSongs}
+        onAddSong={(song) =>
+          searchPrefill.targetSongId
+            ? handleApplySheetToTargetSong(searchPrefill.targetSongId, song)
+            : handleAddSong(song)
+        }
+        onAddSongs={(songs) =>
+          searchPrefill.targetSongId
+            ? handleApplySheetToTargetSong(searchPrefill.targetSongId, songs)
+            : handleAddSongs(songs)
+        }
         librarySongs={teamLibrarySongs}
         initialQuery={searchPrefill.query}
         initialKey={searchPrefill.key}
+        initialTab={searchPrefill.tab}
+        targetSongTitle={searchPrefill.targetSongTitle}
       />
       <TeamLibraryModal
         isOpen={libraryModalOpen}
@@ -2250,7 +2365,7 @@ export default function App() {
       <ShareModal
         isOpen={shareModalOpen}
         onClose={() => setShareModalOpen(false)}
-        conti={activeConti}
+        conti={activeConti || DEMO_CONTI}
         user={user}
         teams={teams}
         activeTeamId={activeTeamId}
@@ -2275,8 +2390,8 @@ export default function App() {
       <PrintSettingsModal
         isOpen={printModalOpen}
         onClose={() => setPrintModalOpen(false)}
-        conti={activeConti}
-        activeSong={activeSong}
+        conti={activeConti || DEMO_CONTI}
+        activeSong={activeSong || DEMO_CONTI.songs[0]}
         printOptions={printOptions}
         setPrintOptions={setPrintOptions}
         onExecutePrint={handleExecutePrint}
@@ -2284,7 +2399,7 @@ export default function App() {
       <LyricsPptModal
         isOpen={lyricsPptModalOpen}
         onClose={() => setLyricsPptModalOpen(false)}
-        conti={activeConti}
+        conti={activeConti || DEMO_CONTI}
         librarySongs={teamLibrarySongs}
         onUpdateSong={handleUpdateSong}
       />
@@ -2356,7 +2471,11 @@ export default function App() {
           openModal('team')
         }}
       />
-      <PrintDocument conti={activeConti} activeSongId={activeSong?.id} printOptions={printOptions} />
+      <PrintDocument
+        conti={activeConti || DEMO_CONTI}
+        activeSongId={activeSong?.id || DEMO_CONTI.songs[0]?.id}
+        printOptions={printOptions}
+      />
     </Suspense>
   )
 
@@ -3158,6 +3277,9 @@ export default function App() {
                       totalSongs={activeConti.songs.length}
                       contiTitle={activeConti.title}
                       contiDate={activeConti.date}
+                      canEdit={canEditActiveConti}
+                      onSearchSheetForCurrentSong={handleSearchSheetForCurrentSong}
+                      onUploadSheetForCurrentSong={handleUploadSheetForCurrentSong}
                     />
                     <AnnotationCanvas
                       annotations={activeSong.annotations}
@@ -3189,6 +3311,9 @@ export default function App() {
                         totalSongs={activeConti.songs.length}
                         contiTitle={activeConti.title}
                         contiDate={activeConti.date}
+                        canEdit={canEditActiveConti}
+                        onSearchSheetForCurrentSong={handleSearchSheetForCurrentSong}
+                        onUploadSheetForCurrentSong={handleUploadSheetForCurrentSong}
                       />
                       <AnnotationCanvas
                         annotations={nextSong.annotations}

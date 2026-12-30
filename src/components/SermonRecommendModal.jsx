@@ -9,14 +9,81 @@ import {
   ListMusic,
   Loader2,
   Music2,
+  PlayCircle,
   Plus,
   Search,
   Sparkles,
   X,
 } from 'lucide-react'
 import { RECENT_PRAISE_CONTIS } from '../data/recentPraiseContis'
-import { createBlankSong } from '../data/worshipCatalog'
+import { WORSHIP_CATALOG, createBlankSong } from '../data/worshipCatalog'
+import { FULL_WORSHIP_SONG_INDEX } from '../data/worshipSongIndex'
+import { RECOMMENDED_WORSHIP_SONGS } from '../data/recommendedWorshipSongs'
+import { POPULAR_WORSHIP_TEAMS } from '../data/popularWorshipTeams'
 import { buildYoutubeSearchUrl } from '../utils/youtube'
+
+function normalizeCatalogTitleKey(title = '') {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[^a-z0-9가-힣]/g, '')
+}
+
+function buildCatalogTitleSet() {
+  const set = new Set()
+  const add = (t) => {
+    const k = normalizeCatalogTitleKey(t)
+    if (k) set.add(k)
+  }
+  WORSHIP_CATALOG.forEach((s) => add(s?.title))
+  FULL_WORSHIP_SONG_INDEX.forEach((s) => add(s?.title))
+  RECOMMENDED_WORSHIP_SONGS.forEach((s) => add(s?.title))
+  POPULAR_WORSHIP_TEAMS.forEach((team) => {
+    ;(team?.songs || []).forEach((s) => add(s?.title))
+  })
+  return set
+}
+
+const CATALOG_TITLE_SET = buildCatalogTitleSet()
+
+function isSongInAppCatalog(title = '') {
+  const key = normalizeCatalogTitleKey(title)
+  if (!key) return false
+  if (CATALOG_TITLE_SET.has(key)) return true
+  if (String(title).includes('+')) {
+    return String(title)
+      .split('+')
+      .some((part) => {
+        const pk = normalizeCatalogTitleKey(part)
+        return Boolean(pk) && CATALOG_TITLE_SET.has(pk)
+      })
+  }
+  return false
+}
+
+function parseTimestampToSeconds(ts = '') {
+  const parts = String(ts || '')
+    .trim()
+    .split(':')
+    .map((n) => Number(n))
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null
+  if (parts.length === 2) return parts[0] * 60 + parts[1]
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2]
+  return null
+}
+
+function buildYoutubeTimestampUrl(baseUrl, timestamp) {
+  const secs = parseTimestampToSeconds(timestamp)
+  if (!baseUrl || secs === null) return baseUrl
+  const sep = baseUrl.includes('?') ? '&' : '?'
+  return `${baseUrl}${sep}t=${secs}s`
+}
+
+function toParagraphList(val) {
+  if (Array.isArray(val)) return val.map((v) => String(v || '').trim()).filter(Boolean)
+  const s = String(val || '').trim()
+  return s ? [s] : []
+}
 
 const SAMPLE_PASSAGES = [
   {
@@ -45,19 +112,19 @@ const MAIN_MODES = [
   {
     key: 'conti',
     label: '예배 콘티 추천',
-    desc: '빠른 찬양부터 고백까지 주제·분위기·키 흐름 맞춤 콘티 + 어울리는 곡 목록',
+    desc: '깊은 말씀 묵상과 예배 설계를 바탕으로 빠른 찬양부터 고백까지 맞춤 콘티 + 어울리는 곡 추천',
     icon: ListMusic,
   },
   {
     key: 'closing',
     label: '설교 후 결단찬양',
-    desc: '설교 마지막 응답·결단에 딱 맞는 찬송가 · CCM · 복음성가 추천',
+    desc: '말씀 묵상과 직접 연결되는 설교 마지막 응답·결단 찬송가 · CCM · 복음성가 추천',
     icon: Sparkles,
   },
   {
     key: 'gatherings',
     label: '최근 찬양집회 콘티',
-    desc: '최근 몇 주간 찬양집회에서 많이 불린 실제 집회 흐름 콘티 모음',
+    desc: '실제 정기 예배팀의 최근 예배 실황 콘티와 공식 영상 송리스트',
     icon: Calendar,
   },
 ]
@@ -65,15 +132,24 @@ const MAIN_MODES = [
 const COUNT_OPTIONS = [6, 9, 12]
 const CATEGORY_TABS = ['전체', '찬송가', 'CCM', '복음성가', '최신곡']
 
-function buildSongPayloadFromRec(rec) {
+function buildSongPayloadFromRec(rec, fallbackArtist = '') {
   const bpm = Number(rec.bpm) || (rec.tempo === '느림' ? 68 : rec.tempo === '빠름' ? 124 : 84)
+  const primaryKey = rec.key ? String(rec.key).split(/[–-]/)[0].trim() : 'G'
+  const noteParts = [
+    rec.category,
+    rec.section || rec.fitRole || rec.role,
+    rec.timestamp ? `실황 ${rec.timestamp}` : '',
+    rec.meditationLink || rec.note || rec.reason,
+    rec.leadingTip ? `인도 팁: ${rec.leadingTip}` : '',
+  ].filter(Boolean)
+
   return createBlankSong({
     title: rec.title,
-    artist: rec.source || rec.category || '',
-    key: rec.key || 'G',
-    originalKey: rec.key || 'G',
+    artist: rec.source || rec.credit || fallbackArtist || rec.category || '',
+    key: primaryKey || 'G',
+    originalKey: primaryKey || 'G',
     bpm,
-    leaderNote: [rec.category, rec.fitRole || rec.role, rec.note || rec.reason].filter(Boolean).join(' · '),
+    leaderNote: noteParts.join(' · '),
   })
 }
 
@@ -81,6 +157,60 @@ function getCatSlug(cat) {
   if (cat === '찬송가') return 'hymn'
   if (cat === '복음성가') return 'gospel'
   return 'ccm'
+}
+
+function buildCopyLinesForResult(currentResult, songs, activeMode) {
+  const med = currentResult?.meditation
+  const lines = [
+    activeMode === 'conti' ? '[말씀 맞춤 예배 콘티 & 추천 곡]' : '[설교 후 결단찬양 추천]',
+  ]
+
+  if (med && typeof med === 'object') {
+    if (med.title) lines.push('', `📖 말씀 묵상 & 예배 설계: ${med.title}`)
+    if (Array.isArray(med.keyVerses) && med.keyVerses.length > 0) {
+      lines.push(`핵심 구절: ${med.keyVerses.join(' / ')}`)
+    }
+    const core = toParagraphList(med.core)
+    if (core.length > 0) lines.push(`[본문·주제 핵심] ${core.join(' ')}`)
+    const app = toParagraphList(med.application)
+    if (app.length > 0) lines.push(`[삶의 적용과 회개·결단] ${app.join(' ')}`)
+    const bridge = toParagraphList(med.worshipBridge)
+    if (bridge.length > 0) lines.push(`[찬양 흐름 다리] ${bridge.join(' ')}`)
+  } else if (typeof med === 'string' && med.trim()) {
+    lines.push(`말씀 묵상: ${med.trim()}`)
+  }
+
+  if (currentResult?.comparisonNote) {
+    lines.push(`선곡 비교: ${currentResult.comparisonNote}`)
+  }
+  if (currentResult?.summary) {
+    lines.push(`한 줄 요약: ${currentResult.summary}`)
+  }
+
+  if (currentResult?.contiPlan?.songs?.length > 0) {
+    lines.push(
+      '',
+      `▶ 추천 예배 콘티: ${currentResult.contiPlan.title} (${currentResult.contiPlan.keyFlow})`,
+      ...currentResult.contiPlan.songs.map((s, idx) => {
+        const meta = [s.key ? `Key ${s.key}` : '', s.tempo, s.fitRole].filter(Boolean).join(' · ')
+        const link = s.meditationLink || s.reason
+        const tip = s.leadingTip ? ` / 인도 팁: ${s.leadingTip}` : ''
+        return `${idx + 1}. ${s.title}${s.isRecent ? ' [최신곡]' : ''} (${meta}) — ${link}${tip}`
+      })
+    )
+  }
+
+  lines.push(
+    '',
+    '▶ 어울리는 추천 곡 목록',
+    ...songs.map((s, i) => {
+      const link = s.meditationLink || s.reason
+      const tip = s.leadingTip ? ` / 인도 팁: ${s.leadingTip}` : ''
+      return `${i + 1}. [${s.category}${s.isRecent ? '·최신곡' : ''}] ${s.title} (${s.source || s.category}, Key: ${s.key}) — ${link}${tip}`
+    })
+  )
+
+  return lines.filter((l) => l !== undefined)
 }
 
 export default function SermonRecommendModal({
@@ -170,18 +300,19 @@ export default function SermonRecommendModal({
     }
   }
 
-  const openTargetPickerForSingle = (rec) => {
+  const openTargetPickerForSingle = (rec, fallbackArtist = '') => {
     if (!onAddSongsToTargetConti) return
     setSelectedTargetId(defaultTargetContiId)
     setNewContiTitle(`${rec.title} 예배 콘티`)
     setPendingAdd({
       type: 'single',
       songs: [rec],
-      label: `${rec.title} (Key ${rec.key || 'G'})`,
+      fallbackArtist,
+      label: rec.key ? `${rec.title} (Key ${rec.key})` : rec.title,
     })
   }
 
-  const openTargetPickerForConti = (contiKey, songList, contiTitle = '') => {
+  const openTargetPickerForConti = (contiKey, songList, contiTitle = '', fallbackArtist = '') => {
     if (!onAddSongsToTargetConti || !Array.isArray(songList) || songList.length === 0) return
     setSelectedTargetId(defaultTargetContiId)
     setNewContiTitle(contiTitle || '말씀 맞춤 예배 콘티')
@@ -189,6 +320,7 @@ export default function SermonRecommendModal({
       type: 'conti',
       contiKey,
       songs: songList,
+      fallbackArtist,
       label: `${contiTitle || '추천 콘티'} (${songList.length}곡)`,
     })
   }
@@ -197,7 +329,7 @@ export default function SermonRecommendModal({
     if (!pendingAdd || !onAddSongsToTargetConti) return
     const targetId = selectedTargetId || defaultTargetContiId
     const customTitle = newContiTitle.trim() || '새 예배 찬양 콘티'
-    const payloads = pendingAdd.songs.map((s) => buildSongPayloadFromRec(s))
+    const payloads = pendingAdd.songs.map((s) => buildSongPayloadFromRec(s, pendingAdd.fallbackArtist))
     onAddSongsToTargetConti(targetId, payloads, { newContiTitle: customTitle })
 
     if (pendingAdd.type === 'single') {
@@ -216,10 +348,10 @@ export default function SermonRecommendModal({
     setPendingAdd(null)
   }
 
-  const handleAddSingleSong = (rec) => openTargetPickerForSingle(rec)
+  const handleAddSingleSong = (rec, fallbackArtist = '') => openTargetPickerForSingle(rec, fallbackArtist)
 
-  const handleAddWholeConti = (contiKey, songList, contiTitle = '') =>
-    openTargetPickerForConti(contiKey, songList, contiTitle)
+  const handleAddWholeConti = (contiKey, songList, contiTitle = '', fallbackArtist = '') =>
+    openTargetPickerForConti(contiKey, songList, contiTitle, fallbackArtist)
 
   const handleCopyText = async (key, lines) => {
     try {
@@ -232,6 +364,12 @@ export default function SermonRecommendModal({
   }
 
   const currentModeInfo = MAIN_MODES.find((m) => m.key === activeMode) || MAIN_MODES[0]
+  const medObj =
+    currentResult?.meditation && typeof currentResult.meditation === 'object'
+      ? currentResult.meditation
+      : null
+  const medLegacyText =
+    typeof currentResult?.meditation === 'string' ? currentResult.meditation.trim() : ''
 
   return (
     <div
@@ -289,39 +427,92 @@ export default function SermonRecommendModal({
           </div>
 
           {activeMode === 'gatherings' ? (
-            /* Tab 3: Recent Weekly Praise Gathering Contis */
+            /* Tab 3: Verified Real Recent Live Worship Service Contis */
             <section className="sermon-gatherings-section">
               <div className="sermon-gatherings-banner">
                 <Music2 size={16} />
                 <span>
-                  최근 몇 주간 주요 찬양집회 흐름을 반영한 실전 콘티입니다. 빠른 찬양으로 시작해 키와 분위기가 자연스럽게 이어집니다.
+                  실제 정기 예배팀의 최근 예배 실황 콘티입니다. 각 팀의 공식 YouTube 영상 설명란 송리스트를 그대로 정리했습니다.
                 </span>
               </div>
 
               <div className="sermon-gatherings-list">
                 {RECENT_PRAISE_CONTIS.map((gathering) => {
                   const isContiAdded = Boolean(addedContiKeys[gathering.id])
+                  const sermonInfoParts = [
+                    gathering.sermon?.preacher ? `설교: ${gathering.sermon.preacher}` : '',
+                    gathering.sermon?.passage ? `본문: ${gathering.sermon.passage}` : '',
+                    gathering.sermon?.title ? `"${gathering.sermon.title}"` : '',
+                  ].filter(Boolean)
+
                   const copyLines = [
-                    `[${gathering.weekLabel}] ${gathering.title} (${gathering.team})`,
-                    `Key 흐름: ${gathering.keyFlow}`,
-                    ...gathering.songs.map(
-                      (s, idx) => `${idx + 1}. ${s.title} (Key: ${s.key} · ${s.tempo} · ${s.role}) - ${s.note}`
-                    ),
-                  ]
+                    `[${gathering.team}] ${gathering.worshipName}`,
+                    `영상 제목: ${gathering.videoTitle || gathering.title}`,
+                    `영상 링크: ${gathering.youtubeUrl}`,
+                    gathering.venue ? `장소: ${gathering.venue}` : '',
+                    gathering.worshipLeader ? `인도: ${gathering.worshipLeader}` : '',
+                    sermonInfoParts.length > 0 ? sermonInfoParts.join(' · ') : '',
+                    '',
+                    ...gathering.songs.map((s, idx) => {
+                      const titlePart = s.titleEn ? `${s.title} (${s.titleEn})` : s.title
+                      const extras = [
+                        s.key ? `Key ${s.key}` : '',
+                        s.section || '',
+                        s.timestamp ? s.timestamp : '',
+                        s.solo ? `solo ${s.solo}` : '',
+                        s.credit ? s.credit : '',
+                        s.videoExcluded ? '영상 미수록' : '',
+                      ].filter(Boolean)
+                      return `${idx + 1}. ${titlePart}${extras.length ? ` [${extras.join(' · ')}]` : ''}`
+                    }),
+                  ].filter((line) => line !== '')
+
                   return (
                     <article key={gathering.id} className="sermon-gathering-card">
                       <div className="sermon-gathering-head">
-                        <div>
+                        <div className="sermon-gathering-head-info">
                           <div className="sermon-gathering-meta">
-                            <span className="sermon-gathering-week">{gathering.weekLabel}</span>
                             <span className="sermon-gathering-team">{gathering.team}</span>
+                            {gathering.teamEnglish && (
+                              <span className="sermon-gathering-team-en">{gathering.teamEnglish}</span>
+                            )}
                             <span className="sermon-gathering-date">{gathering.date}</span>
+                            {gathering.duration && (
+                              <span className="sermon-gathering-duration">{gathering.duration}</span>
+                            )}
                           </div>
-                          <h3 className="sermon-gathering-title">{gathering.title}</h3>
-                          <p className="sermon-gathering-theme">{gathering.theme}</p>
+                          <h3 className="sermon-gathering-title">
+                            {gathering.worshipName?.startsWith(gathering.team)
+                              ? gathering.worshipName
+                              : `${gathering.team} · ${gathering.worshipName}`}
+                          </h3>
+                          {gathering.subtitle && (
+                            <p className="sermon-gathering-subtitle">{gathering.subtitle}</p>
+                          )}
+                          <div className="sermon-gathering-service-details">
+                            {sermonInfoParts.length > 0 && (
+                              <span>{sermonInfoParts.join(' · ')}</span>
+                            )}
+                            {gathering.worshipLeader && (
+                              <span>인도: {gathering.worshipLeader}</span>
+                            )}
+                            {gathering.venue && <span>장소: {gathering.venue}</span>}
+                          </div>
                         </div>
 
                         <div className="sermon-gathering-head-actions">
+                          {gathering.youtubeUrl && (
+                            <a
+                              href={gathering.youtubeUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="sermon-rec-action-btn is-youtube"
+                            >
+                              <PlayCircle size={13} />
+                              <span>영상 보기</span>
+                              <ExternalLink size={11} />
+                            </a>
+                          )}
                           <button
                             type="button"
                             className="sermon-rec-copy-btn"
@@ -334,7 +525,14 @@ export default function SermonRecommendModal({
                             <button
                               type="button"
                               className={`sermon-rec-action-btn is-primary ${isContiAdded ? 'is-added' : ''}`}
-                              onClick={() => handleAddWholeConti(gathering.id, gathering.songs, gathering.title)}
+                              onClick={() =>
+                                handleAddWholeConti(
+                                  gathering.id,
+                                  gathering.songs,
+                                  gathering.worshipName,
+                                  gathering.team
+                                )
+                              }
                             >
                               {isContiAdded ? <Check size={13} /> : <Plus size={13} />}
                               <span>{isContiAdded ? '콘티 담김 ✓' : '콘티 전체 담기'}</span>
@@ -343,77 +541,111 @@ export default function SermonRecommendModal({
                         </div>
                       </div>
 
-                      <div className="sermon-gathering-flow-bar">
-                        <span>
-                          <strong>Key 흐름:</strong> {gathering.keyFlow}
-                        </span>
-                        <span>
-                          <strong>템포 흐름:</strong> {gathering.tempoFlow}
-                        </span>
-                      </div>
-
                       <ol className="sermon-gathering-songs">
-                        {gathering.songs.map((song, idx) => (
-                          <li key={`${gathering.id}-${idx}`} className="sermon-gathering-song-row">
-                            <span className="sermon-gathering-num">{idx + 1}</span>
-                            <div className="sermon-gathering-song-main">
-                              <div className="sermon-gathering-song-top">
-                                <strong>{song.title}</strong>
-                                <span className={`sermon-rec-cat-badge is-${getCatSlug(song.category)}`}>
-                                  {song.category}
-                                </span>
-                                <span className="sermon-rec-meta-pill">Key {song.key}</span>
-                                <span
-                                  className={`sermon-rec-tempo-pill ${
-                                    song.tempo === '빠름' ? 'is-fast' : song.tempo === '느림' ? 'is-slow' : ''
-                                  }`}
-                                >
-                                  {song.tempo} · {song.bpm} BPM
-                                </span>
-                                <span className="sermon-rec-role-pill">{song.role}</span>
+                        {gathering.songs.map((song, idx) => {
+                          const inCatalog = isSongInAppCatalog(song.title)
+                          const tsUrl =
+                            song.timestamp && !song.videoExcluded
+                              ? buildYoutubeTimestampUrl(gathering.youtubeUrl, song.timestamp)
+                              : null
+                          return (
+                            <li key={`${gathering.id}-${idx}`} className="sermon-gathering-song-row">
+                              <span className="sermon-gathering-num">{idx + 1}</span>
+                              <div className="sermon-gathering-song-main">
+                                <div className="sermon-gathering-song-top">
+                                  <strong>{song.title}</strong>
+                                  {song.titleEn && (
+                                    <span className="sermon-gathering-title-en">{song.titleEn}</span>
+                                  )}
+                                  {song.key && (
+                                    <span className="sermon-rec-meta-pill">Key {song.key}</span>
+                                  )}
+                                  {song.section && (
+                                    <span className="sermon-rec-role-pill">{song.section}</span>
+                                  )}
+                                  {song.timestamp && tsUrl && (
+                                    <a
+                                      href={tsUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="sermon-gathering-ts-pill"
+                                      title="유튜브 실황 해당 구간으로 바로 이동"
+                                    >
+                                      {song.timestamp}
+                                    </a>
+                                  )}
+                                  {song.videoExcluded && (
+                                    <span
+                                      className="sermon-gathering-excluded-badge"
+                                      title={song.videoExcludedNote || '영상 미수록'}
+                                    >
+                                      영상 미수록
+                                    </span>
+                                  )}
+                                  {inCatalog && (
+                                    <span className="sermon-rec-catalog-badge">보유 악보</span>
+                                  )}
+                                </div>
+                                {(song.solo || song.credit || song.medley || song.repeatNote || song.videoExcludedNote) && (
+                                  <p className="sermon-gathering-song-note">
+                                    {[
+                                      song.solo ? `Solo: ${song.solo}` : '',
+                                      song.credit ? song.credit : '',
+                                      song.medley ? '메들리' : '',
+                                      song.repeatNote ? song.repeatNote : '',
+                                      song.videoExcludedNote ? song.videoExcludedNote : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </p>
+                                )}
                               </div>
-                              <p className="sermon-gathering-song-note">
-                                {song.source} · {song.note}
-                              </p>
-                            </div>
-                            <div className="sermon-gathering-song-btns">
-                              {onAddSongsToTargetConti && (
-                                <button
-                                  type="button"
-                                  className={`sermon-rec-action-btn ${addedTitles[song.title] ? 'is-added' : ''}`}
-                                  onClick={() => handleAddSingleSong(song)}
-                                  title="추가할 콘티 선택"
-                                >
-                                  {addedTitles[song.title] ? <Check size={12} /> : <Plus size={12} />}
-                                  <span>추가</span>
-                                </button>
-                              )}
-                              {onSearchSheetForSong && (
-                                <button
-                                  type="button"
+                              <div className="sermon-gathering-song-btns">
+                                {onAddSongsToTargetConti && (
+                                  <button
+                                    type="button"
+                                    className={`sermon-rec-action-btn ${addedTitles[song.title] ? 'is-added' : ''}`}
+                                    onClick={() => handleAddSingleSong(song, gathering.team)}
+                                    title="추가할 콘티 선택"
+                                  >
+                                    {addedTitles[song.title] ? <Check size={12} /> : <Plus size={12} />}
+                                    <span>추가</span>
+                                  </button>
+                                )}
+                                {onSearchSheetForSong && (
+                                  <button
+                                    type="button"
+                                    className="sermon-rec-action-btn"
+                                    onClick={() => {
+                                      onClose?.()
+                                      onSearchSheetForSong(song.title)
+                                    }}
+                                  >
+                                    <Search size={12} />
+                                    <span>악보</span>
+                                  </button>
+                                )}
+                                <a
                                   className="sermon-rec-action-btn"
-                                  onClick={() => {
-                                    onClose?.()
-                                    onSearchSheetForSong(song.title)
-                                  }}
+                                  href={
+                                    tsUrl ||
+                                    buildYoutubeSearchUrl(`${song.title} ${gathering.team} 찬양`)
+                                  }
+                                  target="_blank"
+                                  rel="noopener noreferrer"
                                 >
-                                  <Search size={12} />
-                                  <span>악보</span>
-                                </button>
-                              )}
-                              <a
-                                className="sermon-rec-action-btn"
-                                href={buildYoutubeSearchUrl(`${song.title} 찬양`)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                <ExternalLink size={12} />
-                                <span>듣기</span>
-                              </a>
-                            </div>
-                          </li>
-                        ))}
+                                  <ExternalLink size={12} />
+                                  <span>듣기</span>
+                                </a>
+                              </div>
+                            </li>
+                          )
+                        })}
                       </ol>
+
+                      {gathering.sourceNote && (
+                        <div className="sermon-gathering-source-note">{gathering.sourceNote}</div>
+                      )}
                     </article>
                   )
                 })}
@@ -493,7 +725,7 @@ export default function SermonRecommendModal({
                     {loading ? <Loader2 size={15} className="spin-icon" /> : <Sparkles size={15} />}
                     <span>
                       {loading
-                        ? '말씀 분석 중...'
+                        ? '말씀 깊이 묵상 · 선곡 중...'
                         : activeMode === 'conti'
                           ? '예배 콘티 · 어울리는 곡 추천받기'
                           : '설교 후 결단찬양 추천받기'}
@@ -506,12 +738,10 @@ export default function SermonRecommendModal({
 
               {currentResult && (
                 <section className="sermon-rec-results">
-                  <div className="sermon-rec-summary-box">
+                  <div className="sermon-rec-summary-box sermon-meditation-card">
                     <div className="sermon-rec-summary-head">
                       <div className="sermon-rec-summary-title-wrap">
-                        <strong>
-                          {activeMode === 'conti' ? '말씀 묵상 · 예배 흐름' : '말씀 묵상 · 설교 결단 메시지'}
-                        </strong>
+                        <strong>📖 말씀 묵상 &amp; 예배 설계</strong>
                         {currentResult?.source === 'gemini' && currentResult?.model && (
                           <span className="sermon-rec-model-pill">{currentResult.model}</span>
                         )}
@@ -519,47 +749,75 @@ export default function SermonRecommendModal({
                       <button
                         type="button"
                         className="sermon-rec-copy-btn"
-                        onClick={() => {
-                          const lines = [
-                            activeMode === 'conti'
-                              ? `[말씀 맞춤 예배 콘티 & 추천 곡]`
-                              : `[설교 후 결단찬양 추천]`,
-                            currentResult?.meditation ? `말씀 묵상: ${currentResult.meditation}` : '',
-                            currentResult?.comparisonNote ? `선곡 비교: ${currentResult.comparisonNote}` : '',
-                            currentResult?.summary ? `핵심 메시지: ${currentResult.summary}` : '',
-                            ...(currentResult?.contiPlan?.songs
-                              ? [
-                                  '',
-                                  `▶ 추천 예배 콘티: ${currentResult.contiPlan.title} (${currentResult.contiPlan.keyFlow})`,
-                                  ...currentResult.contiPlan.songs.map(
-                                    (s, idx) =>
-                                      `${idx + 1}. ${s.title}${s.isRecent ? ' [최신곡]' : ''} (${s.key} · ${s.tempo} · ${s.fitRole}) — ${s.reason}`
-                                  ),
-                                ]
-                              : []),
-                            '',
-                            '▶ 어울리는 추천 곡 목록',
-                            ...songs.map(
-                              (s, i) =>
-                                `${i + 1}. [${s.category}${s.isRecent ? '·최신곡' : ''}] ${s.title} (${s.source || s.category}, Key: ${s.key}) — ${s.reason}`
-                            ),
-                          ].filter((l) => l !== '')
-                          handleCopyText(`result-${activeMode}`, lines)
-                        }}
+                        onClick={() =>
+                          handleCopyText(
+                            `result-${activeMode}`,
+                            buildCopyLinesForResult(currentResult, songs, activeMode)
+                          )
+                        }
                       >
                         {copiedKey === `result-${activeMode}` ? <Check size={13} /> : <Copy size={13} />}
                         <span>{copiedKey === `result-${activeMode}` ? '복사됨!' : '전체 복사'}</span>
                       </button>
                     </div>
-                    {currentResult.meditation && (
-                      <p className="sermon-rec-meditation">{currentResult.meditation}</p>
+
+                    {medObj ? (
+                      <div className="sermon-meditation-structured">
+                        {medObj.title && (
+                          <h3 className="sermon-meditation-title">{medObj.title}</h3>
+                        )}
+                        {Array.isArray(medObj.keyVerses) && medObj.keyVerses.length > 0 && (
+                          <div className="sermon-meditation-verses">
+                            {medObj.keyVerses.map((verse, idx) => (
+                              <blockquote key={idx} className="sermon-meditation-verse-item">
+                                “{verse}”
+                              </blockquote>
+                            ))}
+                          </div>
+                        )}
+                        {toParagraphList(medObj.core).length > 0 && (
+                          <div className="sermon-meditation-block">
+                            <h4 className="sermon-meditation-label">본문 · 주제 핵심</h4>
+                            {toParagraphList(medObj.core).map((para, idx) => (
+                              <p key={idx} className="sermon-meditation-para">
+                                {para}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                        {toParagraphList(medObj.application).length > 0 && (
+                          <div className="sermon-meditation-block">
+                            <h4 className="sermon-meditation-label">삶의 적용과 회개 · 결단</h4>
+                            {toParagraphList(medObj.application).map((para, idx) => (
+                              <p key={idx} className="sermon-meditation-para">
+                                {para}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                        {toParagraphList(medObj.worshipBridge).length > 0 && (
+                          <div className="sermon-meditation-block is-bridge">
+                            <h4 className="sermon-meditation-label">찬양 흐름 다리 (예배 설계)</h4>
+                            {toParagraphList(medObj.worshipBridge).map((para, idx) => (
+                              <p key={idx} className="sermon-meditation-para">
+                                {para}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      medLegacyText && <p className="sermon-rec-meditation">{medLegacyText}</p>
                     )}
+
                     {currentResult.comparisonNote && (
                       <p className="sermon-rec-comparison">
                         <strong>찬송가 · 찬양 비교 선별:</strong> {currentResult.comparisonNote}
                       </p>
                     )}
-                    <p className="sermon-rec-summary-sub">{currentResult.summary}</p>
+                    {currentResult.summary && (
+                      <p className="sermon-rec-summary-sub">{currentResult.summary}</p>
+                    )}
                     {Array.isArray(currentResult.keywords) && currentResult.keywords.length > 0 && (
                       <div className="sermon-rec-keywords">
                         {currentResult.keywords.map((kw) => (
@@ -634,6 +892,9 @@ export default function SermonRecommendModal({
                                 <span className={`sermon-rec-cat-badge is-${getCatSlug(song.category)}`}>
                                   {song.category}
                                 </span>
+                                {song.inCatalog !== false && (
+                                  <span className="sermon-rec-catalog-badge">보유 악보</span>
+                                )}
                                 {song.isRecent && <span className="sermon-rec-recent-badge">최신곡</span>}
                                 <span className="sermon-rec-meta-pill">Key {song.key}</span>
                                 <span
@@ -646,11 +907,29 @@ export default function SermonRecommendModal({
                                 </span>
                                 {song.fitRole && <span className="sermon-rec-role-pill">{song.fitRole}</span>}
                               </div>
-                              <p className="sermon-gathering-song-note">
-                                {song.source}
-                                {song.reason ? ` · ${song.reason}` : ''}
-                                {song.transitionTip ? ` (${song.transitionTip})` : ''}
-                              </p>
+                              {song.source && (
+                                <p className="sermon-gathering-song-note">{song.source}</p>
+                              )}
+                              {(song.meditationLink || song.reason) && (
+                                <div className="sermon-song-link-box">
+                                  <strong>묵상 연결</strong>
+                                  <span>
+                                    {[song.meditationLink, song.reason]
+                                      .filter(Boolean)
+                                      .join(' ')}
+                                  </span>
+                                </div>
+                              )}
+                              {(song.leadingTip || song.transitionTip) && (
+                                <div className="sermon-song-tip-box">
+                                  <strong>인도 팁</strong>
+                                  <span>
+                                    {[song.leadingTip, song.transitionTip]
+                                      .filter(Boolean)
+                                      .join(' ')}
+                                  </span>
+                                </div>
+                              )}
                             </div>
                             <div className="sermon-gathering-song-btns">
                               {onAddSongsToTargetConti && (
@@ -725,6 +1004,9 @@ export default function SermonRecommendModal({
                             <span className={`sermon-rec-cat-badge is-${getCatSlug(rec.category)}`}>
                               {rec.category}
                             </span>
+                            {rec.inCatalog !== false && (
+                              <span className="sermon-rec-catalog-badge">보유 악보</span>
+                            )}
                             {rec.isRecent && <span className="sermon-rec-recent-badge">최신곡</span>}
                             <span className="sermon-rec-meta-pill">Key {rec.key || 'G'}</span>
                             {rec.tempo && (
@@ -747,7 +1029,20 @@ export default function SermonRecommendModal({
                               <strong>가사 연결:</strong> {rec.lyricMatch}
                             </div>
                           )}
-                          {rec.reason && <p className="sermon-rec-reason">{rec.reason}</p>}
+                          {(rec.meditationLink || rec.reason) && (
+                            <div className="sermon-song-link-box">
+                              <strong>묵상 연결</strong>
+                              <span>
+                                {[rec.meditationLink, rec.reason].filter(Boolean).join(' ')}
+                              </span>
+                            </div>
+                          )}
+                          {rec.leadingTip && (
+                            <div className="sermon-song-tip-box">
+                              <strong>인도 팁</strong>
+                              <span>{rec.leadingTip}</span>
+                            </div>
+                          )}
 
                           <div className="sermon-rec-card-actions">
                             {onAddSongsToTargetConti && (
