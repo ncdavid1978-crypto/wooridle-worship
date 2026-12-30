@@ -194,8 +194,8 @@ export default function LiveWorshipModal({
           <div>
             <div className="modal-title-status-row">
               <h2 id="live-worship-title">
-                <Radio size={19} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-                실시간 찬양 · 베스트
+                <Headphones size={19} style={{ verticalAlign: '-3px', marginRight: 6 }} />
+                실시간 찬양 · 베스트 듣기
               </h2>
               {recentNewCount > 0 && <em className="rec-tab-new-pill">NEW {recentNewCount}</em>}
             </div>

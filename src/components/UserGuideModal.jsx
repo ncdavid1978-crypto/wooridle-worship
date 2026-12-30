@@ -9,6 +9,7 @@ import {
   FolderHeart,
   Footprints,
   Guitar,
+  Headphones,
   HelpCircle,
   Lock,
   LogIn,
@@ -89,9 +90,9 @@ const GUIDE_SECTIONS = [
   {
     id: 'recommended',
     label: '선곡집·실시간 찬양',
-    icon: Radio,
+    icon: Headphones,
     tone: 'ink',
-    title: `3. 추천 선곡집 (${SONG_COUNT_LABEL}곡) & 실시간 찬양 · 베스트 플레이어`,
+    title: `3. 추천 선곡집 (${SONG_COUNT_LABEL}곡) & 실시간 찬양 · 베스트 듣기`,
     summary: `코드별 ${SONG_COUNT_LABEL}곡 선곡집과 유튜브 신곡·주간/월간 베스트를 앱 자체 뮤직 플레이어로 바로 들으세요.`,
     steps: [
       {
@@ -100,9 +101,9 @@ const GUIDE_SECTIONS = [
           `10개 인기 예배팀 대표 찬양과 ${SONG_COUNT_LABEL}곡 코드별 전체 곡목록을 한눈에 보고 클릭 한 번으로 콘티에 담을 수 있습니다. 유튜브 공식 채널에 새 찬양이 올라오면 선곡집 목록 상단에도 자동 추가되어 [NEW] 배지로 표시됩니다.`,
       },
       {
-        heading: '실시간 찬양 · 베스트 (유튜브 신곡 / 주간 / 월간 베스트)',
+        heading: '실시간 찬양 · 베스트 듣기 (유튜브 신곡 / 주간 / 월간 베스트)',
         detail:
-          '홈 화면의 [실시간 찬양 · 베스트]에서 쇼츠·팟캐스트·설교가 자동 제외된 공식 찬양 신곡과 조회수 기준 [주간 베스트]·[월간 베스트]를 나누어 볼 수 있습니다.',
+          '홈 화면의 [실시간 찬양 · 베스트 듣기]에서 쇼츠·팟캐스트·설교가 자동 제외된 공식 찬양 신곡과 조회수 기준 [주간 베스트]·[월간 베스트]를 나누어 볼 수 있습니다.',
       },
       {
         heading: '앱 자체 하단 뮤직 플레이어 (전체 · 랜덤 재생 · 화면 유지)',

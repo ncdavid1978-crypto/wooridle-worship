@@ -3,6 +3,18 @@ import { CheckCircle2, FileText, Printer, X } from 'lucide-react'
 import AnnotationCanvas from './AnnotationCanvas'
 import SheetMusicRenderer from './SheetMusicRenderer'
 
+export const PAPER_SIZE_OPTIONS = [
+  { key: 'A4', label: 'A4', desc: '210 × 297 mm', cssSize: 'A4 portrait' },
+  { key: 'Letter', label: 'Letter', desc: '215.9 × 279.4 mm', cssSize: 'letter portrait' },
+  { key: 'B5', label: 'B5', desc: '176 × 250 mm', cssSize: 'B5 portrait' },
+  { key: 'A5', label: 'A5', desc: '148 × 210 mm', cssSize: 'A5 portrait' },
+  { key: 'A3', label: 'A3', desc: '297 × 420 mm', cssSize: 'A3 portrait' },
+]
+
+export function getPaperSizeSpec(paperSize) {
+  return PAPER_SIZE_OPTIONS.find((p) => p.key === paperSize) || PAPER_SIZE_OPTIONS[0]
+}
+
 export function PrintSettingsModal({
   isOpen,
   onClose,
@@ -14,6 +26,7 @@ export function PrintSettingsModal({
 }) {
   if (!isOpen || !conti) return null
 
+  const paper = getPaperSizeSpec(printOptions.paperSize)
   const songCount = printOptions.scope === 'current' ? 1 : conti.songs.length
   const totalPages = songCount + (printOptions.includeCover && printOptions.scope !== 'current' ? 1 : 0)
 
@@ -22,8 +35,8 @@ export function PrintSettingsModal({
       <div className="modal-panel modal-sm" onClick={(e) => e.stopPropagation()}>
         <header className="modal-header">
           <div>
-            <h2 id="print-modal-title">A4 용지 출력 설정</h2>
-            <p className="modal-subtitle">ISO A4 (210 × 297 mm) 세로 규격에 맞춰 깔끔하게 인쇄됩니다.</p>
+            <h2 id="print-modal-title">악보 출력 설정</h2>
+            <p className="modal-subtitle">선택한 종이 크기({paper.label} · {paper.desc})에 잘리지 않고 꽉 차게 자동 맞춤됩니다.</p>
           </div>
           <button type="button" className="icon-btn-subtle" onClick={onClose} aria-label="닫기">
             <X size={20} />
@@ -31,6 +44,28 @@ export function PrintSettingsModal({
         </header>
 
         <div className="modal-body print-settings-body">
+          <div className="print-option-group">
+            <span className="print-group-label">용지 크기</span>
+            <div className="print-paper-grid" role="radiogroup" aria-label="출력 용지 크기">
+              {PAPER_SIZE_OPTIONS.map((opt) => {
+                const selected = paper.key === opt.key
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={`print-paper-btn ${selected ? 'active' : ''}`}
+                    onClick={() => setPrintOptions((p) => ({ ...p, paperSize: opt.key }))}
+                  >
+                    <strong>{opt.label}</strong>
+                    <span>{opt.desc.replace(' mm', '')}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
           <div className="print-option-group">
             <span className="print-group-label">인쇄 범위</span>
             <label className="radio-card">
@@ -42,7 +77,7 @@ export function PrintSettingsModal({
               />
               <div>
                 <strong>전체 콘티 악보 ({conti.songs.length}곡)</strong>
-                <span>각 곡을 1장씩 A4 규격으로 연속 출력합니다.</span>
+                <span>각 곡을 1장씩 {paper.label} 규격에 맞춰 잘림 없이 출력합니다.</span>
               </div>
             </label>
             <label className="radio-card">
@@ -54,7 +89,7 @@ export function PrintSettingsModal({
               />
               <div>
                 <strong>현재 보고 있는 곡만 ({activeSong?.title || '선택된 곡'})</strong>
-                <span>현재 악보 1장만 A4로 바로 인쇄합니다.</span>
+                <span>현재 악보 1장만 {paper.label}에 꽉 차게 바로 인쇄합니다.</span>
               </div>
             </label>
           </div>
@@ -67,7 +102,7 @@ export function PrintSettingsModal({
                 onChange={(e) => setPrintOptions((p) => ({ ...p, includeCover: e.target.checked }))}
               />
               <div>
-                <strong>첫 페이지에 A4 콘티 순서표(표지) 포함</strong>
+                <strong>첫 페이지에 콘티 순서표(표지) 포함</strong>
                 <span>예배명, 날짜, 곡 순서, 키, BPM, 인도자 메모 요약표 출력</span>
               </div>
             </label>
@@ -100,7 +135,7 @@ export function PrintSettingsModal({
           <div className="print-summary-banner">
             <FileText size={16} />
             <span>
-              예상 출력 매수: <strong>총 {totalPages}장 (A4 세로)</strong>
+              예상 출력 매수: <strong>총 {totalPages}장 ({paper.label} 세로 · 자동 맞춤)</strong>
             </span>
             <CheckCircle2 size={15} className="teal-icon" />
           </div>
@@ -111,7 +146,7 @@ export function PrintSettingsModal({
             </button>
             <button id="btn-confirm-a4-print" type="button" className="btn-primary" onClick={onExecutePrint}>
               <Printer size={16} />
-              <span>A4 인쇄 / PDF 저장</span>
+              <span>{paper.label} 인쇄 / PDF 저장</span>
             </button>
           </div>
         </div>
@@ -123,18 +158,21 @@ export function PrintSettingsModal({
 export function PrintDocument({ conti, activeSongId, printOptions }) {
   if (!conti) return null
 
+  const paper = getPaperSizeSpec(printOptions.paperSize)
   const songsToPrint =
     printOptions.scope === 'current'
       ? conti.songs.filter((s) => s.id === activeSongId)
       : conti.songs
 
   return (
-    <div className="print-only-document" aria-hidden="true">
-      {/* Optional Page 1: A4 Conti Cover / Setlist Summary Sheet */}
+    <div className="print-only-document" data-paper-size={paper.key} aria-hidden="true">
+      <style>{`@page { size: ${paper.cssSize}; margin: 5mm; }`}</style>
+
+      {/* Optional Page 1: Conti Cover / Setlist Summary Sheet */}
       {printOptions.scope === 'all' && printOptions.includeCover && (
         <section className="print-a4-page print-cover-page">
           <div className="print-cover-inner">
-            <div className="print-cover-eyebrow">WOORIDLE WORSHIP · SETLIST (A4)</div>
+            <div className="print-cover-eyebrow">WOORIDLE WORSHIP · SETLIST ({paper.label})</div>
             <h1 className="print-cover-title">{conti.title}</h1>
             <div className="print-cover-meta">
               <span>예배 일시: {conti.date || '미정'}</span>
@@ -189,13 +227,13 @@ export function PrintDocument({ conti, activeSongId, printOptions }) {
 
             <div className="print-cover-footer">
               <span>워십북 · Worship-Book</span>
-              <span>ISO A4 Standard (210 × 297 mm)</span>
+              <span>{paper.label} ({paper.desc})</span>
             </div>
           </div>
         </section>
       )}
 
-      {/* One Crisp A4 Page Per Song with Exact Normalized Annotations */}
+      {/* One Full-Fit Page Per Song with Exact Normalized Annotations */}
       {songsToPrint.map((song) => {
         const realIdx = conti.songs.findIndex((s) => s.id === song.id)
         return (

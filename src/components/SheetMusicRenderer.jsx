@@ -336,10 +336,25 @@ function RemasteredSheetImage({
       setFrameSize({ w: rect.width, h: rect.height })
     }
     update()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    return () => ro.disconnect()
+    const printMedia = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('print') : null
+    const handlePrintChange = () => {
+      update()
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(update)
+      }
+    }
+    window.addEventListener('beforeprint', handlePrintChange)
+    printMedia?.addEventListener?.('change', handlePrintChange)
+    let ro = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(update)
+      ro.observe(el)
+    }
+    return () => {
+      window.removeEventListener('beforeprint', handlePrintChange)
+      printMedia?.removeEventListener?.('change', handlePrintChange)
+      ro?.disconnect()
+    }
   }, [])
 
   const targetKey = `${activeSrc}::${mode}::${autoCrop ? '1' : '0'}::${strength}`
@@ -442,11 +457,21 @@ function RemasteredSheetImage({
     onUpdateChordBoxes([...chordBoxes, nextBox])
   }
 
+  const hasVisibleSectionMarkers = sectionMarkers.length > 0 && song.showSectionMarkers !== false
+  const hasVisibleOverlays = showOverlay || hasVisibleSectionMarkers
+  const wrapStyle = fittedStyle
+    ? fittedStyle
+    : naturalSize.w > 0 && naturalSize.h > 0
+      ? { aspectRatio: `${naturalSize.w} / ${naturalSize.h}` }
+      : undefined
+
   return (
     <div ref={frameRef} className="a4-image-frame">
       <div
-        className={`a4-smart-img-wrap ${editChordsMode ? 'is-editing-chords' : ''}`}
-        style={fittedStyle}
+        className={`a4-smart-img-wrap ${editChordsMode ? 'is-editing-chords' : ''} ${
+          hasVisibleOverlays ? 'has-overlays' : 'is-plain-sheet'
+        }`}
+        style={wrapStyle}
         onClick={handleSurfaceAddBox}
       >
         <img

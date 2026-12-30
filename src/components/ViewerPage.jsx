@@ -28,7 +28,6 @@ import {
   Printer,
   Radio,
   ShieldCheck,
-  SlidersHorizontal,
   Smartphone,
   Sun,
   Tablet,
@@ -129,7 +128,7 @@ export default function ViewerPage({
     document.body.classList.toggle('stage-dark', stageDark)
   }, [stageDark])
 
-  const [focusMode, setFocusMode] = useState(false)
+  const [focusMode, setFocusMode] = useState(() => roleView === 'session')
   const [youtubeOpen, setYoutubeOpen] = useState(false)
   const [nativeFullscreen, setNativeFullscreen] = useState(() => isNativeFullscreenActive())
   const [showIosPwaTip, setShowIosPwaTip] = useState(false)
@@ -722,7 +721,7 @@ export default function ViewerPage({
     if (pencilOpen && tool !== 'view') return
     if (
       e.target.closest(
-        'button, select, input, textarea, a, .viewer-song-strip, .pencil-dock-wrapper, .ios-pwa-fullscreen-tip, .role-panel'
+        'button, select, input, textarea, a, .viewer-topbar, .viewer-song-strip, .viewer-mobile-nav, .pencil-dock-wrapper, .ios-pwa-fullscreen-tip, .role-panel, .yt-ref-panel'
       )
     ) {
       return
@@ -738,11 +737,7 @@ export default function ViewerPage({
       goNext()
       return
     }
-    if (focusMode) {
-      setFocusMode(false)
-    } else {
-      enterFullScreenSheet()
-    }
+    setFocusMode((prev) => !prev)
   }
 
   const handlePinSubmit = (e) => {
@@ -914,11 +909,15 @@ export default function ViewerPage({
         : 'PIN 인증됨 (읽기 보호)'
       : '완성본 뷰어 미리보기'
 
+  const isSessionSheetView = viewMode === 'sheet' && roleView === 'session'
+
   return (
     <div
-      className={`viewer-shell ${stageDark ? 'stage-dark' : ''} ${focusMode && viewMode === 'sheet' ? 'focus-mode' : ''} ${
-        pencilOpen && tool !== 'view' ? 'pencil-palm-lock' : ''
-      }`}
+      className={`viewer-shell ${stageDark ? 'stage-dark' : ''} ${
+        isSessionSheetView ? 'is-sheet-view' : ''
+      } ${isSessionSheetView && !focusMode ? 'controls-open' : ''} ${
+        focusMode && isSessionSheetView ? 'focus-mode' : ''
+      } ${pencilOpen && tool !== 'view' ? 'pencil-palm-lock' : ''}`}
     >
       {/* Slim Performance Topbar */}
       <header className="viewer-topbar no-print">
@@ -1169,19 +1168,19 @@ export default function ViewerPage({
           <button
             id="btn-viewer-hide-menu"
             type="button"
-            className="viewer-toggle-chip"
+            className={`viewer-toggle-chip ${nativeFullscreen ? 'on' : ''}`}
             onClick={() => {
-              if (focusMode && (nativeFullscreen || runningStandalone || !canUseNativeFullscreen)) {
-                setFocusMode(false)
+              if (nativeFullscreen) {
+                exitNativeFullscreen()
               } else {
                 enterFullScreenSheet()
               }
             }}
-            title="브라우저 주소창과 모든 메뉴를 숨기고 악보만 전체화면으로 보기"
+            title="브라우저 주소창까지 숨기고 악보만 전체화면으로 보기"
             aria-label="전체화면 악보 모드 전환"
           >
-            {focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            <span>{focusMode ? '메뉴 보기' : '전체화면'}</span>
+            {nativeFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            <span>{nativeFullscreen ? '전체화면 해제' : '전체화면'}</span>
           </button>
 
           <button
@@ -1286,72 +1285,7 @@ export default function ViewerPage({
         </div>
       )}
 
-      {/* Subtle corner controls when in pure full-screen sheet mode */}
-      {focusMode && viewMode === 'sheet' && (
-        <div className="focus-floating-controls no-print" role="group" aria-label="전체화면 제어">
-          <button
-            id="btn-focus-role-cycle"
-            type="button"
-            className="focus-corner-btn"
-            onClick={() => {
-              const next = roleView === 'session' ? 'vocal' : roleView === 'vocal' ? 'broadcast' : 'session'
-              changeRoleView(next)
-            }}
-            title="역할별 뷰 전환 (세션 → 보컬 → 방송실)"
-          >
-            {roleView === 'vocal' ? (
-              <Mic2 size={13} />
-            ) : roleView === 'broadcast' ? (
-              <MonitorPlay size={13} />
-            ) : (
-              <Music size={13} />
-            )}
-            <span>{roleView === 'vocal' ? '보컬' : roleView === 'broadcast' ? '방송실' : '세션'}</span>
-          </button>
-          {canUseNativeFullscreen && !nativeFullscreen && !runningStandalone && (
-            <button
-              id="btn-focus-enter-os-fs"
-              type="button"
-              className="focus-corner-btn is-accent"
-              onClick={enterFullScreenSheet}
-              title="사파리·크롬 주소창까지 모두 숨기는 진짜 전체화면"
-            >
-              <Maximize2 size={13} />
-              <span>전체화면</span>
-            </button>
-          )}
-          <button
-            id="btn-focus-show-menu"
-            type="button"
-            className="focus-corner-btn"
-            onClick={() => setFocusMode(false)}
-            title="상단 메뉴 보기 (악보 중앙을 탭해도 열립니다)"
-          >
-            <SlidersHorizontal size={13} />
-            <span>메뉴</span>
-          </button>
-          {(onBackToEditor || onGoHome) && (
-            <button
-              id="btn-focus-exit-viewer"
-              type="button"
-              className="focus-corner-btn is-exit"
-              onClick={() => {
-                exitNativeFullscreen()
-                if (onBackToEditor) {
-                  onBackToEditor()
-                } else {
-                  onGoHome?.()
-                }
-              }}
-              title={onBackToEditor ? '이전 화면으로 돌아가기' : '홈으로 돌아가기'}
-              aria-label={onBackToEditor ? '이전 화면으로 돌아가기' : '홈으로 돌아가기'}
-            >
-              <ArrowLeft size={13} />
-              <span>돌아가기</span>
-            </button>
-          )}
-        </div>
-      )}
+      {/* Pure sheet-only mode: all chrome stays hidden until the user taps the sheet once */}
 
       {/* One-time gentle guidance for iPhone Safari (which restricts JS Fullscreen API on phones) */}
       {showIosPwaTip && !runningStandalone && !nativeFullscreen && (
@@ -1400,7 +1334,8 @@ export default function ViewerPage({
                   className={`overview-song-card ${idx === clampedIdx ? 'active' : ''}`}
                   onClick={() => {
                     setActiveSongIdx(idx)
-                    enterFullScreenSheet()
+                    setViewMode('sheet')
+                    setFocusMode(true)
                   }}
                 >
                   <div className="ov-song-num">{String(idx + 1).padStart(2, '0')}</div>

@@ -11214,17 +11214,69 @@ html:-webkit-full-screen #root {
 
 @page {
   size: A4 portrait;
-  margin: 0;
+  margin: 5mm;
+}
+
+.print-paper-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.print-paper-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.print-paper-btn strong {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.print-paper-btn span {
+  font-size: 9px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.print-paper-btn:hover {
+  border-color: var(--teal);
+}
+
+.print-paper-btn.active {
+  background: var(--teal-soft);
+  border-color: var(--teal);
+  box-shadow: inset 0 0 0 1px var(--teal);
+}
+
+.print-paper-btn.active strong {
+  color: var(--teal);
 }
 
 @media print {
   html,
   body,
   #root,
-  .app-shell {
+  .app-shell,
+  .viewer-shell,
+  .viewer-shell.is-sheet-view,
+  .viewer-shell.stage-dark {
     height: auto !important;
-    width: 210mm !important;
+    min-height: 0 !important;
+    width: 100% !important;
     background: #ffffff !important;
+    color: #1c1917 !important;
     overflow: visible !important;
     margin: 0 !important;
     padding: 0 !important;
@@ -11238,17 +11290,25 @@ html:-webkit-full-screen #root {
 
   .print-only-document {
     display: block !important;
-    width: 210mm;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
 
   .print-a4-page {
-    width: 210mm;
-    height: 297mm;
-    position: relative;
-    overflow: hidden;
-    background: #ffffff;
+    width: 100% !important;
+    height: calc(100vh - 0.5mm) !important;
+    box-sizing: border-box !important;
+    position: relative !important;
+    overflow: hidden !important;
+    background: #ffffff !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
     page-break-after: always;
     break-after: page;
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
 
   .print-a4-page:last-child {
@@ -11257,15 +11317,87 @@ html:-webkit-full-screen #root {
   }
 
   .print-sheet-stack {
-    position: relative;
-    width: 210mm;
-    height: 297mm;
-    container-type: inline-size;
+    position: relative !important;
+    width: 100% !important;
+    height: 100% !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+    container-type: size;
   }
 
-  /* A4 Conti Cover Sheet Typography */
+  .print-only-document .a4-sheet-surface {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    box-sizing: border-box !important;
+    background: #ffffff !important;
+  }
+
+  .print-only-document .a4-vector-svg {
+    width: 100% !important;
+    height: 100% !important;
+    display: block !important;
+  }
+
+  .print-only-document .a4-image-sheet {
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 2mm 3mm !important;
+    gap: 6px !important;
+    box-sizing: border-box !important;
+  }
+
+  .print-only-document .a4-image-frame {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: hidden !important;
+  }
+
+  .print-only-document .a4-smart-img-wrap {
+    position: relative !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    margin: auto !important;
+  }
+
+  .print-only-document .a4-smart-img-wrap.is-plain-sheet {
+    width: 100% !important;
+    height: 100% !important;
+  }
+
+  .print-only-document .a4-sheet-img {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    object-fit: contain !important;
+    display: block !important;
+  }
+
+  .print-only-document .a4-html-sheet {
+    width: 100% !important;
+    height: 100% !important;
+    padding: 3% 4.5% !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+  }
+
+  /* Conti Cover Sheet Typography */
   .print-cover-page {
-    padding: 18mm 16mm;
+    display: block !important;
+    padding: 10mm 8mm !important;
     color: #1c1917;
   }
 
@@ -16418,6 +16550,209 @@ html:-webkit-full-screen #root {
   .yt-picker-thumb-wrap {
     width: 96px;
     height: 54px;
+  }
+}
+
+/* ==========================================================================
+   Full-Bleed A4 Sheet Viewer & Tap-to-Toggle Overlay Controls
+   ========================================================================== */
+.viewer-shell.is-sheet-view {
+  position: relative;
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
+}
+
+.viewer-shell.is-sheet-view .viewer-sheet-stage {
+  height: 100dvh;
+  width: 100%;
+  position: relative;
+}
+
+.viewer-shell.is-sheet-view .stage-scroll-area {
+  width: 100%;
+  height: 100%;
+  padding: calc(env(safe-area-inset-top, 0px) + 2px) 2px calc(env(safe-area-inset-bottom, 0px) + 2px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: auto;
+  cursor: pointer;
+}
+
+.viewer-shell.is-sheet-view .sheets-viewport {
+  margin: auto;
+  flex-shrink: 0;
+  width: calc(
+    min(
+      100vw - 4px,
+      (100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 4px) * 210 / 297
+    ) * var(--sheet-zoom, 1)
+  );
+  max-width: none;
+  gap: 0;
+  transition: width 0.16s ease;
+}
+
+.viewer-shell.is-sheet-view .sheets-viewport.is-spread {
+  width: calc(
+    min(
+      100vw - 12px,
+      (100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 4px) * 420 / 297 + 16px
+    ) * var(--sheet-zoom, 1)
+  );
+  max-width: none;
+}
+
+.viewer-shell.is-sheet-view .a4-paper-frame {
+  border-radius: 2px;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.09);
+}
+
+.viewer-shell.is-sheet-view.controls-open .viewer-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 45;
+  background: rgba(250, 249, 246, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+}
+
+.viewer-shell.is-sheet-view.stage-dark.controls-open .viewer-topbar {
+  background: rgba(17, 22, 29, 0.94);
+}
+
+.viewer-shell.is-sheet-view.controls-open .viewer-song-strip {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 45;
+  border-bottom: none;
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(250, 249, 246, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.1);
+}
+
+.viewer-shell.is-sheet-view.stage-dark.controls-open .viewer-song-strip {
+  background: rgba(17, 22, 29, 0.94);
+}
+
+.viewer-shell.is-sheet-view .yt-ref-panel {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 12px;
+  right: 12px;
+  z-index: 44;
+}
+
+.viewer-shell.is-sheet-view.controls-open .yt-ref-panel {
+  top: 62px;
+}
+
+.viewer-shell.is-sheet-view.controls-open .pencil-dock-wrapper,
+.viewer-shell.is-sheet-view.controls-open .viewer-viral-banner {
+  bottom: 62px;
+}
+
+@media (max-width: 767px) {
+  .viewer-shell.is-sheet-view .stage-scroll-area {
+    padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
+  }
+
+  .viewer-shell.is-sheet-view .sheets-viewport {
+    width: calc(
+      min(
+        100vw,
+        (100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 210 / 297
+      ) * var(--sheet-zoom, 1)
+    );
+  }
+
+  .viewer-shell.is-sheet-view .a4-paper-frame {
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .viewer-song-strip {
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    padding: 6px 8px;
+    gap: 5px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .viewer-song-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .viewer-song-strip .stage-nav-group {
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .viewer-song-strip .stage-nav-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .viewer-song-strip .viewer-song-jump {
+    max-width: 128px;
+    padding: 5px 6px;
+    font-size: 11.5px;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .viewer-song-strip .viewer-right-mini {
+    gap: 5px;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .viewer-song-strip .viewer-key-tag {
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .viewer-song-strip .zoom-cluster {
+    display: inline-flex;
+    padding: 2px 3px;
+    gap: 2px;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .viewer-song-strip .zoom-cluster button {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .viewer-song-strip .zoom-cluster span {
+    font-size: 10.5px;
+    min-width: 30px;
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .viewer-mobile-nav {
+    z-index: 46;
+    background: rgba(250, 249, 246, 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .viewer-shell.is-sheet-view.stage-dark.controls-open .viewer-mobile-nav {
+    background: rgba(17, 22, 29, 0.96);
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .yt-ref-panel {
+    top: calc(env(safe-area-inset-top, 0px) + 120px);
+  }
+
+  .viewer-shell.is-sheet-view.controls-open .pencil-dock-wrapper,
+  .viewer-shell.is-sheet-view.controls-open .viewer-viral-banner {
+    bottom: calc(114px + env(safe-area-inset-bottom, 0px));
   }
 }
 
