@@ -270,7 +270,7 @@ export default function HomePage({
     {
       id: 'menu-sermon-recommend',
       title: '말씀 · 설교 찬양 추천',
-      description: '성경구절·설교문으로 찬송가·CCM·복음성가 추천',
+      description: '콘티·결단찬양 추천 · 최근 찬양집회 콘티',
       icon: Sparkles,
       tone: 'amber',
       badge: 'AI',

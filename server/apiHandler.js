@@ -1155,17 +1155,18 @@ export async function handleApiRequest(req, res) {
       return true
     }
 
-    // Recommend balanced worship songs (Hymn / CCM / Gospel) from Bible passage or sermon text
+    // Recommend worship conti or closing songs from Bible passage or sermon text
     if (req.method === 'POST' && parsed.pathname === '/api/sermon-recommend') {
       const body = await readJsonBody(req)
       const text = String(body?.text || '').trim().slice(0, 12000)
+      const mode = body?.mode === 'closing' ? 'closing' : 'conti'
       const rawCount = Number(body?.count || 9)
       const count = [6, 9, 12].includes(rawCount) ? rawCount : 9
       if (text.length < 2) {
         sendJson(res, 400, { error: '성경구절, 본문 또는 설교 내용을 입력해 주세요.' })
         return true
       }
-      const result = await recommendWorshipSongsFromText({ text, count })
+      const result = await recommendWorshipSongsFromText({ text, mode, count })
       sendJson(res, 200, result)
       return true
     }
@@ -2631,20 +2632,97 @@ const SERMON_FALLBACK_LIBRARY = [
     lyricMatch: '오직 하나님의 은혜가 아니면 살아갈 수 없다는 진솔한 고백',
     reason: '인간의 공로가 아닌 전적인 은혜를 강조하는 본문과 잘 어울립니다.',
   },
+  // Fast / Upbeat Openers for Worship Conti Flow
+  {
+    title: '호산나 (Hosanna)',
+    category: 'CCM',
+    source: 'Hillsong / 한국어 찬양',
+    key: 'G',
+    tempo: '빠름',
+    fitRole: '경배/열기',
+    themes: ['찬양', '왕', '영광', '구원', '회복', '부흥', '기쁨', '은혜', '십자가', '예수', '소망'],
+    lyricMatch: '높은 곳에서 구원의 왕 주님을 맞이하며 외치는 경배',
+    reason: '집회와 주일예배의 문을 활기차게 열며 주님의 임재를 선포하는 빠른 곡입니다.',
+  },
+  {
+    title: '주가 일하시네',
+    category: 'CCM',
+    source: '김브라이언 / 위러브',
+    key: 'G',
+    tempo: '빠름',
+    fitRole: '경배/열기',
+    themes: ['신뢰', '약속', '믿음', '기쁨', '소망', '일하심', '인도', '로마서', '합력', '승리'],
+    lyricMatch: '날이 저물어 갈 때도 멈추지 않고 일하시는 하나님을 신뢰하는 찬양',
+    reason: '리드미컬하고 밝은 에너지로 하나님의 신실하심을 함께 선포하기 좋습니다.',
+  },
+  {
+    title: '전능하신 나의 주 하나님은',
+    category: 'CCM',
+    source: '어노인팅 / 예수전도단',
+    key: 'A',
+    tempo: '빠름',
+    fitRole: '경배/열기',
+    themes: ['능력', '창조', '믿음', '기적', '이사야', '힘', '승리', '하나님', '찬양', '영광'],
+    lyricMatch: '능치 못하심이 없는 전능하신 하나님을 힘차게 찬양하는 고백',
+    reason: '전능하신 하나님의 능력을 신뢰하며 밝고 힘 있게 예배를 시작하기에 알맞습니다.',
+  },
+  {
+    title: '예수 열방의 소망',
+    category: 'CCM',
+    source: '예수전도단',
+    key: 'G',
+    tempo: '빠름',
+    fitRole: '경배/열기',
+    themes: ['소망', '복음', '선교', '빛', '사랑', '구원', '예수', '기쁨', '열방', '사명'],
+    lyricMatch: '온 세상과 열방의 참된 소망이 되신 예수님을 선포하는 찬양',
+    reason: '경쾌한 템포로 복음의 소망과 기쁨을 선포하는 오프닝 곡으로 좋습니다.',
+  },
+  {
+    title: '내 마음 다해',
+    category: 'CCM',
+    source: '어노인팅',
+    key: 'D',
+    tempo: '빠름',
+    fitRole: '경배/열기',
+    themes: ['사랑', '기쁨', '찬양', '헌신', '예배', '마음', '영광', '감사'],
+    lyricMatch: '온 마음과 정성을 다해 주님을 사랑하고 찬양하겠다는 고백',
+    reason: '회중이 하나 되어 기쁨으로 예배를 여는 빠른 템포의 찬양입니다.',
+  },
+  {
+    title: '기뻐하며 왕께 노래부리',
+    category: '복음성가',
+    source: '복음성가 / 경배와찬양',
+    key: 'G',
+    tempo: '빠름',
+    fitRole: '경배/열기',
+    themes: ['기쁨', '찬양', '왕', '감사', '승리', '할렐루야', '시편', '영광'],
+    lyricMatch: '기쁨으로 왕 되신 하나님께 소리 높여 찬양하는 내용',
+    reason: '밝고 경쾌한 리듬으로 세대가 함께 기쁨으로 예배를 시작할 수 있습니다.',
+  },
 ]
 
-function buildFallbackSermonRecommendations(text, count) {
+function buildFallbackSermonRecommendations(text, count, mode = 'conti') {
   const lower = String(text || '').toLowerCase()
   const perCat = Math.max(1, Math.round(count / 3))
   const categories = ['찬송가', 'CCM', '복음성가']
   const picked = []
 
+  const scoreSong = (song, idx) => {
+    const hits = song.themes.filter((t) => lower.includes(t.toLowerCase())).length
+    const modeBoost =
+      mode === 'closing'
+        ? song.fitRole === '응답/마무리' || song.fitRole === '고백/결단'
+          ? 4
+          : 0
+        : song.tempo === '빠름'
+          ? 2
+          : 0
+    return hits * 10 + modeBoost - idx * 0.01
+  }
+
   for (const cat of categories) {
     const scored = SERMON_FALLBACK_LIBRARY.filter((s) => s.category === cat)
-      .map((song, idx) => {
-        const hits = song.themes.filter((t) => lower.includes(t.toLowerCase())).length
-        return { song, score: hits * 10 - idx * 0.01 }
-      })
+      .map((song, idx) => ({ song, score: scoreSong(song, idx) }))
       .sort((a, b) => b.score - a.score)
       .slice(0, perCat)
       .map((entry) => entry.song)
@@ -2659,31 +2737,92 @@ function buildFallbackSermonRecommendations(text, count) {
     )
   ).slice(0, 5)
 
+  let contiPlan = null
+  if (mode === 'conti') {
+    const ranked = SERMON_FALLBACK_LIBRARY.map((song, idx) => ({
+      song,
+      score: scoreSong(song, idx),
+    })).sort((a, b) => b.score - a.score)
+
+    const usedTitles = new Set()
+    const pickOne = (pred) => {
+      const found = ranked.find(({ song }) => !usedTitles.has(song.title) && pred(song))
+      if (found) {
+        usedTitles.add(found.song.title)
+        return found.song
+      }
+      return null
+    }
+
+    const s1 = pickOne((s) => s.tempo === '빠름' && s.key === 'G') || pickOne((s) => s.tempo === '빠름')
+    const targetKey = s1?.key || 'G'
+    const s2 =
+      pickOne((s) => s.tempo === '빠름' && s.key === targetKey) ||
+      pickOne((s) => s.tempo !== '느림' && s.key === targetKey) ||
+      pickOne((s) => s.tempo !== '느림')
+    const s3 =
+      pickOne((s) => s.tempo === '보통' && (s.key === targetKey || s.key === 'D' || s.key === 'A')) ||
+      pickOne((s) => s.fitRole === '고백/결단')
+    const s4 =
+      pickOne((s) => s.tempo === '느림' && (s.key === targetKey || s.key === 'D' || s.key === 'G')) ||
+      pickOne((s) => s.tempo === '느림')
+
+    const contiSongs = [s1, s2, s3, s4].filter(Boolean).map((s, idx) => {
+      const roles = ['1. 오프닝 · 빠른 경배', '2. 찬양 · 선포', '3. 고백 · 나아감', '4. 말씀 전 · 깊은 기도']
+      return {
+        ...s,
+        order: idx + 1,
+        fitRole: roles[idx] || s.fitRole,
+        bpm: s.tempo === '빠름' ? 126 : s.tempo === '보통' ? 84 : 68,
+        transitionTip:
+          idx === 0
+            ? '밝고 힘 있는 템포로 회중의 마음을 엽니다.'
+            : `${s.key}키로 자연스럽게 연결하며 템포/호흡을 이어갑니다.`,
+      }
+    })
+
+    contiPlan = {
+      title:
+        matchedThemes.length > 0
+          ? `${matchedThemes.slice(0, 2).join(' · ')} 주제 맞춤 예배 콘티`
+          : '주제·분위기·키 맞춤 예배 콘티',
+      flowNote: '빠른 경배(2곡) → 중간 템포 고백 → 말씀 전 느린 묵상 순으로 이어지는 예배 흐름입니다.',
+      keyFlow: contiSongs.map((s) => s.key).join(' → '),
+      songs: contiSongs,
+    }
+  }
+
   return {
+    mode,
     summary:
       matchedThemes.length > 0
         ? `입력하신 내용의 핵심 키워드(${matchedThemes.join(', ')})와 가사가 맞닿는 찬송가·CCM·복음성가를 균형 있게 골랐습니다.`
-        : '입력하신 말씀과 설교 흐름에 폭넓게 어울리는 찬송가·CCM·복음성가를 균형 있게 추천했습니다.',
+        : mode === 'closing'
+          ? '설교 후 결단과 응답의 시간에 부르기 좋은 찬송가·CCM·복음성가를 균형 있게 추천했습니다.'
+          : '입력하신 말씀과 설교 흐름에 맞춰 빠른 찬양부터 깊은 고백까지 연결되는 콘티와 추천 곡을 구성했습니다.',
     keywords: matchedThemes.length > 0 ? matchedThemes : ['은혜', '믿음', '동행', '감사'],
+    contiPlan,
     songs: picked.slice(0, count),
     source: 'fallback',
     notice: 'AI API 연결 전(또는 일시 혼잡)으로 기본 주제별 추천 목록을 표시했습니다.',
   }
 }
 
-async function recommendWorshipSongsFromText({ text, count = 9 }) {
+async function recommendWorshipSongsFromText({ text, mode = 'conti', count = 9 }) {
   const apiKey = resolveGeminiApiKey()
   if (!apiKey) {
-    return buildFallbackSermonRecommendations(text, count)
+    return buildFallbackSermonRecommendations(text, count, mode)
   }
 
   const perCat = Math.round(count / 3)
-  const prompt = `당신은 한국 교회에서 20년 이상 사역한 노련한 찬양인도자이자 예배 디렉터입니다.
-아래 [성경구절 / 설교 본문 / 설교문]의 핵심 신학 메시지, 감정선, 키워드를 깊이 읽고, 내용과 가사가 잘 어울리는 한국 교회 찬양을 정확히 ${count}곡 추천하세요.
+  const prompt =
+    mode === 'closing'
+      ? `당신은 한국 교회에서 20년 이상 사역한 노련한 찬양인도자이자 예배 디렉터입니다.
+아래 [성경구절 / 설교 본문 / 설교문]의 핵심 메시지와 감정선을 깊이 읽고, **설교 마지막 결단·응답·헌신·파송 시간**에 부르기 가장 좋은 찬양을 정확히 ${count}곡 추천하세요.
 
 [필수 구성]
 - 찬송가 ${perCat}곡 (반드시 실제 새찬송가 장수를 source에 표기, 예: "새찬송가 305장")
-- CCM ${perCat}곡 (마커스워십, 어노인팅, 예수전도단, 제이어스 등 한국 교회에서 널리 불리는 실제 곡)
+- CCM ${perCat}곡 (마커스워십, 어노인팅, 예수전도단, 제이어스, 위러브 등 실제 곡)
 - 복음성가 ${perCat}곡 (세대가 함께 부를 수 있는 친숙한 한국 복음성가)
 
 [규칙]
@@ -2691,7 +2830,7 @@ async function recommendWorshipSongsFromText({ text, count = 9 }) {
 - 저작권 보호를 위해 가사를 길게 인용하지 말고, lyricMatch에는 어떤 가사 주제/메시지가 본문과 연결되는지 짧은 한 문장으로만 작성하세요.
 - 출력은 설명이나 마크다운 코드블록 없이 아래 JSON 스키마만 반환하세요:
 {
-  "summary": "본문/설교의 핵심 메시지를 1~2문장으로 요약",
+  "summary": "본문/설교의 핵심 결단 메시지를 1~2문장으로 요약",
   "keywords": ["핵심키워드1", "핵심키워드2", "핵심키워드3", "핵심키워드4"],
   "songs": [
     {
@@ -2700,9 +2839,58 @@ async function recommendWorshipSongsFromText({ text, count = 9 }) {
       "source": "새찬송가 000장 또는 찬양팀/사역자명",
       "key": "G",
       "tempo": "느림 | 보통 | 빠름",
-      "fitRole": "경배/열기 | 말씀 전 | 고백/결단 | 응답/마무리",
+      "fitRole": "고백/결단 | 응답/마무리 | 파송/헌신",
+      "lyricMatch": "가사 내용과 설교 결론의 연결 포인트(짧은 한 문장)",
+      "reason": "설교 마지막 결단찬양으로 추천하는 이유(한 문장)"
+    }
+  ]
+}
+
+[성경구절 / 설교 본문 / 설교문]
+${text}`
+      : `당신은 한국 교회에서 20년 이상 사역한 노련한 찬양인도자이자 예배 디렉터입니다.
+아래 [성경구절 / 설교 본문 / 설교문]의 주제·분위기·메시지에 맞춰:
+1) 실제 예배에서 바로 쓸 수 있는 **4곡짜리 흐름 있는 예배 콘티(contiPlan)**를 구성하고 (반드시 앞 1~2곡은 **빠른 템포("빠름")**의 활기찬 찬양으로 시작해, 중간 → 느린 묵상으로 자연스럽게 이어지며 Key 진행도 매끄럽게 연결되어야 합니다),
+2) 그 콘티와 본문에 함께 어울리는 **추가 추천 곡 목록(songs) ${count}곡**을 찬송가 ${perCat}곡 · CCM ${perCat}곡 · 복음성가 ${perCat}곡 비율로 골고루 추천하세요.
+
+[규칙]
+- 반드시 실존하고 한국 교회에서 널리 불리는 곡만 추천하고, 가상의 곡명이나 틀린 장수는 절대 만들지 마세요.
+- contiPlan.songs는 정확히 4곡이며, 1번·2번 곡 중 최소 1~2곡은 반드시 tempo가 "빠름"인 곡을 넣으세요.
+- Key 연결은 실제 연주하기 좋은 진행(동일 키 유지 또는 4도/5도/관계조 전환, 예: G → G → D → G)으로 구성하세요.
+- 출력은 설명이나 마크다운 코드블록 없이 아래 JSON 스키마만 반환하세요:
+{
+  "summary": "본문/설교의 핵심 주제와 예배 분위기 요약(1~2문장)",
+  "keywords": ["핵심키워드1", "핵심키워드2", "핵심키워드3", "핵심키워드4"],
+  "contiPlan": {
+    "title": "추천 콘티 제목 (예: 선하신 목자를 신뢰하는 예배 콘티)",
+    "flowNote": "빠른 찬양에서 깊은 고백으로 이어지는 전체 흐름 설명(1문장)",
+    "keyFlow": "G → G → D → G",
+    "songs": [
+      {
+        "order": 1,
+        "title": "곡 제목",
+        "category": "찬송가 | CCM | 복음성가",
+        "source": "찬양팀명 또는 새찬송가 000장",
+        "key": "G",
+        "tempo": "빠름 | 보통 | 느림",
+        "bpm": 126,
+        "fitRole": "1. 오프닝 · 빠른 경배",
+        "transitionTip": "다음 곡과의 키/분위기 연결 팁",
+        "lyricMatch": "가사 내용과 본문의 연결 포인트",
+        "reason": "이 순서에 배치한 이유"
+      }
+    ]
+  },
+  "songs": [
+    {
+      "title": "곡 제목",
+      "category": "찬송가 | CCM | 복음성가",
+      "source": "새찬송가 000장 또는 찬양팀/사역자명",
+      "key": "G",
+      "tempo": "빠름 | 보통 | 느림",
+      "fitRole": "경배/열기 | 찬양/선포 | 고백/결단 | 응답/마무리",
       "lyricMatch": "가사 내용과 본문의 연결 포인트(짧은 한 문장)",
-      "reason": "이 설교/구절에 추천하는 이유(한 문장)"
+      "reason": "콘티/본문에 어울리는 이유(한 문장)"
     }
   ]
 }
@@ -2717,13 +2905,27 @@ ${text}`
     'gemini-2.0-flash-lite',
   ]
 
+  const validCats = new Set(['찬송가', 'CCM', '복음성가'])
+  const normalizeSong = (s) => ({
+    title: String(s?.title || '').trim(),
+    category: validCats.has(String(s?.category || '').trim()) ? String(s.category).trim() : 'CCM',
+    source: String(s?.source || '').trim() || '찬양곡',
+    key: normalizeKeyName(s?.key || 'G') || 'G',
+    tempo: String(s?.tempo || '보통').trim(),
+    bpm: Number(s?.bpm) || (s?.tempo === '빠름' ? 126 : s?.tempo === '느림' ? 68 : 84),
+    fitRole: String(s?.fitRole || '고백/결단').trim(),
+    transitionTip: String(s?.transitionTip || '').trim(),
+    lyricMatch: String(s?.lyricMatch || '').trim(),
+    reason: String(s?.reason || '').trim(),
+  })
+
   for (const model of models) {
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 16000)
+    const timer = setTimeout(() => controller.abort(), 18000)
     try {
       const generationConfig = {
         temperature: 0.45,
-        maxOutputTokens: 2048,
+        maxOutputTokens: 2800,
         responseMimeType: 'application/json',
       }
       if (/^gemini-2\.5/i.test(model)) {
@@ -2750,31 +2952,33 @@ ${text}`
         .trim()
       if (!rawText) continue
       const parsed = JSON.parse(rawText)
-      const validCats = new Set(['찬송가', 'CCM', '복음성가'])
       const songs = Array.isArray(parsed?.songs)
-        ? parsed.songs
-            .map((s) => ({
-              title: String(s?.title || '').trim(),
-              category: validCats.has(String(s?.category || '').trim())
-                ? String(s.category).trim()
-                : 'CCM',
-              source: String(s?.source || '').trim() || '찬양곡',
-              key: normalizeKeyName(s?.key || 'G') || 'G',
-              tempo: String(s?.tempo || '보통').trim(),
-              fitRole: String(s?.fitRole || '고백/결단').trim(),
-              lyricMatch: String(s?.lyricMatch || '').trim(),
-              reason: String(s?.reason || '').trim(),
-            }))
-            .filter((s) => s.title)
-            .slice(0, count)
+        ? parsed.songs.map(normalizeSong).filter((s) => s.title).slice(0, count)
         : []
 
-      if (songs.length >= 3) {
+      let contiPlan = null
+      if (mode === 'conti' && Array.isArray(parsed?.contiPlan?.songs) && parsed.contiPlan.songs.length > 0) {
+        const cSongs = parsed.contiPlan.songs
+          .map((s, idx) => ({ ...normalizeSong(s), order: Number(s?.order) || idx + 1 }))
+          .filter((s) => s.title)
+        if (cSongs.length > 0) {
+          contiPlan = {
+            title: String(parsed.contiPlan.title || '말씀 맞춤 예배 콘티').trim(),
+            flowNote: String(parsed.contiPlan.flowNote || '').trim(),
+            keyFlow: String(parsed.contiPlan.keyFlow || cSongs.map((s) => s.key).join(' → ')).trim(),
+            songs: cSongs,
+          }
+        }
+      }
+
+      if (songs.length >= 3 || contiPlan) {
         return {
+          mode,
           summary: String(parsed?.summary || '').trim() || '본문과 설교 흐름에 맞춘 추천 찬양 목록입니다.',
           keywords: Array.isArray(parsed?.keywords)
             ? parsed.keywords.map((k) => String(k || '').trim()).filter(Boolean).slice(0, 6)
             : [],
+          contiPlan,
           songs,
           source: 'gemini',
           model,
@@ -2787,7 +2991,7 @@ ${text}`
     }
   }
 
-  return buildFallbackSermonRecommendations(text, count)
+  return buildFallbackSermonRecommendations(text, count, mode)
 }
 
 
