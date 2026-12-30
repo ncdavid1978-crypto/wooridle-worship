@@ -63,7 +63,7 @@ const MAIN_MODES = [
 ]
 
 const COUNT_OPTIONS = [6, 9, 12]
-const CATEGORY_TABS = ['전체', '찬송가', 'CCM', '복음성가']
+const CATEGORY_TABS = ['전체', '찬송가', 'CCM', '복음성가', '최신곡']
 
 function buildSongPayloadFromRec(rec) {
   const bpm = Number(rec.bpm) || (rec.tempo === '느림' ? 68 : rec.tempo === '빠름' ? 124 : 84)
@@ -107,15 +107,17 @@ export default function SermonRecommendModal({
   const songs = useMemo(() => (Array.isArray(currentResult?.songs) ? currentResult.songs : []), [currentResult])
 
   const categoryCounts = useMemo(() => {
-    const counts = { 전체: songs.length, 찬송가: 0, CCM: 0, 복음성가: 0 }
+    const counts = { 전체: songs.length, 찬송가: 0, CCM: 0, 복음성가: 0, 최신곡: 0 }
     songs.forEach((s) => {
       if (counts[s.category] !== undefined) counts[s.category] += 1
+      if (s.isRecent) counts['최신곡'] += 1
     })
     return counts
   }, [songs])
 
   const visibleSongs = useMemo(() => {
     if (activeCategory === '전체') return songs
+    if (activeCategory === '최신곡') return songs.filter((s) => s.isRecent)
     return songs.filter((s) => s.category === activeCategory)
   }, [songs, activeCategory])
 
@@ -457,7 +459,7 @@ export default function SermonRecommendModal({
                   <div className="sermon-rec-summary-box">
                     <div className="sermon-rec-summary-head">
                       <strong>
-                        {activeMode === 'conti' ? '예배 주제 · 분위기 요약' : '설교 결론 · 결단 메시지'}
+                        {activeMode === 'conti' ? '말씀 묵상 · 예배 흐름' : '말씀 묵상 · 설교 결단 메시지'}
                       </strong>
                       <button
                         type="button"
@@ -467,6 +469,7 @@ export default function SermonRecommendModal({
                             activeMode === 'conti'
                               ? `[말씀 맞춤 예배 콘티 & 추천 곡]`
                               : `[설교 후 결단찬양 추천]`,
+                            currentResult?.meditation ? `말씀 묵상: ${currentResult.meditation}` : '',
                             currentResult?.summary ? `핵심 메시지: ${currentResult.summary}` : '',
                             ...(currentResult?.contiPlan?.songs
                               ? [
@@ -474,7 +477,7 @@ export default function SermonRecommendModal({
                                   `▶ 추천 예배 콘티: ${currentResult.contiPlan.title} (${currentResult.contiPlan.keyFlow})`,
                                   ...currentResult.contiPlan.songs.map(
                                     (s, idx) =>
-                                      `${idx + 1}. ${s.title} (${s.key} · ${s.tempo} · ${s.fitRole}) — ${s.reason}`
+                                      `${idx + 1}. ${s.title}${s.isRecent ? ' [최신곡]' : ''} (${s.key} · ${s.tempo} · ${s.fitRole}) — ${s.reason}`
                                   ),
                                 ]
                               : []),
@@ -482,7 +485,7 @@ export default function SermonRecommendModal({
                             '▶ 어울리는 추천 곡 목록',
                             ...songs.map(
                               (s, i) =>
-                                `${i + 1}. [${s.category}] ${s.title} (${s.source || s.category}, Key: ${s.key}) — ${s.reason}`
+                                `${i + 1}. [${s.category}${s.isRecent ? '·최신곡' : ''}] ${s.title} (${s.source || s.category}, Key: ${s.key}) — ${s.reason}`
                             ),
                           ].filter((l) => l !== '')
                           handleCopyText(`result-${activeMode}`, lines)
@@ -492,7 +495,10 @@ export default function SermonRecommendModal({
                         <span>{copiedKey === `result-${activeMode}` ? '복사됨!' : '전체 복사'}</span>
                       </button>
                     </div>
-                    <p>{currentResult.summary}</p>
+                    {currentResult.meditation && (
+                      <p className="sermon-rec-meditation">{currentResult.meditation}</p>
+                    )}
+                    <p className="sermon-rec-summary-sub">{currentResult.summary}</p>
                     {Array.isArray(currentResult.keywords) && currentResult.keywords.length > 0 && (
                       <div className="sermon-rec-keywords">
                         {currentResult.keywords.map((kw) => (
@@ -510,7 +516,7 @@ export default function SermonRecommendModal({
                     <div className="sermon-conti-plan-card">
                       <div className="sermon-conti-plan-head">
                         <div>
-                          <span className="sermon-conti-plan-eyebrow">WORSHIP CONTI FLOW · 빠른 곡 포함</span>
+                          <span className="sermon-conti-plan-eyebrow">WORSHIP CONTI FLOW · 빠른 곡 &amp; 최신곡 포함</span>
                           <h3>{currentResult.contiPlan.title}</h3>
                           {currentResult.contiPlan.flowNote && (
                             <p className="sermon-conti-plan-note">{currentResult.contiPlan.flowNote}</p>
@@ -566,6 +572,7 @@ export default function SermonRecommendModal({
                                 <span className={`sermon-rec-cat-badge is-${getCatSlug(song.category)}`}>
                                   {song.category}
                                 </span>
+                                {song.isRecent && <span className="sermon-rec-recent-badge">최신곡</span>}
                                 <span className="sermon-rec-meta-pill">Key {song.key}</span>
                                 <span
                                   className={`sermon-rec-tempo-pill ${
@@ -656,6 +663,7 @@ export default function SermonRecommendModal({
                             <span className={`sermon-rec-cat-badge is-${getCatSlug(rec.category)}`}>
                               {rec.category}
                             </span>
+                            {rec.isRecent && <span className="sermon-rec-recent-badge">최신곡</span>}
                             <span className="sermon-rec-meta-pill">Key {rec.key || 'G'}</span>
                             {rec.tempo && (
                               <span
