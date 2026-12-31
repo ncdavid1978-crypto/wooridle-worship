@@ -1276,26 +1276,31 @@ async function discoverGeminiVisionModels(apiKey) {
       .map((m) => String(m.name || '').replace(/^models\//, ''))
       .filter((name) => {
         if (!name.startsWith('gemini-')) return false
-        if (/embedding|aqa|imagen|veo|tts|audio|robotics|computer-use|deep-research|nano|gemma|1\.0|1\.5/i.test(name)) {
+        if (/embedding|aqa|imagen|image|veo|tts|audio|robotics|computer-use|deep-research|nano|gemma|omni|transcribe|1\.0|1\.5/i.test(name)) {
           return false
         }
         return /flash|pro/i.test(name)
       })
 
-    const scoreModel = (name) => {
-      let score = 0
+    // 응답이 빠르고 안정적인 경량 모델 우선: flash-lite > flash > pro, 같은 계열은 최신 안정 버전 우선
+    const modelRank = (name) => {
+      const tier = name.includes('flash-lite') ? 0 : name.includes('flash') ? 1 : 2
       const verMatch = name.match(/^gemini-(\d+(?:\.\d+)?)/)
-      if (verMatch) score += parseFloat(verMatch[1]) * 100
-      if (name.includes('flash') && !name.includes('flash-lite')) score += 55
-      else if (name.includes('flash-lite')) score += 45
-      else if (name.includes('pro')) score += 20
-      if (name.endsWith('-latest')) score += 10
-      if (/preview|exp/i.test(name)) score -= 8
-      return score
+      const version = verMatch ? parseFloat(verMatch[1]) : 0
+      const previewPenalty = /preview|exp/i.test(name) ? 1 : 0
+      const latestAlias = name.endsWith('-latest') ? 1 : 0
+      return [tier, previewPenalty, latestAlias, -version]
     }
 
-    candidates.sort((a, b) => scoreModel(b) - scoreModel(a))
-    const top = candidates.slice(0, 3)
+    candidates.sort((a, b) => {
+      const ra = modelRank(a)
+      const rb = modelRank(b)
+      for (let i = 0; i < ra.length; i += 1) {
+        if (ra[i] !== rb[i]) return ra[i] - rb[i]
+      }
+      return a.localeCompare(b)
+    })
+    const top = candidates.slice(0, 6)
     if (top.length > 0) {
       DISCOVERED_MODELS_CACHE.models = top
       DISCOVERED_MODELS_CACHE.expiresAt = Date.now() + 30 * 60 * 1000
@@ -2734,11 +2739,13 @@ ${text}
   ]
 }`
 
+  // 2026-12 기준 gemini-2.5-*·2.0-flash는 신규 사용자에게 404(no longer available to new users).
+  // models.list 자동 탐색이 실패했을 때만 쓰는 정적 폴백 목록(경량 flash-lite 우선).
   const presetModels = [
-    'gemini-2.5-pro',
-    'gemini-2.5-flash',
-    'gemini-2.5-flash-lite',
-    'gemini-2.0-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemini-flash-lite-latest',
+    'gemini-3.5-flash',
   ]
 
   const validCats = new Set(['찬송가', 'CCM', '복음성가'])
@@ -2777,20 +2784,23 @@ ${text}
     return normalized
   }
 
-  const overallDeadline = Date.now() + 48000
+  const overallDeadline = Date.now() + 55000
   const attempts = []
 
   const callModel = async (model, withThinking, timeoutMs) => {
     const isPro = /pro/i.test(model)
+    const isGemini3 = /^gemini-3/i.test(model)
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
       const generationConfig = {
         temperature: 0.5,
-        maxOutputTokens: isPro ? 4800 : 3800,
+        maxOutputTokens: isPro ? 6000 : 5000,
         responseMimeType: 'application/json',
       }
-      if (withThinking && /^gemini-2\.5/i.test(model)) {
+      if (withThinking && isGemini3) {
+        generationConfig.thinkingConfig = { thinkingLevel: /flash-lite/.test(model) ? 'minimal' : 'low' }
+      } else if (withThinking && /^gemini-2\.5/i.test(model)) {
         generationConfig.thinkingConfig = {
           thinkingBudget: isPro ? 2048 : model === 'gemini-2.5-flash' ? 1024 : 0,
         }
@@ -2817,13 +2827,14 @@ ${text}
       const remaining = overallDeadline - Date.now()
       if (remaining < 2500) break
       const isPro = /pro/i.test(model)
-      const timeoutMs = Math.min(isPro ? 18000 : 12000, remaining - 500)
+      const timeoutMs = Math.min(isPro ? 25000 : 22000, remaining - 500)
       try {
-        let { response, data } = await callModel(model, true, timeoutMs)
-        if (!response.ok && response.status === 400 && /thinking/i.test(String(data?.error?.message || ''))) {
+        const withThinking = true
+        let { response, data } = await callModel(model, withThinking, timeoutMs)
+        if (!response.ok && response.status === 400 && withThinking === true) {
           const retryRemain = overallDeadline - Date.now()
           if (retryRemain >= 2500) {
-            ;({ response, data } = await callModel(model, false, Math.min(11000, retryRemain - 500)))
+            ;({ response, data } = await callModel(model, false, Math.min(timeoutMs, retryRemain - 500)))
           }
         }
         if (!response.ok) {
@@ -2914,22 +2925,20 @@ ${text}
     return null
   }
 
-  const presetResult = await tryModelsList(presetModels)
-  if (presetResult) return presetResult
-
-  // Fallback discovery via models.list if preset models all failed and time remains
-  if (overallDeadline - Date.now() > 4000) {
-    try {
-      const discovered = await discoverGeminiVisionModels(apiKey)
-      const extraModels = (discovered || []).filter((m) => !presetModels.includes(m))
-      if (extraModels.length > 0) {
-        const discoveredResult = await tryModelsList(extraModels)
-        if (discoveredResult) return discoveredResult
-      }
-    } catch {
-      // ignore discovery error
-    }
+  // 1) models.list 자동 탐색으로 지금 이 API 키에서 실제 사용 가능한 경량 모델을 먼저 확보(30분 캐시)
+  let discoveredModels = []
+  try {
+    discoveredModels = (await discoverGeminiVisionModels(apiKey)) || []
+  } catch {
+    discoveredModels = []
   }
+  // 2) 탐색 결과 우선 + 정적 프리셋 보충(중복 제거)
+  const attemptModels = [...discoveredModels]
+  for (const m of presetModels) {
+    if (!attemptModels.includes(m)) attemptModels.push(m)
+  }
+  const modelResult = await tryModelsList(attemptModels)
+  if (modelResult) return modelResult
 
   const lastAttempt = attempts[attempts.length - 1]
   return buildFallbackSermonRecommendations(text, count, mode, {
