@@ -16857,6 +16857,125 @@ html:-webkit-full-screen #root {
 }
 
 /* ==========================================================================
+   Portrait Fullscreen (focusMode): Web/uploaded image sheets fill screen width
+   ========================================================================== */
+.a4-image-header-right {
+  flex-shrink: 0;
+}
+
+.a4-pill-key,
+.a4-pill-bpm {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (orientation: portrait) {
+  .viewer-shell.is-sheet-view.focus-mode .stage-scroll-area:has(.a4-image-sheet .a4-smart-img-wrap) {
+    padding: max(12px, env(safe-area-inset-top, 0px)) 0 max(12px, env(safe-area-inset-bottom, 0px));
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .sheets-viewport:has(.a4-image-sheet .a4-smart-img-wrap) {
+    width: calc(100% * var(--sheet-zoom, 1));
+    max-width: none;
+    margin: 0 auto;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) {
+    width: 100%;
+    height: auto;
+    aspect-ratio: auto;
+    overflow: hidden;
+    border-radius: 0;
+    box-shadow: none;
+    background: #ffffff;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-sheet-surface.a4-image-sheet {
+    position: static;
+    inset: auto;
+    width: 100%;
+    height: auto;
+    padding: 8px 8px 10px;
+    gap: 6px;
+    box-sizing: border-box;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header {
+    align-items: center;
+    gap: 6px;
+    padding-bottom: 5px;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 8px;
+    align-items: flex-start;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header-left > div {
+    min-width: 0;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-order {
+    flex-shrink: 0;
+    font-size: 12px;
+    padding: 3px 6px;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header-left h2 {
+    font-size: 16px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header-left p {
+    font-size: 10px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header-right {
+    flex: 0 0 auto;
+    gap: 4px;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-frame {
+    flex: none;
+    min-height: 0;
+    height: auto;
+    overflow: visible;
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-smart-img-wrap {
+    display: block;
+    width: 100% !important;
+    height: auto !important;
+    max-width: 100%;
+    max-height: none;
+    margin: 0 auto;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-smart-img-wrap .a4-sheet-img {
+    width: 100% !important;
+    height: auto !important;
+    max-height: none;
+    object-fit: contain;
+  }
+
+  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-footer-note {
+    padding: 5px 8px;
+    font-size: 11px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* ==========================================================================
    AI Sermon & Bible Passage Worship Song Recommender Modal
    ========================================================================== */
 .sermon-rec-modal {
