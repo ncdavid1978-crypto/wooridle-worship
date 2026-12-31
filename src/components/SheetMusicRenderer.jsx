@@ -443,17 +443,24 @@ function RemasteredSheetImage({
         ? rendered.fallbackFilter
         : getFallbackCssFilter({ mode, strength })
 
+  // In fullscreen focusMode the sheet card itself is sized to the viewport, so fit the image
+  // almost edge-to-edge inside its frame (tiny inner margin) instead of A4 card padding.
+  const focusFit =
+    typeof frameRef.current?.closest === 'function' &&
+    Boolean(frameRef.current.closest('.viewer-shell.is-sheet-view.focus-mode'))
+
   // Compute exact fitted image rect inside frame so overlay % coordinates stay 1:1 pixel-exact
   let fittedStyle = undefined
   let fittedHeightPx = 0
   if (frameSize.w > 0 && frameSize.h > 0 && naturalSize.w > 0 && naturalSize.h > 0) {
-    const padX = Math.min(20, frameSize.w * 0.03)
-    const padY = Math.min(16, frameSize.h * 0.02)
+    const padX = focusFit ? 0 : Math.min(20, frameSize.w * 0.03)
+    const padY = focusFit ? 0 : Math.min(16, frameSize.h * 0.02)
     const availW = Math.max(10, frameSize.w - padX * 2)
     const availH = Math.max(10, frameSize.h - padY * 2)
     const scale = Math.min(availW / naturalSize.w, availH / naturalSize.h)
-    const boxW = Math.round(naturalSize.w * scale)
-    const boxH = Math.round(naturalSize.h * scale)
+    const round = focusFit ? Math.floor : Math.round
+    const boxW = round(naturalSize.w * scale)
+    const boxH = round(naturalSize.h * scale)
     fittedHeightPx = boxH
     fittedStyle = { width: `${boxW}px`, height: `${boxH}px` }
   }

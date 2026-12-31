@@ -16857,7 +16857,8 @@ html:-webkit-full-screen #root {
 }
 
 /* ==========================================================================
-   Portrait Fullscreen (focusMode): Web/uploaded image sheets fill screen width
+   Fullscreen focusMode: the whole image-sheet card fits inside any viewport
+   (phone/tablet/desktop, portrait & landscape) with zero scroll at zoom 1
    ========================================================================== */
 .a4-image-header-right {
   flex-shrink: 0;
@@ -16869,109 +16870,161 @@ html:-webkit-full-screen #root {
   flex-shrink: 0;
 }
 
-@media (orientation: portrait) {
+.viewer-shell.is-sheet-view.focus-mode .stage-scroll-area:has(.a4-image-sheet .a4-smart-img-wrap) {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: max(4px, env(safe-area-inset-top, 0px)) max(4px, env(safe-area-inset-right, 0px)) max(4px, env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px));
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: auto;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread):has(.a4-image-sheet .a4-smart-img-wrap) {
+  flex: 0 0 auto;
+  width: calc(100% * var(--sheet-zoom, 1));
+  height: calc(100% * var(--sheet-zoom, 1));
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  gap: 0;
+  transition: none;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-pair:not(.spread-grid):has(.a4-image-sheet .a4-smart-img-wrap) {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  gap: 0;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) {
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 6px;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-sheet-surface.a4-image-sheet:has(.a4-smart-img-wrap) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 5px 4px 5px;
+  gap: 4px;
+  box-sizing: border-box;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-header {
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 5px;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-header-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 8px;
+  align-items: center;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-header-left > div {
+  min-width: 0;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-order {
+  flex-shrink: 0;
+  font-size: 12px;
+  padding: 3px 6px;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-header-left h2 {
+  font-size: 16px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-header-left p {
+  font-size: 10px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-header-right {
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-songform-strip {
+  flex: 0 0 auto;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-frame {
+  flex: 1 1 0;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-smart-img-wrap {
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0 auto;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-smart-img-wrap .a4-sheet-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-footer-note {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+@media (max-height: 480px) {
   .viewer-shell.is-sheet-view.focus-mode .stage-scroll-area:has(.a4-image-sheet .a4-smart-img-wrap) {
-    padding: max(12px, env(safe-area-inset-top, 0px)) 0 max(12px, env(safe-area-inset-bottom, 0px));
-    align-items: flex-start;
-    justify-content: flex-start;
+    padding: max(3px, env(safe-area-inset-top, 0px)) max(4px, env(safe-area-inset-right, 0px)) max(3px, env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px));
   }
 
-  .viewer-shell.is-sheet-view.focus-mode .sheets-viewport:has(.a4-image-sheet .a4-smart-img-wrap) {
-    width: calc(100% * var(--sheet-zoom, 1));
-    max-width: none;
-    margin: 0 auto;
+  .viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-sheet-surface.a4-image-sheet:has(.a4-smart-img-wrap) {
+    padding: 3px 4px 4px;
+    gap: 3px;
   }
 
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) {
-    width: 100%;
-    height: auto;
-    aspect-ratio: auto;
-    overflow: hidden;
-    border-radius: 0;
-    box-shadow: none;
-    background: #ffffff;
+  .viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-header {
+    padding-bottom: 3px;
   }
 
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-sheet-surface.a4-image-sheet {
-    position: static;
-    inset: auto;
-    width: 100%;
-    height: auto;
-    padding: 8px 8px 10px;
-    gap: 6px;
-    box-sizing: border-box;
+  .viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-header-left h2 {
+    font-size: 14px;
   }
 
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header {
-    align-items: center;
-    gap: 6px;
-    padding-bottom: 5px;
-  }
-
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header-left {
-    flex: 1 1 auto;
-    min-width: 0;
-    gap: 8px;
-    align-items: flex-start;
-  }
-
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header-left > div {
-    min-width: 0;
-  }
-
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-order {
-    flex-shrink: 0;
-    font-size: 12px;
-    padding: 3px 6px;
-  }
-
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header-left h2 {
-    font-size: 16px;
-    line-height: 1.25;
-    overflow-wrap: anywhere;
-  }
-
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header-left p {
+  .viewer-shell.is-sheet-view.focus-mode .sheets-viewport:not(.is-spread) .a4-image-footer-note {
+    padding: 3px 8px;
     font-size: 10px;
     line-height: 1.3;
-    overflow-wrap: anywhere;
-  }
-
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-header-right {
-    flex: 0 0 auto;
-    gap: 4px;
-  }
-
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-frame {
-    flex: none;
-    min-height: 0;
-    height: auto;
-    overflow: visible;
-    align-items: flex-start;
-    justify-content: flex-start;
-  }
-
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-smart-img-wrap {
-    display: block;
-    width: 100% !important;
-    height: auto !important;
-    max-width: 100%;
-    max-height: none;
-    margin: 0 auto;
-  }
-
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-smart-img-wrap .a4-sheet-img {
-    width: 100% !important;
-    height: auto !important;
-    max-height: none;
-    object-fit: contain;
-  }
-
-  .viewer-shell.is-sheet-view.focus-mode .a4-paper-frame:has(.a4-image-sheet .a4-smart-img-wrap) .a4-image-footer-note {
-    padding: 5px 8px;
-    font-size: 11px;
-    line-height: 1.4;
-    overflow-wrap: anywhere;
   }
 }
 
