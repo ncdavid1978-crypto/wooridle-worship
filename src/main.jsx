@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import ProjectorOutputPage from './components/ProjectorOutputPage.jsx'
+import { initPaddleForTransactionLink } from './utils/entitlement.js'
 
 const urlParams =
   typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
@@ -22,6 +23,9 @@ if (typeof window !== 'undefined' && !isProjectorMode) {
       navigator.serviceWorker.register('/sw.js').catch(() => {})
     })
   }
+
+  // Paddle 결제 링크(?_ptxn=txn_...)로 들어오면 앱 로드 시 Paddle.js를 초기화해 결제창을 자동으로 연다.
+  initPaddleForTransactionLink()
 }
 
 createRoot(document.getElementById('root')).render(

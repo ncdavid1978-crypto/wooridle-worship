@@ -34,6 +34,49 @@ export const CHECKOUT_URL_KR = (import.meta.env?.VITE_CHECKOUT_URL_KR || '').tri
 export const CHECKOUT_URL_GLOBAL = (import.meta.env?.VITE_CHECKOUT_URL_GLOBAL || '').trim()
 
 let paddleInitPromise = null
+let paddleInitialized = false
+const paddleCompletedHandlers = new Set()
+
+function ensurePaddleInitialized() {
+  if (paddleInitialized || typeof window === 'undefined' || !window.Paddle?.Checkout) return
+  window.Paddle.Initialize({
+    token: PADDLE_CLIENT_TOKEN,
+    eventCallback(evt) {
+      if (evt?.name === 'checkout.completed') {
+        paddleCompletedHandlers.forEach((fn) => {
+          try {
+            fn(evt)
+          } catch {
+            // ignore listener errors
+          }
+        })
+      }
+    },
+  })
+  paddleInitialized = true
+}
+
+// Paddle Billing Default payment link(`https://worshipbook.app?_ptxn=txn_...`)로 들어온 경우
+// 앱 로드 시 Paddle.js를 1회 초기화해야 Paddle이 URL의 `_ptxn`을 감지해 결제창을 자동으로 연다.
+// `_ptxn`이 없으면 Paddle.js 스크립트를 전혀 불러오지 않는다.
+export async function initPaddleForTransactionLink() {
+  if (typeof window === 'undefined' || !PADDLE_CLIENT_TOKEN) return false
+  let txn = ''
+  try {
+    txn = new URLSearchParams(window.location.search).get('_ptxn') || ''
+  } catch {
+    return false
+  }
+  if (!txn) return false
+  const Paddle = await loadPaddleSdk()
+  if (!Paddle?.Checkout) return false
+  try {
+    ensurePaddleInitialized()
+    return true
+  } catch {
+    return false
+  }
+}
 
 function loadPaddleSdk() {
   if (typeof window === 'undefined') return Promise.resolve(null)
@@ -68,15 +111,9 @@ export async function openPaddleCheckout({ region = 'kr', user, onCompleted }) {
   if (!Paddle?.Checkout) return { ok: false, reason: 'sdk_failed' }
 
   const priceId = region === 'global' ? PADDLE_PRICE_ID_GLOBAL : PADDLE_PRICE_ID_KR
+  if (typeof onCompleted === 'function') paddleCompletedHandlers.add(onCompleted)
   try {
-    Paddle.Initialize({
-      token: PADDLE_CLIENT_TOKEN,
-      eventCallback(evt) {
-        if (evt?.name === 'checkout.completed') {
-          onCompleted?.(evt)
-        }
-      },
-    })
+    ensurePaddleInitialized()
     Paddle.Checkout.open({
       items: [{ priceId, quantity: 1 }],
       customer: user?.email ? { email: user.email } : undefined,
