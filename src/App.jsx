@@ -176,7 +176,7 @@ export default function App() {
 
   const [user, setUser] = useState(() => initialAuth.user)
   const [teams, setTeams] = useState(() => initialAuth.teams)
-  const [activeTeamId, setActiveTeamId] = useState(() => initialAuth.teams?.[0]?.id || '')
+  const [activeTeamId, setActiveTeamId] = useState('')
 
   // Strictly hide previous work when not logged in (only hydrate scoped local data for signed-in account)
   const [allContis, setContis] = useState(() =>
@@ -490,9 +490,10 @@ export default function App() {
       .then((data) => {
         if (reqVer !== authVersionRef.current) return
         if (data?.user) {
+          const nextTeams = data.teams || []
           setUser(data.user)
-          setTeams(data.teams || [])
-          if (data.teams?.[0]?.id) setActiveTeamId((prev) => prev || data.teams[0].id)
+          setTeams(nextTeams)
+          setActiveTeamId((prev) => (prev && nextTeams.some((t) => t.id === prev) ? prev : ''))
         } else {
           setUser(null)
           setTeams([])
@@ -507,10 +508,14 @@ export default function App() {
     const unsubscribe = subscribeAuthState(
       (nextUser, nextTeams) => {
         authVersionRef.current += 1
+        const safeTeams = nextTeams || []
         setUser(nextUser)
-        setTeams(nextTeams || [])
-        if (nextTeams?.[0]?.id) setActiveTeamId((prev) => prev || nextTeams[0].id)
-        if (!nextUser) setActiveTeamId('')
+        setTeams(safeTeams)
+        if (!nextUser) {
+          setActiveTeamId('')
+        } else {
+          setActiveTeamId((prev) => (prev && safeTeams.some((t) => t.id === prev) ? prev : ''))
+        }
         setAuthReady(true)
       },
       () => {
@@ -528,7 +533,7 @@ export default function App() {
     const latestTeams = await refreshUserTeams(user.id)
     if (Array.isArray(latestTeams)) {
       setTeams(latestTeams)
-      if (latestTeams[0]?.id) setActiveTeamId((prev) => prev || latestTeams[0].id)
+      setActiveTeamId((prev) => (prev && latestTeams.some((t) => t.id === prev) ? prev : ''))
       return latestTeams
     }
     return []
@@ -539,7 +544,7 @@ export default function App() {
     if (!authReady || !user?.id) return
     return subscribeTeamUpdates(user.id, (latestTeams) => {
       setTeams(latestTeams)
-      if (latestTeams[0]?.id) setActiveTeamId((prev) => prev || latestTeams[0].id)
+      setActiveTeamId((prev) => (prev && latestTeams.some((t) => t.id === prev) ? prev : ''))
     })
   }, [authReady, user?.id])
 
@@ -631,7 +636,7 @@ export default function App() {
         const res = await saveContisToCloud(
           targetUserId,
           snapshotContis,
-          activeTeamIdRef.current || null,
+          null,
           { reprobeTeamColumn }
         )
         if (res?.rekeyedIds && Object.keys(res.rekeyedIds).length > 0) {
@@ -882,34 +887,6 @@ export default function App() {
     }
   }, [authReady, user?.id, flushContisToCloud])
 
-  // Backfill leader's teamId onto any owned contis missing teamId so approved team members see them right away
-  useEffect(() => {
-    if (!isSupabaseConfigured || !authReady || !cloudHydrated || !user?.id) return
-    if (!getCloudSyncDiagnostics().hasTeamIdColumn) return
-    const ownedTeam =
-      teams.find((t) => t.id === activeTeamId && t.ownerId === user.id) ||
-      teams.find((t) => t.ownerId === user.id)
-    if (!ownedTeam?.id) return
-
-    const needsBackfill = contisRef.current.some(
-      (c) => (!c.ownerId || c.ownerId === user.id) && c.teamId === undefined
-    )
-    if (!needsBackfill) return
-
-    const updated = contisRef.current.map((c) =>
-      (!c.ownerId || c.ownerId === user.id) && c.teamId === undefined
-        ? { ...c, ownerId: user.id, teamId: ownedTeam.id }
-        : c
-    )
-    const v = dirtyVersionRef.current + 1
-    dirtyVersionRef.current = v
-    hasUnsavedChangesRef.current = true
-    contisRef.current = updated
-    saveContisToLocal(updated, user.id)
-    setContis(updated)
-    flushContisToCloud(updated, user.id, v)
-  }, [authReady, cloudHydrated, user?.id, teams, activeTeamId, flushContisToCloud])
-
   // Live Conti Sync Subscription (Supabase Realtime + focus/visibility/online + 5s foreground poll + cross-tab storage)
   useEffect(() => {
     if (isSupabaseConfigured && !authReady) return
@@ -1023,9 +1000,7 @@ export default function App() {
     } else {
       clearCachedAuth()
     }
-    if (nextTeams?.length && !nextTeams.some((t) => t.id === activeTeamId)) {
-      setActiveTeamId(nextTeams[0].id)
-    } else if (!nextTeams?.length) {
+    if (!nextTeams?.length || !nextTeams.some((t) => t.id === activeTeamId)) {
       setActiveTeamId('')
     }
   }
@@ -1186,7 +1161,7 @@ export default function App() {
             return {
               ...updated,
               ownerId: updated.ownerId || user?.id || null,
-              teamId: updated.teamId !== undefined ? updated.teamId : activeTeamIdRef.current || null,
+              teamId: updated.teamId !== undefined ? updated.teamId : null,
               updatedAt: nowIso,
             }
           }),
@@ -1370,7 +1345,7 @@ export default function App() {
       const newConti = {
         id: `conti-${Date.now()}`,
         ownerId: user?.id || null,
-        teamId: activeTeamIdRef.current || null,
+        teamId: null,
         title: `${book.title} (예배 콘티)`,
         date: today,
         leader: user?.name || '찬양 인도자',
@@ -1391,7 +1366,7 @@ export default function App() {
       if (!Array.isArray(songsToArchive) || songsToArchive.length === 0) return
       setSavedLibrary((prev) => {
         const next = archiveSongsIntoLibrary(prev, songsToArchive, {
-          teamId: sourceConti?.teamId || activeTeamIdRef.current || null,
+          teamId: sourceConti?.teamId || null,
           lastUsedDate: sourceConti?.date || new Date().toISOString().slice(0, 10),
           sourceContiTitle: sourceConti?.title || '',
         })
@@ -1448,7 +1423,7 @@ export default function App() {
     const newConti = {
       id: `conti-${Date.now()}`,
       ownerId: user?.id || null,
-      teamId: activeTeamIdRef.current || null,
+      teamId: null,
       title: presetTitle,
       date: today,
       leader: user?.name || '찬양 인도자',
@@ -1473,7 +1448,7 @@ export default function App() {
       ...src,
       id: `conti-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       ownerId: user?.id || null,
-      teamId: activeTeamIdRef.current || src.teamId || null,
+      teamId: null,
       title: `${src.title || '예배 콘티'} (복사본)`,
       date: today,
       leader: user?.name || src.leader || '찬양 인도자',
@@ -1536,7 +1511,7 @@ export default function App() {
     const newConti = {
       id: `conti-${Date.now()}`,
       ownerId: user?.id || null,
-      teamId: activeTeamIdRef.current || null,
+      teamId: null,
       title: '새 예배 찬양 콘티',
       date: today,
       leader: user?.name || '찬양 인도자',
@@ -1595,7 +1570,7 @@ export default function App() {
       const newConti = {
         id: `conti-${Date.now()}`,
         ownerId: user?.id || null,
-        teamId: activeTeamIdRef.current || null,
+        teamId: null,
         title: newContiTitle || '새 예배 찬양 콘티',
         date: today,
         leader: user?.name || '찬양 인도자',
@@ -1792,7 +1767,7 @@ export default function App() {
       ...imported,
       id: newId,
       ownerId: user?.id || null,
-      teamId: activeTeamIdRef.current || null,
+      teamId: null,
       updatedAt: new Date().toISOString(),
     }
     commitLocalContis((prev) => [normalized, ...prev], { immediate: true })
@@ -2151,7 +2126,7 @@ export default function App() {
     )
   }
 
-  const activeTeam = teams.find((t) => t.id === activeTeamId) || teams[0] || null
+  const activeTeam = teams.find((t) => t.id === activeTeamId) || null
   const pendingRequests = user
     ? teams
         .filter((t) => t.ownerId === user.id)
@@ -2604,7 +2579,7 @@ export default function App() {
             title="인도자 로그인 및 찬양팀 멤버 권한 관리"
           >
             <Users size={14} />
-            <span>{user ? activeTeam?.name || user.name : '인도자 · 팀 관리'}</span>
+            <span>{user ? activeTeam?.name || '나만 보기' : '인도자 · 팀 관리'}</span>
             {pendingCount > 0 && <em className="pending-dot">{pendingCount}</em>}
           </button>
         </div>

@@ -1,8 +1,9 @@
-import React, { useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   CalendarCheck,
   Check,
   CheckCircle2,
+  Copy,
   Crown,
   Globe,
   KeyRound,
@@ -14,13 +15,61 @@ import {
 } from 'lucide-react'
 import {
   ANNUAL_PRICING,
+  TEAM_PASS_PRICING,
   buildCheckoutUrl,
+  fetchOwnedTeamCodes,
   openPaddleCheckout,
   PADDLE_CLIENT_TOKEN,
   redeemLicenseCode,
 } from '../utils/entitlement'
 
 const SUPPORT_EMAIL = 'ncdavid1978@gmail.com'
+
+function formatKoreanDate(iso) {
+  if (!iso) return ''
+  try {
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return ''
+    return new Intl.DateTimeFormat('ko-KR', {
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    }).format(d)
+  } catch {
+    return ''
+  }
+}
+
+async function copyTextSafe(text) {
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch {
+    return false
+  }
+}
+
+function extractPaddleEventDetail(evt) {
+  const code = evt?.code || evt?.data?.code || evt?.error?.code || ''
+  const detail = evt?.detail || evt?.data?.detail || evt?.error?.detail || evt?.message || ''
+  return [code, detail].filter(Boolean).join(': ')
+}
 
 export default function UpgradeModal({
   isOpen,
@@ -31,15 +80,47 @@ export default function UpgradeModal({
   onOpenLegal,
   onUnlocked,
 }) {
+  const [product, setProduct] = useState('annual') // 'annual' | 'team'
   const [region, setRegion] = useState('kr') // 'kr' | 'global'
   const [code, setCode] = useState('')
   const [redeeming, setRedeeming] = useState(false)
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [codeStatus, setCodeStatus] = useState({ type: '', message: '' })
+  const [teamCodes, setTeamCodes] = useState([])
+  const [loadingTeamCodes, setLoadingTeamCodes] = useState(false)
+  const [teamCheckoutDone, setTeamCheckoutDone] = useState(false)
+  const [copiedCode, setCopiedCode] = useState('')
+  const pollTimersRef = useRef([])
+
+  const loadTeamCodes = useCallback(async () => {
+    if (!user?.id) {
+      setTeamCodes([])
+      return
+    }
+    setLoadingTeamCodes(true)
+    const res = await fetchOwnedTeamCodes(user.id)
+    setLoadingTeamCodes(false)
+    if (res.ok) {
+      setTeamCodes(res.codes)
+    }
+  }, [user?.id])
+
+  useEffect(() => {
+    if (!isOpen) return
+    if (user?.id) {
+      loadTeamCodes()
+    } else {
+      setTeamCodes([])
+    }
+    return () => {
+      pollTimersRef.current.forEach((id) => clearTimeout(id))
+      pollTimersRef.current = []
+    }
+  }, [isOpen, user?.id, loadTeamCodes])
 
   if (!isOpen) return null
 
-  const checkoutUrl = buildCheckoutUrl(region, user)
+  const checkoutUrl = product === 'annual' ? buildCheckoutUrl(region, user) : ''
   const hasNativePaddle = Boolean(PADDLE_CLIENT_TOKEN)
   const canCheckoutDirect = hasNativePaddle || Boolean(checkoutUrl)
   const isLifetime = Boolean(entitlement?.isLifetime)
@@ -52,12 +133,37 @@ export default function UpgradeModal({
       onOpenAuth?.()
       return
     }
+    setCodeStatus({ type: '', message: '' })
     if (hasNativePaddle) {
       setCheckoutBusy(true)
+      const selectedProduct = product
       const res = await openPaddleCheckout({
         region,
         user,
+        product: selectedProduct,
+        onEvent: (evt) => {
+          if (evt?.name === 'checkout.error' || evt?.name === 'checkout.warning') {
+            const detail = extractPaddleEventDetail(evt)
+            setCodeStatus({
+              type: 'error',
+              message: `결제창을 열지 못했습니다.${detail ? ` (${detail})` : ''} 잠시 후 다시 시도하거나 ${SUPPORT_EMAIL}으로 문의해 주세요.`,
+            })
+          }
+        },
         onCompleted: () => {
+          if (selectedProduct === 'team') {
+            setTeamCheckoutDone(true)
+            setCodeStatus({
+              type: 'success',
+              message: "결제가 완료되었습니다! 잠시 후 아래 '내 팀 코드'에 팀 이용 코드가 표시됩니다.",
+            })
+            pollTimersRef.current.forEach((id) => clearTimeout(id))
+            pollTimersRef.current = [
+              setTimeout(() => loadTeamCodes(), 4000),
+              setTimeout(() => loadTeamCodes(), 12000),
+            ]
+            return
+          }
           setCodeStatus({
             type: 'success',
             message: '결제가 완료되었습니다! 잠시 후 1년 이용권이 자동 활성화됩니다.',
@@ -69,18 +175,21 @@ export default function UpgradeModal({
       })
       setCheckoutBusy(false)
       if (res.ok) return
+      const errDetail = [res.reason, res.error].filter(Boolean).join(': ')
+      setCodeStatus({
+        type: 'error',
+        message: `결제창을 열지 못했습니다.${errDetail ? ` (${errDetail})` : ''} 잠시 후 다시 시도하거나 ${SUPPORT_EMAIL}으로 문의해 주세요.`,
+      })
+      return
     }
     if (checkoutUrl) {
       window.open(checkoutUrl, '_blank', 'noopener,noreferrer')
       return
     }
-    const subject = encodeURIComponent(
-      `[워십북] 1년 이용권 구매 문의 (${region === 'global' ? `${ANNUAL_PRICING.usdLabel}/yr Global` : `${ANNUAL_PRICING.krwLabel}/년 국내`})`
-    )
-    const body = encodeURIComponent(
-      `안녕하세요. 워십북 1년 이용권(${region === 'global' ? ANNUAL_PRICING.usdLabel : ANNUAL_PRICING.krwLabel}) 구매를 희망합니다.\n\n가입 이메일: ${user.email || ''}\n이름/팀명: ${user.name || ''}`
-    )
-    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`
+    setCodeStatus({
+      type: 'error',
+      message: `결제창을 열지 못했습니다. (결제 토큰 미설정) 잠시 후 다시 시도하거나 ${SUPPORT_EMAIL}으로 문의해 주세요.`,
+    })
   }
 
   const handleRedeem = async (e) => {
@@ -95,14 +204,36 @@ export default function UpgradeModal({
     setRedeeming(false)
     if (res.ok) {
       setCode('')
+      const isAnnualGrant = res.record?.planType === 'annual'
       setCodeStatus({
         type: 'success',
-        message: '이용권이 정상 활성화되었습니다! 이제 모든 기능을 자유롭게 사용하세요.',
+        message: isAnnualGrant
+          ? '1년 이용권이 정상 활성화되었습니다! 이제 모든 기능을 자유롭게 사용하세요.'
+          : '이용권이 정상 활성화되었습니다! 이제 모든 기능을 자유롭게 사용하세요.',
       })
       onUnlocked?.(res.record)
     } else {
       setCodeStatus({ type: 'error', message: res.error || '이용 코드를 확인할 수 없습니다.' })
     }
+  }
+
+  const handleCopyTeamCode = async (teamCode) => {
+    const ok = await copyTextSafe(teamCode)
+    if (ok) {
+      setCopiedCode(teamCode)
+      setTimeout(() => setCopiedCode(''), 2000)
+    }
+  }
+
+  const checkoutButtonLabel = () => {
+    if (product === 'team') {
+      return region === 'global'
+        ? `Buy Team Pass (${TEAM_PASS_PRICING.usdLabel})`
+        : `팀 이용권 결제하기 (${TEAM_PASS_PRICING.krwLabel})`
+    }
+    return region === 'global'
+      ? `${isAnnual ? 'Extend 1 Year' : 'Buy 1-Year Pass'} (${ANNUAL_PRICING.usdLabel})`
+      : `${isAnnual ? '1년 이용권 연장하기' : '1년 이용권 결제하기'} (${ANNUAL_PRICING.krwLabel})`
   }
 
   return (
@@ -143,7 +274,7 @@ export default function UpgradeModal({
               </>
             ) : (
               <>
-                <Sparkles size={13} /> {entitlement?.badgeLabel || '3일 무료 체험 중'}
+                <Sparkles size={13} /> {entitlement?.badgeLabel || '7일(1주일) 무료 체험 중'}
               </>
             )}
           </span>
@@ -155,35 +286,82 @@ export default function UpgradeModal({
                 : '부담 없는 1년 이용권으로 워십북을 쓰세요'}
           </h2>
           <p>
-            자동결제 걱정 없이 <strong>연 1회 결제</strong>(월 약 1,250원 꼴)로 모든 예배 준비 기능을 1년간 온전히 사용할 수 있습니다.
+            자동결제 걱정 없이 <strong>연 1회 결제</strong>(개인 월 약 1,250원 · 팀 10명 인당 연 5,000원)로 모든 예배 준비 기능을 1년간 온전히 사용할 수 있습니다.
           </p>
         </div>
 
-        {/* Price Selector: Korea ₩19,000 / Global $15 (1-Year Pass, No Auto-Renewal) */}
+        {/* Personal 1-Year Pass + Team Pass (10 Seats) Selectors */}
         {!isLifetime && (
-          <div className="upgrade-region-grid" role="radiogroup" aria-label="결제 통화 선택">
-            <button
-              id="btn-upgrade-region-kr"
-              type="button"
-              className={`upgrade-price-card ${region === 'kr' ? 'active' : ''}`}
-              onClick={() => setRegion('kr')}
-            >
-              <span className="upgrade-price-region">🇰🇷 국내 결제</span>
-              <strong>{ANNUAL_PRICING.krwLabel}</strong>
-              <em>{ANNUAL_PRICING.periodKo}</em>
-            </button>
-            <button
-              id="btn-upgrade-region-global"
-              type="button"
-              className={`upgrade-price-card ${region === 'global' ? 'active' : ''}`}
-              onClick={() => setRegion('global')}
-            >
-              <span className="upgrade-price-region">
-                <Globe size={13} /> Global / 해외
-              </span>
-              <strong>{ANNUAL_PRICING.usdLabel}</strong>
-              <em>{ANNUAL_PRICING.periodEn}</em>
-            </button>
+          <div className="upgrade-plan-groups">
+            <div className="upgrade-plan-group">
+              <div className="upgrade-plan-group-label">개인 1년 이용권 (1명)</div>
+              <div className="upgrade-region-grid" role="radiogroup" aria-label="개인 이용권 통화 선택">
+                <button
+                  id="btn-upgrade-region-kr"
+                  type="button"
+                  className={`upgrade-price-card ${product === 'annual' && region === 'kr' ? 'active' : ''}`}
+                  onClick={() => {
+                    setProduct('annual')
+                    setRegion('kr')
+                  }}
+                >
+                  <span className="upgrade-price-region">🇰🇷 국내 결제</span>
+                  <strong>{ANNUAL_PRICING.krwLabel}</strong>
+                  <em>{ANNUAL_PRICING.periodKo}</em>
+                </button>
+                <button
+                  id="btn-upgrade-region-global"
+                  type="button"
+                  className={`upgrade-price-card ${product === 'annual' && region === 'global' ? 'active' : ''}`}
+                  onClick={() => {
+                    setProduct('annual')
+                    setRegion('global')
+                  }}
+                >
+                  <span className="upgrade-price-region">
+                    <Globe size={13} /> Global / 해외
+                  </span>
+                  <strong>{ANNUAL_PRICING.usdLabel}</strong>
+                  <em>{ANNUAL_PRICING.periodEn}</em>
+                </button>
+              </div>
+            </div>
+
+            <div className="upgrade-plan-group">
+              <div className="upgrade-plan-group-label">
+                <Users size={12} /> 팀 이용권 (최대 {TEAM_PASS_PRICING.seats}명 · 10명용 코드 1개 발급)
+              </div>
+              <div className="upgrade-region-grid" role="radiogroup" aria-label="팀 이용권 통화 선택">
+                <button
+                  id="btn-upgrade-team-kr"
+                  type="button"
+                  className={`upgrade-price-card is-team ${product === 'team' && region === 'kr' ? 'active' : ''}`}
+                  onClick={() => {
+                    setProduct('team')
+                    setRegion('kr')
+                  }}
+                >
+                  <span className="upgrade-price-region">🇰🇷 팀 국내 결제 · 최대 10명</span>
+                  <strong>{TEAM_PASS_PRICING.krwLabel}</strong>
+                  <em>{TEAM_PASS_PRICING.periodKo}</em>
+                </button>
+                <button
+                  id="btn-upgrade-team-global"
+                  type="button"
+                  className={`upgrade-price-card is-team ${product === 'team' && region === 'global' ? 'active' : ''}`}
+                  onClick={() => {
+                    setProduct('team')
+                    setRegion('global')
+                  }}
+                >
+                  <span className="upgrade-price-region">
+                    <Globe size={13} /> Team Global · 10 Seats
+                  </span>
+                  <strong>{TEAM_PASS_PRICING.usdLabel}</strong>
+                  <em>{TEAM_PASS_PRICING.periodEn}</em>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -226,40 +404,78 @@ export default function UpgradeModal({
               ) : canCheckoutDirect ? (
                 <>
                   <Crown size={16} />
-                  <span>
-                    {region === 'global'
-                      ? `${isAnnual ? 'Extend 1 Year' : 'Buy 1-Year Pass'} (${ANNUAL_PRICING.usdLabel})`
-                      : `${isAnnual ? '1년 이용권 연장하기' : '1년 이용권 결제하기'} (${ANNUAL_PRICING.krwLabel})`}
-                  </span>
+                  <span>{checkoutButtonLabel()}</span>
                 </>
               ) : !user?.id ? (
                 <>
                   <Sparkles size={16} />
-                  <span>로그인하고 3일 무료 체험 시작하기</span>
+                  <span>로그인하고 7일(1주일) 무료 체험 시작하기</span>
                 </>
               ) : (
                 <>
                   <Mail size={16} />
-                  <span>
-                    {region === 'global'
-                      ? `Purchase Request (${ANNUAL_PRICING.usdLabel} / yr)`
-                      : `1년 이용권 구매 신청 (${ANNUAL_PRICING.krwLabel})`}
-                  </span>
+                  <span>{checkoutButtonLabel()}</span>
                 </>
               )}
             </button>
-            {!canCheckoutDirect && user?.id && (
-              <p className="upgrade-checkout-note">
-                Paddle 자동 결제창 심사·연동 중입니다. 위 버튼으로 이메일 신청 시 이용 코드를 발급해 드립니다.
+          </div>
+        )}
+
+        {/* Owned Team Pass Codes */}
+        {user?.id && (teamCodes.length > 0 || teamCheckoutDone) && (
+          <div className="upgrade-team-codes-box">
+            <div className="upgrade-team-codes-head">
+              <strong>
+                <Users size={13} /> 내 팀 코드
+              </strong>
+              <button
+                type="button"
+                className="upgrade-team-refresh-btn"
+                onClick={loadTeamCodes}
+                disabled={loadingTeamCodes}
+              >
+                {loadingTeamCodes ? '조회 중...' : '새로고침'}
+              </button>
+            </div>
+            {teamCodes.length > 0 ? (
+              <ul className="upgrade-team-codes-list">
+                {teamCodes.map((tc) => (
+                  <li key={tc.code} className="upgrade-team-code-item">
+                    <div className="upgrade-team-code-info">
+                      <code className="upgrade-team-code-value">{tc.code}</code>
+                      <span className="upgrade-team-code-meta">
+                        사용 {tc.used_count ?? 0} / {tc.max_uses ?? 10}명
+                        {tc.expires_at ? ` · 만료 ${formatKoreanDate(tc.expires_at)}` : ''}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-secondary-sm upgrade-team-copy-btn"
+                      onClick={() => handleCopyTeamCode(tc.code)}
+                    >
+                      {copiedCode === tc.code ? <Check size={13} /> : <Copy size={13} />}
+                      <span>{copiedCode === tc.code ? '복사됨 ✓' : '복사'}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="upgrade-team-codes-empty">
+                {loadingTeamCodes
+                  ? '발급된 팀 코드를 불러오는 중입니다...'
+                  : '아직 발급된 팀 코드가 없습니다. 잠시 후 새로고침을 눌러 주세요.'}
               </p>
             )}
+            <p className="upgrade-team-codes-hint">
+              팀원들이 각자 로그인 → 요금제 → 이용 코드 등록에 입력하면 1년 이용권이 열립니다.
+            </p>
           </div>
         )}
 
         {/* License code activation */}
         <form className="upgrade-code-box" onSubmit={handleRedeem}>
           <label htmlFor="input-license-code">
-            <KeyRound size={13} /> 이용 코드(라이선스 키)가 있으신가요?
+            <KeyRound size={13} /> 이용 코드(라이선스 키 · 팀 코드)가 있으신가요?
           </label>
           <div className="upgrade-code-row">
             <input
@@ -267,7 +483,7 @@ export default function UpgradeModal({
               type="text"
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="예: WB-ABCD-1234"
+              placeholder="예: WBT-ABCD-1234"
               autoComplete="off"
               spellCheck={false}
             />
@@ -304,6 +520,11 @@ export default function UpgradeModal({
               </button>
             )}
           </span>
+        </p>
+
+        <p className="upgrade-feedback-note">
+          개선하고 싶은 점이 있으면{' '}
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>으로 메일 주시면 추후 반영할 수 있도록 하겠습니다.
         </p>
       </div>
     </div>

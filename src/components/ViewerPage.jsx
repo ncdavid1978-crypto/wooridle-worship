@@ -1697,7 +1697,7 @@ export default function ViewerPage({
         <aside id="viewer-viral-banner" className="viewer-viral-banner no-print" aria-label="워십북 안내">
           <div className="viewer-viral-text">
             <strong>워십북 (Worship-Book)</strong>
-            <span>공유받은 이 콘티는 무료로 열람 중입니다. 우리 팀도 3일 무료 체험해 보세요.</span>
+            <span>공유받은 이 콘티는 무료로 열람 중입니다. 우리 팀도 7일(1주일) 무료 체험해 보세요.</span>
           </div>
           <div className="viewer-viral-actions">
             <button
@@ -1706,7 +1706,7 @@ export default function ViewerPage({
               className="viewer-viral-cta"
               onClick={() => onGoHome?.()}
             >
-              3일 무료 체험
+              7일 무료 체험
             </button>
             <button
               type="button"

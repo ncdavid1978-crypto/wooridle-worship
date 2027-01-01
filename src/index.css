@@ -14340,7 +14340,7 @@ html:-webkit-full-screen #root {
   min-width: 58px;
 }
 
-/* Home Plan Pill (3-day Trial / Lifetime / Expired) */
+/* Home Plan Pill (7-day Trial / Lifetime / Expired) */
 .home-plan-pill {
   display: inline-flex;
   align-items: center;
@@ -14665,6 +14665,164 @@ html:-webkit-full-screen #root {
   font-size: 11.5px;
   color: #64748b;
   text-align: center;
+}
+
+.upgrade-plan-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.upgrade-plan-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.upgrade-plan-group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #475569;
+  word-break: keep-all;
+}
+.upgrade-price-card.is-team {
+  background: rgba(15, 118, 110, 0.04);
+}
+.upgrade-price-card.is-team.active {
+  background: rgba(15, 118, 110, 0.11);
+}
+.upgrade-team-codes-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 118, 110, 0.25);
+  background: rgba(15, 118, 110, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.upgrade-team-codes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.upgrade-team-codes-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f766e;
+}
+.upgrade-team-refresh-btn {
+  border: 1px solid rgba(15, 118, 110, 0.28);
+  background: #ffffff;
+  color: #0f766e;
+  border-radius: 8px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.upgrade-team-refresh-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.upgrade-team-codes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.upgrade-team-code-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 118, 110, 0.2);
+}
+.upgrade-team-code-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.upgrade-team-code-value {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #0f172a;
+}
+.upgrade-team-code-meta {
+  font-size: 11.5px;
+  color: #475569;
+  word-break: keep-all;
+}
+.upgrade-team-copy-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.upgrade-team-codes-empty,
+.upgrade-team-codes-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #475569;
+  word-break: keep-all;
+}
+.upgrade-feedback-note,
+.home-legal-feedback,
+.guide-feedback-note {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #64748b;
+  text-align: center;
+  word-break: keep-all;
+}
+.upgrade-feedback-note a,
+.home-legal-feedback a,
+.guide-feedback-note a {
+  color: #0f766e;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.stage-dark .upgrade-plan-group-label,
+.stage-dark .upgrade-team-code-meta,
+.stage-dark .upgrade-team-codes-empty,
+.stage-dark .upgrade-team-codes-hint,
+.stage-dark .upgrade-feedback-note,
+.stage-dark .home-legal-feedback,
+.stage-dark .guide-feedback-note {
+  color: #94a3b8;
+}
+.stage-dark .upgrade-team-codes-box {
+  background: rgba(20, 184, 166, 0.08);
+  border-color: rgba(45, 212, 191, 0.25);
+}
+.stage-dark .upgrade-team-codes-head strong,
+.stage-dark .upgrade-feedback-note a,
+.stage-dark .home-legal-feedback a,
+.stage-dark .guide-feedback-note a {
+  color: #2dd4bf;
+}
+.stage-dark .upgrade-team-refresh-btn,
+.stage-dark .upgrade-team-code-item {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+}
+.stage-dark .upgrade-team-code-value {
+  color: #f8fafc;
 }
 
 /* Owner-only Admin Button & Modal */

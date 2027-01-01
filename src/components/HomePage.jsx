@@ -865,7 +865,7 @@ export default function HomePage({
               type="button"
               className={`home-plan-pill is-${entitlement.plan}`}
               onClick={onOpenUpgrade}
-              title="3일 무료 체험 · 1년 이용권(₩15,000 / $12) 안내 및 이용 코드 등록"
+              title="7일(1주일) 무료 체험 · 1년 이용권(₩15,000 / $12) 안내 및 이용 코드 등록"
             >
               <Crown size={13} />
               <span>{entitlement.badgeLabel}</span>
@@ -927,7 +927,7 @@ export default function HomePage({
             title="로그인 · 회원가입 및 찬양팀 관리"
           >
             {user ? <Users size={14} /> : <LogIn size={14} />}
-            <span>{user ? activeTeam?.name || user.name : '로그인 · 회원가입'}</span>
+            <span>{user ? activeTeam?.name || '나만 보기' : '로그인 · 회원가입'}</span>
             {pendingCount > 0 && <em className="pending-dot">{pendingCount}</em>}
           </button>
         </div>
@@ -1103,7 +1103,7 @@ export default function HomePage({
 
                 <div className="home-hero-meta-row">
                   <span className="home-hero-meta-note">
-                    3일 무료 체험 · 공유받은 팀원은 무료 열람
+                    7일(1주일) 무료 체험 · 공유받은 팀원은 무료 열람
                   </span>
                   <div className="home-hero-util-links">
                     <button
@@ -1234,7 +1234,7 @@ export default function HomePage({
                   <p className="home-welcome-sub">
                     {activeTeam
                       ? `${activeTeam.church ? `${activeTeam.church} · ` : ''}${activeTeam.name} 찬양팀 공간`
-                      : `모든 찬양팀을 위한 예배 콘티 · A4 악보 · ${songCountLabel}곡 선곡집 · 실시간 동기화`}
+                      : `내 찬양 공간 · 나만 보기 · ${songCountLabel}곡 선곡집 · 실시간 동기화`}
                   </p>
                 </div>
               </div>
@@ -1346,6 +1346,10 @@ export default function HomePage({
             </div>
             <p className="home-legal-note">
               워십북은 찬양팀 예배 준비 도구이며, 업로드하는 악보·가사의 저작권(CCLI·정식 구매 등) 준수 책임은 이용자에게 있습니다.
+            </p>
+            <p className="home-legal-feedback">
+              개선하고 싶은 점이 있으면{' '}
+              <a href="mailto:ncdavid1978@gmail.com">ncdavid1978@gmail.com</a>으로 메일 주시면 추후 반영할 수 있도록 하겠습니다.
             </p>
           </footer>
         </div>

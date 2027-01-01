@@ -4,7 +4,7 @@ import { isSupabaseConfigured, supabase } from './supabaseClient'
 // Replace this URL (plus index.html, public/robots.txt, public/sitemap.xml) when connecting a custom domain.
 export const SITE_ORIGIN = 'https://worshipbook.app'
 
-export const TRIAL_DAYS = 3
+export const TRIAL_DAYS = 7
 export const ANNUAL_DAYS = 365
 const TRIAL_DURATION_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000
 const ANNUAL_DURATION_MS = ANNUAL_DAYS * 24 * 60 * 60 * 1000
@@ -18,6 +18,16 @@ export const ANNUAL_PRICING = {
   periodEn: '1-Year Pass (No auto-renewal)',
 }
 
+export const TEAM_PASS_PRICING = {
+  krw: 50000,
+  krwLabel: '₩50,000',
+  usd: 39,
+  usdLabel: '$39',
+  seats: 10,
+  periodKo: '팀 이용권 (10명 · 1년 · 자동결제 없음)',
+  periodEn: 'Team Pass (10 seats · 1 year)',
+}
+
 // Keep alias export for any external imports
 export const LIFETIME_PRICING = ANNUAL_PRICING
 
@@ -26,6 +36,10 @@ export const PADDLE_PRICE_ID_KR =
   (import.meta.env?.VITE_PADDLE_PRICE_ID_KR || '').trim() || 'pri_01mat9ekfddy1rv1ynvdgc6a4a'
 export const PADDLE_PRICE_ID_GLOBAL =
   (import.meta.env?.VITE_PADDLE_PRICE_ID_GLOBAL || '').trim() || 'pri_01mat9fnmrk781cxwkygxpnq3w'
+export const PADDLE_TEAM_PRICE_ID_KR =
+  (import.meta.env?.VITE_PADDLE_TEAM_PRICE_ID_KR || '').trim() || 'pri_01mb8dvc3ag0v21663q91mf49p'
+export const PADDLE_TEAM_PRICE_ID_GLOBAL =
+  (import.meta.env?.VITE_PADDLE_TEAM_PRICE_ID_GLOBAL || '').trim() || 'pri_01mb8drvwct51hnnts5axhv74g'
 // Set VITE_PADDLE_CLIENT_TOKEN (live_... from Paddle Developer tools → Authentication) in Vercel
 export const PADDLE_CLIENT_TOKEN = (import.meta.env?.VITE_PADDLE_CLIENT_TOKEN || '').trim()
 
@@ -36,12 +50,37 @@ export const CHECKOUT_URL_GLOBAL = (import.meta.env?.VITE_CHECKOUT_URL_GLOBAL ||
 let paddleInitPromise = null
 let paddleInitialized = false
 const paddleCompletedHandlers = new Set()
+const paddleEventHandlers = new Set()
+let lastRegisteredCompletedHandler = null
+let lastRegisteredEventHandler = null
 
 function ensurePaddleInitialized() {
   if (paddleInitialized || typeof window === 'undefined' || !window.Paddle?.Checkout) return
   window.Paddle.Initialize({
     token: PADDLE_CLIENT_TOKEN,
     eventCallback(evt) {
+      if (evt?.name === 'checkout.error') {
+        console.error(
+          '[Paddle checkout.error]',
+          evt?.code || evt?.data?.code || '',
+          evt?.detail || evt?.data?.detail || evt?.message || '',
+          evt
+        )
+      } else if (evt?.name === 'checkout.warning') {
+        console.warn(
+          '[Paddle checkout.warning]',
+          evt?.code || evt?.data?.code || '',
+          evt?.detail || evt?.data?.detail || evt?.message || '',
+          evt
+        )
+      }
+      paddleEventHandlers.forEach((fn) => {
+        try {
+          fn(evt)
+        } catch {
+          // ignore listener errors
+        }
+      })
       if (evt?.name === 'checkout.completed') {
         paddleCompletedHandlers.forEach((fn) => {
           try {
@@ -105,13 +144,44 @@ function loadPaddleSdk() {
   return paddleInitPromise
 }
 
-export async function openPaddleCheckout({ region = 'kr', user, onCompleted }) {
+export async function openPaddleCheckout({
+  region = 'kr',
+  user,
+  onCompleted,
+  product = 'annual',
+  onEvent,
+}) {
   if (!PADDLE_CLIENT_TOKEN) return { ok: false, reason: 'missing_token' }
   const Paddle = await loadPaddleSdk()
   if (!Paddle?.Checkout) return { ok: false, reason: 'sdk_failed' }
 
-  const priceId = region === 'global' ? PADDLE_PRICE_ID_GLOBAL : PADDLE_PRICE_ID_KR
-  if (typeof onCompleted === 'function') paddleCompletedHandlers.add(onCompleted)
+  const isTeam = product === 'team'
+  const priceId = isTeam
+    ? region === 'global'
+      ? PADDLE_TEAM_PRICE_ID_GLOBAL
+      : PADDLE_TEAM_PRICE_ID_KR
+    : region === 'global'
+      ? PADDLE_PRICE_ID_GLOBAL
+      : PADDLE_PRICE_ID_KR
+
+  if (lastRegisteredCompletedHandler) {
+    paddleCompletedHandlers.delete(lastRegisteredCompletedHandler)
+    lastRegisteredCompletedHandler = null
+  }
+  if (typeof onCompleted === 'function') {
+    paddleCompletedHandlers.add(onCompleted)
+    lastRegisteredCompletedHandler = onCompleted
+  }
+
+  if (lastRegisteredEventHandler) {
+    paddleEventHandlers.delete(lastRegisteredEventHandler)
+    lastRegisteredEventHandler = null
+  }
+  if (typeof onEvent === 'function') {
+    paddleEventHandlers.add(onEvent)
+    lastRegisteredEventHandler = onEvent
+  }
+
   try {
     ensurePaddleInitialized()
     Paddle.Checkout.open({
@@ -121,6 +191,7 @@ export async function openPaddleCheckout({ region = 'kr', user, onCompleted }) {
         user_id: user?.id || '',
         email: user?.email || '',
         region,
+        plan: product,
       },
       settings: {
         displayMode: 'overlay',
@@ -130,6 +201,29 @@ export async function openPaddleCheckout({ region = 'kr', user, onCompleted }) {
     return { ok: true }
   } catch (err) {
     return { ok: false, reason: 'open_failed', error: err?.message }
+  }
+}
+
+export async function fetchOwnedTeamCodes(userId) {
+  if (!userId || !isSupabaseConfigured || !supabase) {
+    return { ok: false, codes: [], error: '' }
+  }
+  try {
+    const { data, error } = await supabase
+      .from('license_codes')
+      .select(
+        'code, note, max_uses, used_count, is_active, plan_grant, grant_days, expires_at, created_at, order_id'
+      )
+      .eq('owner_id', userId)
+      .eq('is_active', true)
+      .order('created_at', { ascending: false })
+
+    if (error) {
+      return { ok: false, codes: [], error: error.message || '팀 코드를 불러오지 못했습니다.' }
+    }
+    return { ok: true, codes: Array.isArray(data) ? data : [], error: '' }
+  } catch (err) {
+    return { ok: false, codes: [], error: err?.message || '팀 코드를 불러오지 못했습니다.' }
   }
 }
 
@@ -273,12 +367,22 @@ export async function redeemLicenseCode(rawCode, user) {
         return { ok: false, error: msg || '코드 확인 중 오류가 발생했습니다.' }
       }
       if (data?.ok) {
-        const unlocked = {
-          planType: 'lifetime',
-          trialStartedAt: user.createdAt || new Date().toISOString(),
-          paidAt: new Date().toISOString(),
-          provider: 'license_code',
-        }
+        const nowIso = new Date().toISOString()
+        const unlocked =
+          data.plan === 'annual'
+            ? {
+                planType: 'annual',
+                trialStartedAt: user.createdAt || nowIso,
+                paidAt: nowIso,
+                paidEndsAt: data.paid_ends_at || new Date(Date.now() + ANNUAL_DURATION_MS).toISOString(),
+                provider: 'license_code',
+              }
+            : {
+                planType: 'lifetime',
+                trialStartedAt: user.createdAt || nowIso,
+                paidAt: nowIso,
+                provider: 'license_code',
+              }
         writeLocalEntitlement(user.id, unlocked)
         return { ok: true, record: unlocked }
       }
@@ -323,7 +427,7 @@ export function computeEntitlementState({ user, record, isSharedView = false, no
       daysLeft: TRIAL_DAYS,
       hoursLeft: TRIAL_DAYS * 24,
       trialEndsAt: null,
-      badgeLabel: '3일 무료 체험',
+      badgeLabel: '7일(1주일) 무료 체험',
     }
   }
 

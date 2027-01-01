@@ -40,7 +40,6 @@ export default function ShareModal({
   const activeTeam =
     teams.find((t) => t.id === conti?.teamId) ||
     teams.find((t) => t.id === activeTeamId) ||
-    teams[0] ||
     null
 
   const [accessMode, setAccessMode] = useState(activeTeam ? 'hybrid' : 'pin') // 'hybrid' | 'pin' | 'team'
@@ -59,8 +58,9 @@ export default function ShareModal({
   useEffect(() => {
     if (!isOpen) return
     const preferredTeamId = conti?.teamId || activeTeam?.id || ''
-    if (preferredTeamId) {
-      setSelectedTeamId(preferredTeamId)
+    setSelectedTeamId(preferredTeamId)
+    if (!preferredTeamId && accessMode === 'team') {
+      setAccessMode('pin')
     }
   }, [isOpen, conti?.id, conti?.teamId, activeTeam?.id])
 
@@ -216,11 +216,12 @@ export default function ShareModal({
                     onChange={(e) => {
                       const nextTeamId = e.target.value
                       setSelectedTeamId(nextTeamId)
-                      if (conti?.id && nextTeamId) {
-                        onChangeContiTeam?.(conti.id, nextTeamId)
+                      if (conti?.id) {
+                        onChangeContiTeam?.(conti.id, nextTeamId || null)
                       }
                     }}
                   >
+                    <option value="">찬양팀 선택 안 함 (PIN 공유)</option>
                     {teams.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name} (승인 멤버 {t.members.filter((m) => m.status === 'approved').length}명)
