@@ -291,8 +291,8 @@ export default function UpgradeModal({
         </div>
 
         {/* Personal 1-Year Pass + Team Pass (10 Seats) Selectors */}
-        {!isLifetime && (
-          <div className="upgrade-plan-groups">
+        <div className="upgrade-plan-groups">
+          {!isLifetime && (
             <div className="upgrade-plan-group">
               <div className="upgrade-plan-group-label">개인 1년 이용권 (1명)</div>
               <div className="upgrade-region-grid" role="radiogroup" aria-label="개인 이용권 통화 선택">
@@ -326,44 +326,44 @@ export default function UpgradeModal({
                 </button>
               </div>
             </div>
+          )}
 
-            <div className="upgrade-plan-group">
-              <div className="upgrade-plan-group-label">
-                <Users size={12} /> 팀 이용권 (최대 {TEAM_PASS_PRICING.seats}명 · 10명용 코드 1개 발급)
-              </div>
-              <div className="upgrade-region-grid" role="radiogroup" aria-label="팀 이용권 통화 선택">
-                <button
-                  id="btn-upgrade-team-kr"
-                  type="button"
-                  className={`upgrade-price-card is-team ${product === 'team' && region === 'kr' ? 'active' : ''}`}
-                  onClick={() => {
-                    setProduct('team')
-                    setRegion('kr')
-                  }}
-                >
-                  <span className="upgrade-price-region">🇰🇷 팀 국내 결제 · 최대 10명</span>
-                  <strong>{TEAM_PASS_PRICING.krwLabel}</strong>
-                  <em>{TEAM_PASS_PRICING.periodKo}</em>
-                </button>
-                <button
-                  id="btn-upgrade-team-global"
-                  type="button"
-                  className={`upgrade-price-card is-team ${product === 'team' && region === 'global' ? 'active' : ''}`}
-                  onClick={() => {
-                    setProduct('team')
-                    setRegion('global')
-                  }}
-                >
-                  <span className="upgrade-price-region">
-                    <Globe size={13} /> Team Global · 10 Seats
-                  </span>
-                  <strong>{TEAM_PASS_PRICING.usdLabel}</strong>
-                  <em>{TEAM_PASS_PRICING.periodEn}</em>
-                </button>
-              </div>
+          <div className="upgrade-plan-group">
+            <div className="upgrade-plan-group-label">
+              <Users size={12} /> 팀 이용권 (최대 {TEAM_PASS_PRICING.seats}명 · 10명용 코드 1개 발급)
+            </div>
+            <div className="upgrade-region-grid" role="radiogroup" aria-label="팀 이용권 통화 선택">
+              <button
+                id="btn-upgrade-team-kr"
+                type="button"
+                className={`upgrade-price-card is-team ${product === 'team' && region === 'kr' ? 'active' : ''}`}
+                onClick={() => {
+                  setProduct('team')
+                  setRegion('kr')
+                }}
+              >
+                <span className="upgrade-price-region">🇰🇷 팀 국내 결제 · 최대 10명</span>
+                <strong>{TEAM_PASS_PRICING.krwLabel}</strong>
+                <em>{TEAM_PASS_PRICING.periodKo}</em>
+              </button>
+              <button
+                id="btn-upgrade-team-global"
+                type="button"
+                className={`upgrade-price-card is-team ${product === 'team' && region === 'global' ? 'active' : ''}`}
+                onClick={() => {
+                  setProduct('team')
+                  setRegion('global')
+                }}
+              >
+                <span className="upgrade-price-region">
+                  <Globe size={13} /> Team Global · 10 Seats
+                </span>
+                <strong>{TEAM_PASS_PRICING.usdLabel}</strong>
+                <em>{TEAM_PASS_PRICING.periodEn}</em>
+              </button>
             </div>
           </div>
-        )}
+        </div>
 
         {/* Included benefits + shared link free guarantee */}
         <ul className="upgrade-benefits-list">
@@ -387,7 +387,7 @@ export default function UpgradeModal({
           </li>
         </ul>
 
-        {!isLifetime && (
+        {(!isLifetime || product === 'team') && (
           <div className="upgrade-cta-block">
             <button
               id="btn-upgrade-checkout"
